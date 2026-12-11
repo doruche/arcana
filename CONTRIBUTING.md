@@ -17,6 +17,14 @@ feat(parser): accept trailing commas in lists
 Mark a breaking change with `!` immediately before the colon or with a
 `BREAKING CHANGE:` footer explaining the incompatibility.
 
+## Documentation
+
+Each crate has a README at its root.
+Keep documentation specific to that crate alongside it, using a crate-local
+`docs/` directory when a topic needs its own page.
+Use the repository's `docs/` directory for architecture, cross-crate behavior,
+and other project-wide topics.
+
 ## Markdown
 
 Start each sentence in prose on a new line.

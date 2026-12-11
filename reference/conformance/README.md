@@ -15,6 +15,9 @@ Slicing the input at those ranges yields the original spellings.
 Replacing the space after `城市` with the byte `FF` produces a UTF-8 decoding
 error at byte offset 9.
 
+In `{ 城市: "杭州", 人口: 42 }`, the quoted text occupies one string token at
+`10..18`, and `42` occupies one numeric token at `28..30`.
+
 [Source encoding](../lexical.md#source-encoding)
 
 ## Parsing

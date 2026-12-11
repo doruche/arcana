@@ -1,11 +1,11 @@
-use arcana_lexer::{UnsupportedCharacter, lex};
+use arcana_lexer::{LexError, Lexer};
 use arcana_source::SourceText;
 use arcana_syntax::TokenKind::{Identifier, Where};
 
 #[test]
 fn tokens_slice_the_original_utf8_bytes() {
     let source = SourceText::from_bytes("\u{feff}城市 where whereabouts".as_bytes()).unwrap();
-    let mut tokens = lex(source);
+    let mut tokens = Lexer::new(&source);
 
     for (kind, range, spelling) in [
         (Identifier, 3..9, "城市"),
@@ -23,7 +23,7 @@ fn tokens_slice_the_original_utf8_bytes() {
 #[test]
 fn identifiers_retain_original_spelling() {
     let source = SourceText::new("_\t_2\r\né e\u{301} where城 where_0");
-    let spellings: Vec<_> = lex(source)
+    let spellings: Vec<_> = Lexer::new(&source)
         .map(|result| {
             let token = result.unwrap();
             assert_eq!(token.kind, Identifier);
@@ -38,12 +38,12 @@ fn identifiers_retain_original_spelling() {
 
 #[test]
 fn continuation_characters_cannot_start_an_identifier() {
-    for ch in ['2', '\u{301}', '🦀'] {
+    for ch in ['\u{301}', '🦀'] {
         let input = format!("{ch}where");
-        let mut tokens = lex(SourceText::new(&input));
+        let mut tokens = Lexer::new(&SourceText::new(&input));
         assert_eq!(
             tokens.next(),
-            Some(Err(UnsupportedCharacter {
+            Some(Err(LexError::UnsupportedCharacter {
                 character: ch,
                 range: 0..ch.len_utf8(),
             }))
@@ -56,13 +56,13 @@ fn continuation_characters_cannot_start_an_identifier() {
 #[test]
 fn only_one_initial_bom_is_skipped() {
     for input in ["", "\u{feff}", " \t\r\n"] {
-        assert_eq!(lex(SourceText::new(input)).next(), None);
+        assert_eq!(Lexer::new(&SourceText::new(input)).next(), None);
     }
     let source = SourceText::new("\u{feff}\u{feff}where");
-    let mut tokens = lex(source);
+    let mut tokens = Lexer::new(&source);
     assert_eq!(
         tokens.next(),
-        Some(Err(UnsupportedCharacter {
+        Some(Err(LexError::UnsupportedCharacter {
             character: '\u{feff}',
             range: 3..6,
         }))

@@ -1,0 +1,16 @@
+[package]
+name = "arcana-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "arcana"
+path = "src/main.rs"
+
+[dependencies]
+arcana-diagnostics.workspace = true
+arcana-lexer.workspace = true
+arcana-source.workspace = true
+clap = { version = "4", features = ["derive"] }
