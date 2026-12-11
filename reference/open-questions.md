@@ -7,8 +7,7 @@ The examples illustrate the choices under consideration.
 
 ### Names, literals, and comments
 
-- Which characters may begin or continue an identifier?
-  Which words are reserved, and may a record use those words as field names?
+- Which words are reserved, and may a record use those words as field names?
 - Which numeric literal forms are valid, including fractional and exponent
   forms?
   Which escapes, if any, can a string contain?

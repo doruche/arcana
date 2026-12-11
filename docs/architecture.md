@@ -2,21 +2,21 @@
 
 ## Frontend
 
-The target layout is a Rust workspace with three frontend crates under
-`crates/`.
+The frontend uses a Rust workspace with library crates under `crates/`.
 
 | Crate | Responsibility |
 | --- | --- |
-| `arcana-syntax` | Defines the syntax representation that the parser produces and later stages read. |
+| `arcana-source` | Validates source text and defines byte ranges within a source unit. |
+| `arcana-syntax` | Defines tokens and their ranges for use across frontend stages. |
 | `arcana-lexer` | Reads source text and identifies tokens and their locations. |
 | `arcana-parser` | Groups tokens according to the grammar, builds the syntax tree, and reports syntax errors. |
 
-Source locations are an early interface decision.
-For example, if a list is missing a comma, the parser can use the next token's
-location to report where it expected the separator.
-The first diagnostic that goes from source text to CLI output will help settle
-how the lexer and parser exchange locations.
-[Conformance examples](../reference/conformance/README.md#parsing)
+The lexer takes a borrowed source unit and returns tokens with half-open byte
+ranges into the original input.
+Callers can recover the exact spelling by slicing the source at a token's
+range, including when the input has a leading UTF-8 signature.
+A range is relative to one source unit.
+The parser is a planned consumer of these tokens.
 
 ## Evaluation and consumers
 

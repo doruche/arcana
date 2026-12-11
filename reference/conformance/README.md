@@ -5,6 +5,18 @@ Parsing cases specify acceptance or grouping.
 Evaluation cases specify what to observe and the result or error that
 observation requires.
 
+## Lexical scanning
+
+Prefix the UTF-8 text `城市 where whereabouts` with the three bytes `EF BB BF`.
+The expected tokens in order are an identifier at `3..9`, the keyword `where`
+at `10..15`, and an identifier at `16..27`.
+Slicing the input at those ranges yields the original spellings.
+
+Replacing the space after `城市` with the byte `FF` produces a UTF-8 decoding
+error at byte offset 9.
+
+[Source encoding](../lexical.md#source-encoding)
+
 ## Parsing
 
 | Source | Expected result |

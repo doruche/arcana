@@ -2,10 +2,11 @@
 
 Arcana is a lazy, dynamically typed expression language for semantic modeling and computation.
 
-The v0.0.1 language reference is available. Arcana’s toolchain is at the design stage.
+The v0.0.1 language reference and the first frontend libraries are available.
 
 - [Language reference](reference/README.md)
 - [Toolchain architecture](docs/architecture.md)
+- [Implementation status](docs/implementation-status.md)
 
 ## License
 
