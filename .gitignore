@@ -1,0 +1,13 @@
+# Developer-local files
+/.local/
+/LOCAL.md
+
+# Cargo build output
+/target/
+
+# Operating system metadata and editor temporary files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~

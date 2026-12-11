@@ -1,0 +1,72 @@
+# Conformance examples
+
+Each source below is a separate source unit.
+Parsing cases specify acceptance or grouping.
+Evaluation cases specify what to observe and the result or error that
+observation requires.
+
+## Parsing
+
+| Source | Expected result |
+| --- | --- |
+| `[1, 2,]` | Accept a two-element list. |
+| `x = 1` | Reject a bare definition as a source unit. |
+| `1 < 2 <= 3` | Reject a second unparenthesized operator in the comparison group. |
+| `true == true != false` | Reject a second unparenthesized operator in the equality group. |
+| `not 1 == 2 and true` | Group as `(not (1 == 2)) and true`. |
+
+The following source must also be rejected.
+The newline between the elements cannot supply the missing comma.
+
+```arcana
+[1
+ 2]
+```
+
+[Lexical structure](../lexical.md) ·
+[Operator grouping](../grammar.md#operators)
+
+## Scope and demand
+
+| Source | Observation | Expected result |
+| --- | --- | --- |
+| `x where { x = y, y = 1, unused = unused }` | Read the number. | `1` |
+| `x where { x = y } where { y = 2 }` | Read the number. | `2` |
+| `if p then 1 else decipher 0 where { p = true }` | Read the number. | `1` |
+| `false and (decipher 0)` | Read the Boolean. | `false` |
+| `f(decipher 0) where { f = \|x\| 1 }` | Read the number. | `1` |
+| `r where { r = { self: r } }` | Inspect the outer kind of the field named `self`. | Record |
+| `x where { x = x }` | Inspect the outer kind. | Cyclic-demand error |
+
+[Conditional and lambda boundaries](../grammar.md#lambdas-and-conditionals) ·
+[Demand and sharing](../semantics.md#demand-and-sharing)
+
+## Arcanum identity
+
+Observe the three Boolean elements of this list in order.
+The expected values are `true`, `false`, and `true`.
+The alias shares a construction, the separate call generates a fresh identity,
+and deciphering the wrapper returns the shared inner Arcanum.
+
+```arcana
+[a == alias, a == make(), (decipher wrapper) == a] where {
+    make = || arcanum 1,
+    a = make(),
+    alias = a,
+    wrapper = arcanum a,
+}
+```
+
+[Arcanums](../semantics.md#arcanums)
+
+## Equality and runtime errors
+
+| Source | Observation | Expected result |
+| --- | --- | --- |
+| `[1, true] == [1, true]` | Read the Boolean. | `true` |
+| `{ x: 1 } == { x: 2 }` | Read the Boolean. | `false` |
+| `f == f where { f = \|x\| x }` | Read the Boolean. | Runtime error from function comparison |
+| `1 == true` | Read the Boolean. | Runtime error from direct cross-kind comparison |
+| `decipher 1` | Inspect the outer kind. | Runtime error from deciphering a number |
+
+[Equality](../semantics.md#equality) · [Deciphering](../semantics.md#arcanums)

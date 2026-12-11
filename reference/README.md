@@ -1,0 +1,33 @@
+# Arcana Language Reference
+
+**v0.0.1**
+
+Arcana is a lazy, dynamically typed expression language for semantic modeling
+and computation.
+Each source unit exposes one expression.
+The same expression can support different observations, such as reading one
+field of a record or comparing the identities of two Arcanums.
+
+## Chapters
+
+1. [Lexical structure](lexical.md) describes the spelling of tokens and the role
+   of whitespace.
+2. [Grammar](grammar.md) describes how tokens form expressions, how operators
+   group, and where scopes begin and end.
+3. [Semantics](semantics.md) defines the values and errors observable when a
+   program is evaluated on demand.
+
+[Conformance examples](conformance/README.md) pair source text with a particular
+observation and its expected outcome.
+The chapters define the rules illustrated by those examples.
+
+## Version
+
+During initial development, the reference may evolve under v0.0.1.
+A Git revision identifies the exact text.
+Unresolved rules and candidate spellings are listed in
+[Open questions](open-questions.md).
+
+When a question is resolved, update the relevant chapter, remove the question,
+and add or revise a conformance example where the decision has an observable
+consequence.
