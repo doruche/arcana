@@ -1,35 +1,39 @@
 # arcana-cli
 
-The `arcana` binary provides command-line tools for inspecting Arcana programs.
-Run it from the workspace with Cargo.
+Run `arcana` with a source file or `-` for standard input.
+Choose one output with `--emit tokens` or `--emit ast`.
 
 ```sh
 cargo run --bin arcana -- --version
 cargo run --bin arcana -- --help
-cargo run --bin arcana -- lex --help
-cargo run --bin arcana -- lex example.arc
-printf '城市 where whereabouts' | cargo run --quiet --bin arcana -- lex -
+cargo run --bin arcana -- example.arc --emit ast
+printf '城市 <= <=猫>' | cargo run --quiet --bin arcana -- --emit tokens -
 ```
 
-## Lexical inspection
+## Output
 
-Pass a file path to `arcana lex`, or use `-` to read standard input.
-For the pipe above, stdout contains the following tokens.
+The last command prints each token's original half-open byte range, kind, and
+quoted spelling.
 
 ```text
 0..6	Identifier	"城市"
-7..12	Where	"where"
-13..24	Identifier	"whereabouts"
+7..9	LtEq	"<="
+10..16	SourceRef	"<=猫>"
 ```
 
-Each line shows the original half-open byte range, the token kind, and the
-quoted spelling.
-The CLI maintains this display format for interactive inspection.
+Both outputs use the same parser.
+With `--emit ast`, a successful parse prints the complete expression tree,
+including operators and byte ranges.
+These debug displays may change as the toolchain evolves.
 
-Scanning diagnostics go to stderr as `input:line:column: error: message`.
-For example, the `!` in `城市 ! x` is at line 1, column 4.
+## Errors
+
+The driver stops at the first error and exits with a nonzero status.
+With `--emit tokens`, stdout includes all complete tokens read so far.
+For example, `[1 2, <a>]` prints tokens through `2`, where the parser expected
+a comma or closing bracket.
+With `--emit ast`, stdout stays empty on failure.
+
+Lexical and syntax diagnostics use `input:line:column: error: message` on stderr.
+For invalid UTF-8 the diagnostic gives the original byte range.
 [Source coordinates](../arcana-source/README.md#line-and-column-lookup)
-
-An unsupported character produces a diagnostic and scanning continues.
-A decoding error reports the invalid byte range and prevents scanning.
-The command exits with a nonzero status if it encounters an error.

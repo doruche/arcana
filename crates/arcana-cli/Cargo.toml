@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 arcana-diagnostics.workspace = true
-arcana-lexer.workspace = true
+arcana-parser.workspace = true
 arcana-source.workspace = true
+arcana-syntax.workspace = true
 clap = { version = "4", features = ["derive"] }

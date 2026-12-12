@@ -1,0 +1,61 @@
+use arcana_parser::Parser;
+use arcana_source::SourceText;
+use arcana_syntax::TokenKind::*;
+
+#[test]
+fn lookahead_emits_each_complete_token_once() {
+    let source = SourceText::new("\u{feff}f([<=猫>], a+b<=<>, x<<!\n/>)");
+    let mut tokens = Vec::new();
+    let expr = Parser::new(&source)
+        .on_token(|token| tokens.push((token.kind, source.slice(token.range.clone()).unwrap())))
+        .parse()
+        .unwrap();
+    assert_eq!(expr, Parser::new(&source).parse().unwrap());
+    assert_eq!(
+        tokens,
+        [
+            (Identifier, "f"),
+            (LParen, "("),
+            (LBracket, "["),
+            (SourceRef, "<=猫>"),
+            (RBracket, "]"),
+            (Comma, ","),
+            (Identifier, "a"),
+            (Plus, "+"),
+            (Identifier, "b"),
+            (LtEq, "<="),
+            (SourceRef, "<>"),
+            (Comma, ","),
+            (Identifier, "x"),
+            (Lt, "<"),
+            (SourceRef, "<!\n/>"),
+            (RParen, ")"),
+        ]
+    );
+}
+
+#[test]
+fn failed_parses_expose_only_complete_tokens_through_first_error() {
+    for (input, range, expected) in [
+        ("r.<oops", 2..3, vec![Identifier, Dot]),
+        ("{ <x>: 1 }", 2..3, vec![LBrace]),
+        ("[<oops", 1..6, vec![LBracket]),
+        ("a < b <= c", 6..8, vec![Identifier, Lt, Identifier, LtEq]),
+        (
+            "[1 2, <a>]",
+            3..4,
+            vec![LBracket, NumberLiteral, NumberLiteral],
+        ),
+        ("x <", 3..3, vec![Identifier, Lt]),
+    ] {
+        let source = SourceText::new(input);
+        let mut tokens = Vec::new();
+        let err = Parser::new(&source)
+            .on_token(|token| tokens.push(token.kind))
+            .parse()
+            .unwrap_err();
+        assert_eq!(err.range, range, "{input}");
+        assert_eq!(tokens, expected, "{input}");
+        assert_eq!(err, Parser::new(&source).parse().unwrap_err());
+    }
+}

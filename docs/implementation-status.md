@@ -9,11 +9,14 @@ Token ranges index the original input, including any leading UTF-8 signature.
 The lexer preserves each identifier's spelling for later name comparison.
 Name resolution and NFC comparison are pending.
 
-The CLI can inspect a file or standard input with `arcana lex`.
-Scanning errors identify the input, line, and column.
+The parser builds a ranged AST for a complete source unit, including calls,
+field and index access, lambdas, conditionals, scopes, and source references.
+Source reference lookup is pending.
+
+The CLI requires `--emit tokens` or `--emit ast` for a file or standard input.
+Both modes stop at the first error.
+Scanning and parsing errors identify the input, line, and column.
 Decoding errors identify the input and invalid byte range.
 [Running the CLI](../crates/arcana-cli/README.md)
 
-Run `cargo test -p arcana-lexer --locked` to exercise the
-path from input bytes to tokens, including recovery of the original spellings
-and byte offsets for malformed UTF-8.
+Run `cargo test --workspace --locked` to exercise the frontend.

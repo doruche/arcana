@@ -1,0 +1,53 @@
+# arcana-parser
+
+`Parser::new(&source).parse()` consumes the parser and returns an owned
+`arcana_syntax::ast::Expr` or the first diagnostic.
+A successful parse accounts for exactly one expression and the end of input.
+Use the original `SourceText` to recover names, literals, and reference contents.
+
+## Observing tokens
+
+Use `on_token` to inspect tokens during parsing.
+
+```rust
+use arcana_parser::Parser;
+use arcana_source::SourceText;
+
+let source = SourceText::new("a <= <=foo>");
+let mut spellings = Vec::new();
+let expr = Parser::new(&source)
+    .on_token(|token| spellings.push(source.slice(token.range.clone()).unwrap()))
+    .parse()
+    .unwrap();
+assert_eq!(spellings, ["a", "<=", "<=foo>"]);
+assert_eq!(expr.range, 0..11);
+```
+
+The observer receives each complete token once, including lookahead that
+triggers a syntax error.
+The parser keeps a single lookahead slot and stops on the first error.
+
+## Scanning and grouping
+
+The internal lexer skips whitespace and scans a complete identifier before
+checking for keywords.
+Each vertical bar produces one `Pipe` token.
+A run of ASCII digits produces one `NumberLiteral`, with any preceding minus
+sign in a separate token.
+A single-line double-quoted string preserves its delimiters and Unicode text.
+The lexer reports unsupported escapes and unterminated strings.
+
+When the lexer reaches `<`, it consumes that character and leaves the decision
+pending in the lookahead slot.
+Delimiter checks can inspect the slot while the decision is pending.
+At the start of an operand the parser asks the lexer to read through the first
+`>`, preserving the intervening text.
+After an operand the lexer completes a comparison operator, consuming an
+adjacent `=` if present.
+In `r.<foo>`, the parser expects a field name and reports the error at `<`.
+Only `r` and `.` reach the observer.
+
+A Pratt loop groups operators by binding power.
+Delimited forms parse their members recursively and retain their source order.
+
+[Grammar](../../reference/grammar.md) · [Syntax types](../arcana-syntax/README.md)

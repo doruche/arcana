@@ -26,7 +26,8 @@ Each field can hold a value of any kind.
 A list is an ordered sequence of values, can contain repeated elements, and can
 mix kinds.
 Observing the outer kind of either collection leaves its members deferred.
-Field ordering, duplicate fields, and indexing remain open.
+Field ordering, duplicate fields, and the behavior of index operations remain
+open.
 [Collections](open-questions.md#collections)
 
 ## Bindings and functions

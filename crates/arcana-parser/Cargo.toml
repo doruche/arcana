@@ -1,5 +1,5 @@
 [package]
-name = "arcana-lexer"
+name = "arcana-parser"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,5 +8,6 @@ publish.workspace = true
 [dependencies]
 arcana-source.workspace = true
 arcana-syntax.workspace = true
+arcana-diagnostics.workspace = true
 # Unicode 17.0.0 XID tables, as specified in the language reference.
 unicode-ident = "=1.0.24"

@@ -57,8 +57,9 @@ name = "arcana-cli"
 version = "0.0.1"
 dependencies = [
  "arcana-diagnostics",
- "arcana-lexer",
+ "arcana-parser",
  "arcana-source",
+ "arcana-syntax",
  "clap",
 ]
 
@@ -70,9 +71,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "arcana-lexer"
+name = "arcana-parser"
 version = "0.0.1"
 dependencies = [
+ "arcana-diagnostics",
  "arcana-source",
  "arcana-syntax",
  "unicode-ident",

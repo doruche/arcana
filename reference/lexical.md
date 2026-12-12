@@ -35,23 +35,27 @@ String literals admit Unicode text and preserve its code point sequence.
 Primitive expressions include numeric, string, Boolean, and null literals.
 Examples use small decimal integers such as `42`, double-quoted strings such as
 `"Alice"`, and the spellings `true`, `false`, and `null`.
-The full literal grammars, comment syntax, and keyword reservation rules remain
-open.
+The full literal grammars and comment syntax remain open.
 [Names, literals, and comments](open-questions.md#names-literals-and-comments)
 
 ## Words and punctuation
 
 | Role | Spellings |
 | --- | --- |
+| Literal words | `true`, `false`, `null` |
 | Scope and conditional | `where`, `if`, `then`, `else` |
 | Construction and payload access | `arcanum`, `decipher` |
 | Boolean operators | `not`, `and`, `or` |
 | Arithmetic | `+`, `-`, `*`, `/`, `%` |
 | Comparison and equality | `<`, `<=`, `>`, `>=`, `==`, `!=` |
 | Grouping, calls, records, lists, and definition blocks | `(`, `)`, `{`, `}`, `[`, `]` |
+| Field access | `.` |
 | Separators and definitions | `,`, `:`, `=` |
 
+All word spellings in the table are reserved.
+Record field names, including names following a dot, use ordinary identifiers.
+
 Vertical bars delimit lambda parameters.
-The spelling `||` introduces a zero-parameter lambda.
-The treatment of whitespace between empty parameter delimiters is open.
-[Lambda delimiters](open-questions.md#lambda-delimiters)
+At the beginning of an expression, `<` opens a source reference.
+After a left operand, `<` and `<=` are comparison operators.
+[Source references and delimiters](grammar.md#source-units-and-delimited-expressions)

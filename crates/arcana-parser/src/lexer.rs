@@ -1,25 +1,27 @@
-//! Tokenization of a single Arcana source unit.
-
-use arcana_source::{SourceText, TextRange};
+use arcana_source::SourceText;
 use arcana_syntax::{Token, TokenKind};
 use unicode_ident::{is_xid_continue, is_xid_start};
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum LexError {
-    UnsupportedCharacter { character: char, range: TextRange },
-    UnterminatedString { range: TextRange },
-    UnsupportedEscape { range: TextRange },
+use crate::error::LexError;
+
+#[cfg(test)]
+mod tests;
+
+/// A leading '<' stays pending until the parser knows its role.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum Scan {
+    Token(Token),
+    LessThan { start: usize },
+    Eof(usize),
 }
 
-/// Scans tokens in source order, skipping whitespace.
-/// Each token or error consumes input and carries its original byte range.
-pub struct Lexer<'src> {
+pub(crate) struct Lexer<'src> {
     text: &'src str,
     offset: usize,
 }
 
 impl<'src> Lexer<'src> {
-    pub fn new(source: &SourceText<'src>) -> Self {
+    pub(crate) fn new(source: &SourceText<'src>) -> Self {
         Self {
             text: source.as_str(),
             offset: source.content_start(),
@@ -74,8 +76,7 @@ impl<'src> Lexer<'src> {
                 '\\' => {
                     let escape_start = self.offset;
                     self.offset += 1;
-                    // Consume the pair together so an escaped quote does not
-                    // end recovery early and expose the rest as tokens.
+                    // Skip escaped quotes while looking for the closing quote.
                     if let Some(next) = chars.next_if(|c| !matches!(c, '\r' | '\n')) {
                         self.offset += next.len_utf8();
                     }
@@ -96,15 +97,38 @@ impl<'src> Lexer<'src> {
         }
         false
     }
-}
 
-impl Iterator for Lexer<'_> {
-    type Item = Result<Token, LexError>;
+    pub(crate) fn finish_comparison(&mut self, start: usize) -> Token {
+        let kind = if self.take_equal() {
+            TokenKind::LtEq
+        } else {
+            TokenKind::Lt
+        };
+        Token {
+            kind,
+            range: start..self.offset,
+        }
+    }
 
-    fn next(&mut self) -> Option<Self::Item> {
+    pub(crate) fn finish_source_ref(&mut self, start: usize) -> Result<Token, LexError> {
+        let Some(end) = self.text[self.offset..].find('>') else {
+            return Err(LexError::UnterminatedSourceRef {
+                range: start..self.text.len(),
+            });
+        };
+        self.offset += end + 1;
+        Ok(Token {
+            kind: TokenKind::SourceRef,
+            range: start..self.offset,
+        })
+    }
+
+    pub(crate) fn scan(&mut self) -> Result<Scan, LexError> {
         let (start, ch) = loop {
             let start = self.offset;
-            let ch = self.text[start..].chars().next()?;
+            let Some(ch) = self.text[start..].chars().next() else {
+                return Ok(Scan::Eof(start));
+            };
             self.offset += ch.len_utf8();
             if !matches!(ch, ' ' | '\t' | '\r' | '\n') {
                 break (start, ch);
@@ -120,6 +144,7 @@ impl Iterator for Lexer<'_> {
             ']' => TokenKind::RBracket,
             ',' => TokenKind::Comma,
             ':' => TokenKind::Colon,
+            '.' => TokenKind::Dot,
             '|' => TokenKind::Pipe,
             '+' => TokenKind::Plus,
             '-' => TokenKind::Minus,
@@ -129,25 +154,21 @@ impl Iterator for Lexer<'_> {
             '=' if self.take_equal() => TokenKind::EqEq,
             '=' => TokenKind::Eq,
             '!' if self.take_equal() => TokenKind::BangEq,
-            '<' if self.take_equal() => TokenKind::LtEq,
-            '<' => TokenKind::Lt,
+            '<' => return Ok(Scan::LessThan { start }),
             '>' if self.take_equal() => TokenKind::GtEq,
             '>' => TokenKind::Gt,
             '0'..='9' => self.number(),
-            '"' => match self.string(start) {
-                Ok(kind) => kind,
-                Err(error) => return Some(Err(error)),
-            },
+            '"' => self.string(start)?,
             '_' => self.word(start),
             ch if is_xid_start(ch) => self.word(start),
             character => {
-                return Some(Err(LexError::UnsupportedCharacter {
+                return Err(LexError::UnsupportedCharacter {
                     character,
                     range: start..self.offset,
-                }));
+                });
             },
         };
-        Some(Ok(Token {
+        Ok(Scan::Token(Token {
             kind,
             range: start..self.offset,
         }))

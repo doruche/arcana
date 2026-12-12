@@ -36,3 +36,12 @@ fn empty_and_signature_only_sources_end_at_the_first_column() {
         );
     }
 }
+
+#[test]
+fn invalid_and_truncated_utf8_report_original_byte_offset() {
+    for suffix in [&[0xff][..], &[0xe7, 0x8c]] {
+        let mut bytes = "\u{feff}城市".as_bytes().to_vec();
+        bytes.extend_from_slice(suffix);
+        assert_eq!(SourceText::from_bytes(&bytes).unwrap_err().valid_up_to(), 9);
+    }
+}

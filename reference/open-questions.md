@@ -7,31 +7,16 @@ The examples illustrate the choices under consideration.
 
 ### Names, literals, and comments
 
-- Which words are reserved, and may a record use those words as field names?
 - Which numeric literal forms are valid, including fractional and exponent
   forms?
   Which escapes, if any, can a string contain?
   Can a string span a newline?
 - How are comments delimited, and where may they appear between tokens?
 
-### Lambda delimiters
-
-- The zero-parameter spelling is `||`.
-  May whitespace or a comment separate the two bars?
-
 ## Grammar and scope
-
-### Access and source reference syntax
-
-- Should `r.name` and `xs[i]` denote field access and indexing?
-  The proposed grouping places both in the same left-associative group as calls.
-- Should `<./world.arc>` denote a source reference?
-  Which paths are valid inside the delimiters, and how is a reference
-  distinguished from comparison operators?
 
 ### Scope and names
 
-- Is `x where {}` grammatical?
 - How should duplicate definitions such as `x where { x = 1, x = 2 }` be
   diagnosed?
   How do nested scopes and lambda parameters resolve a repeated name?
@@ -85,6 +70,7 @@ The examples illustrate the choices under consideration.
 
 ### Source unit identity
 
+- Which reference contents identify local paths or other kinds of units?
 - How are relative paths resolved, and when do two references designate the same
   source unit?
   Do file extensions or package boundaries affect that decision?

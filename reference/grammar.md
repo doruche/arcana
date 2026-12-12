@@ -21,15 +21,20 @@ Record          = "{" [ Members(Field) ] "}"
 Field           = Identifier ":" Expression
 List            = "[" [ Members(Expression) ] "]"
 Call            = Expression "(" [ Members(Expression) ] ")"
+FieldAccess     = Expression "." Identifier
+Index           = Expression "[" Expression "]"
 
 Scope           = Expression "where" DefinitionBlock
-DefinitionBlock = "{" Members(Definition) "}"
+DefinitionBlock = "{" [ Members(Definition) ] "}"
 Definition      = Identifier "=" Expression
 ```
 
-Literals and identifiers are expressions.
-Whether a `where` definition block may be empty remains open.
-[Scope and names](open-questions.md#scope-and-names)
+Literals, identifiers, and source references are expressions.
+A source reference begins with `<` in expression-start position and ends at the
+first following `>`.
+Its content is the exact intervening text, including whitespace and line breaks.
+Empty content is syntactically valid.
+Source resolution interprets the content.
 
 ## Operators
 
@@ -38,7 +43,7 @@ Operators in a row have equal precedence.
 
 | Forms | Grouping |
 | --- | --- |
-| Call `f(x)` | Postfix, left to right |
+| Call `f(x)`, field access `r.name`, index `xs[i]` | Postfix, left to right |
 | `arcanum`, `decipher`, unary `-` | Prefix |
 | `*`, `/`, `%` | Left |
 | Binary `+`, `-` | Left |
@@ -47,6 +52,7 @@ Operators in a row have equal precedence.
 | `not` | Prefix |
 | `and` | Left |
 | `or` | Left |
+| Lambda body, conditional alternative | Extend right through `or` |
 | `where` | Left |
 
 For example, `arcanum f(x) + y` groups as `(arcanum (f(x))) + y`, and
@@ -60,14 +66,14 @@ Chained scopes nest.
 In `x where { x = y } where { y = 1 }`, the second block encloses the entire
 first scope.
 
-The syntax for field access, indexing, and source references remains open.
-[Access and source reference syntax](open-questions.md#access-and-source-reference-syntax)
+`f(x).items[i]` indexes the field selected from the result of the call.
 
 ## Lambdas and conditionals
 
 A lambda has the form `|parameters| body`, with comma-separated identifiers and
 an optional trailing comma.
 A zero-parameter lambda has the form `|| body`.
+Whitespace may separate the two bars.
 Application uses parentheses even for zero arguments, as in `f()`.
 
 A conditional has the form `if condition then consequent else alternative`.
@@ -75,7 +81,9 @@ Both branches are required.
 The condition, branches, and lambda body admit expressions.
 A trailing unparenthesized `where` binds around the entire lambda or
 conditional.
-Parenthesize a scope intended to belong to the body or a branch.
+Parentheses can enclose a scope within the lambda body or the alternative.
+In `if p then a where {} else b`, the `else` delimiter ends the consequent,
+which includes the scope.
 
 | Source | Grouping |
 | --- | --- |

@@ -11,5 +11,5 @@ publish = false
 [workspace.dependencies]
 arcana-source = { path = "crates/arcana-source" }
 arcana-syntax = { path = "crates/arcana-syntax" }
-arcana-lexer = { path = "crates/arcana-lexer" }
 arcana-diagnostics = { path = "crates/arcana-diagnostics" }
+arcana-parser = { path = "crates/arcana-parser" }

@@ -7,22 +7,26 @@ The frontend uses a Rust workspace with crates under `crates/`.
 | Crate | Responsibility |
 | --- | --- |
 | `arcana-source` | Validates source text and defines byte ranges within a source unit. |
-| `arcana-syntax` | Defines tokens and their ranges for use across frontend stages. |
-| `arcana-lexer` | Reads source text and identifies tokens and their locations. |
+| `arcana-syntax` | Defines tokens and syntax trees with source ranges. |
+| `arcana-parser` | Scans tokens, groups expressions, and reports lexical and syntax errors. |
 | `arcana-diagnostics` | Represents a source error with a message and a primary byte range. |
-| `arcana-cli` | Reads inputs, runs inspection commands, and displays results and diagnostics. |
-| `arcana-parser` | Groups tokens according to the grammar, builds the syntax tree, and reports syntax errors. |
+| `arcana-cli` | Reads inputs, selects the requested output, and displays diagnostics. |
 
-The lexer takes a borrowed source unit and returns tokens with half-open byte
-ranges into the original input.
-Callers can recover the exact spelling by slicing the source at a token's
-range, including when the input has a leading UTF-8 signature.
-A range is relative to one source unit.
-The CLI associates the input name with decoding and scanning diagnostics when
-displaying them.
-Both paths use original byte ranges, including when decoding fails before a
-source unit can be constructed.
-The parser is a planned consumer of these tokens.
+The parser borrows a source unit and returns an owned syntax tree.
+Its internal lexer and the parser share a single scanning process.
+The CLI observes complete tokens during parsing or prints the resulting tree.
+[Parser interface](../crates/arcana-parser/README.md)
+
+Tokens and expressions carry half-open byte ranges in the original input,
+including any leading UTF-8 signature.
+Consumers recover spellings by slicing the same source unit.
+The tree stores both the full range of a source reference and the range of its
+contents.
+The resolver interprets the contents in the context of the referring unit.
+
+The CLI associates the input name with each diagnostic and converts byte offsets
+to line and column positions.
+Decoding failures use byte ranges because the source text is unavailable.
 
 ## Evaluation and consumers
 
