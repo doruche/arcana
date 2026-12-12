@@ -10,19 +10,23 @@ Input bytes → SourceText → Parser (including lexer) → AST
 
 The lexer scans Unicode identifiers, keywords, Boolean and null literals,
 arithmetic and comparison operators, and punctuation.
-It also recognizes decimal integers and single-line double-quoted strings
-with unescaped Unicode content.
-Fractional and exponent forms, escapes, and comments remain open.
+It skips whitespace and line comments, scans decimal integers, and validates
+escapes and indentation in string literals.
+Single-line and multiline strings share one token kind.
 Token ranges index the original input, including any leading UTF-8 signature.
 The lexer preserves each identifier's spelling for later name comparison.
-Name resolution and NFC comparison are pending.
 
 The parser borrows the source text and builds an owned syntax tree for a
 complete source unit.
 It handles calls, field and index access, lambdas, conditionals, scopes, and
 source references.
 Source references retain their original contents as byte ranges.
-Target lookup, lowering, and evaluation are pending.
+
+The parser checks syntax only.
+The frontend does not yet resolve names, compare them in NFC, or check for
+duplicate bindings and record fields.
+Target lookup, lowering, and evaluation are also pending.
+[Static semantics](../reference/static-semantics.md)
 
 ## CLI
 

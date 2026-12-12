@@ -12,17 +12,19 @@ The [glossary](glossary.md) defines the terms used throughout this reference.
 
 ## Chapters
 
-1. [Lexical structure](lexical.md) describes the spelling of tokens and the role
-   of whitespace.
+1. [Lexical structure](lexical.md) describes tokens, literal values, whitespace,
+   and comments.
 2. [Grammar](grammar.md) describes how tokens form expressions, how operators
    group, and where scopes begin and end.
-3. [Source units](source-units.md) describes how units compose and when an
+3. [Static semantics](static-semantics.md) defines lexical scopes, name
+   resolution, and uniqueness rules for bindings and record fields.
+4. [Source units](source-units.md) describes how units compose and when an
    error in one unit affects an observation in another.
-4. [Semantics](semantics.md) defines the values and errors observable when a
-   program is evaluated on demand.
+5. [Dynamic semantics](semantics.md) defines the values and errors observable
+   when a program is evaluated on demand.
 
-[Conformance examples](conformance/README.md) illustrate syntax and grouping
-rules and pair observations with their expected outcomes.
+[Conformance examples](conformance/README.md) illustrate parsing, static
+validity, and the expected outcomes of observations.
 The chapters define the rules illustrated by those examples.
 
 ## Version

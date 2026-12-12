@@ -15,6 +15,7 @@ Its computation is available to the function through a parameter.
 ## Binding
 
 An immutable association between a name and a computation in a lexical scope.
+[Lexical scopes](static-semantics.md#lexical-scopes) ·
 [Bindings and functions](semantics.md#bindings-and-functions)
 
 ## Call-by-need
@@ -90,7 +91,7 @@ A syntactic form that denotes a computation in an environment.
 
 A named member of a record.
 Its name identifies the member without introducing a lexical binding.
-[Bindings and functions](semantics.md#bindings-and-functions)
+[Record fields](static-semantics.md#record-fields)
 
 ## Function
 
@@ -101,7 +102,7 @@ computations.
 ## Identifier
 
 A name used for a binding, a reference to a binding, or a record field.
-[Names and literals](lexical.md#names-and-literals)
+[Identifiers](lexical.md#identifiers)
 
 ## Identity
 
@@ -113,6 +114,12 @@ Every reference to the same Arcanum preserves that identity.
 
 An ordered sequence of elements whose values can have different kinds.
 [Values and observations](semantics.md#values-and-observations)
+
+## Name resolution
+
+The association of an identifier used as an expression with its lexical
+binding.
+[Name resolution and shadowing](static-semantics.md#name-resolution-and-shadowing)
 
 ## Observation
 
@@ -140,8 +147,15 @@ An open collection of named fields.
 
 ## Scope
 
-The region of source text in which a lexical binding is visible.
-[Bindings and functions](semantics.md#bindings-and-functions)
+The region of source text in which a binding can be referenced unless
+shadowed.
+[Lexical scopes](static-semantics.md#lexical-scopes)
+
+## Shadowing
+
+An inner binding hiding an outer binding of the same name within the inner
+scope.
+[Name resolution and shadowing](static-semantics.md#name-resolution-and-shadowing)
 
 ## Sharing
 
@@ -158,6 +172,12 @@ An expression denoting the result exposed by a target source unit.
 A unit of source text containing exactly one expression and exposing its
 result.
 [Source units](source-units.md)
+
+## Static semantics
+
+The rules governing bindings and field names that a source unit must satisfy
+independently of evaluation.
+[Static semantics](static-semantics.md)
 
 ## Value
 

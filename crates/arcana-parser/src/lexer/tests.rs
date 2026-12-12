@@ -172,13 +172,123 @@ fn unterminated_strings_stop_at_the_line_boundary_or_eof() {
 }
 
 #[test]
-fn unsupported_escape_points_to_the_first_pair() {
-    let source = SourceText::new(r#""猫\"中"42"#);
-    let mut lexer = Lexer::new(&source);
-    assert_eq!(
-        lexer.scan(),
-        Err(LexError::UnsupportedEscape { range: 4..6 })
+fn line_comments_are_trivia_only_between_tokens() {
+    assert_tokens(
+        "/// 汉\r\n8// \"/\r/ // comment\n02// eof",
+        &[(NumberLiteral, "8"), (Slash, "/"), (NumberLiteral, "02")],
     );
+    assert_tokens("// comment only", &[]);
+    assert_tokens(r#""http://host""#, &[(StringLiteral, r#""http://host""#)]);
+}
+
+fn decode(input: &str) -> String {
+    let mut value = String::new();
+    let end = super::string::scan(input, 0, |ch| value.push(ch)).unwrap();
+    assert_eq!(end, input.len());
+    value
+}
+
+#[test]
+fn escapes_decode_to_scalar_values_without_normalization() {
+    assert_eq!(decode(r#""猫\"\\\n\r\t\0""#), "猫\"\\\n\r\t\0");
+    assert_eq!(
+        decode(r#""\u{0}\u{000041}e\u{301}\u{10FfFf}""#),
+        "\0Ae\u{301}\u{10ffff}",
+    );
+    assert_eq!(decode(r#""\\n\u{22}""#), "\\n\"");
+}
+
+#[test]
+fn invalid_escapes_use_original_byte_ranges() {
+    for (input, error) in [
+        (r#""猫\中""#, LexError::InvalidEscape { range: 4..8 }),
+        ("\"\\", LexError::InvalidEscape { range: 1..2 }),
+        (r#""\u41""#, LexError::InvalidUnicodeEscape { range: 1..3 }),
+        (r#""\u{}""#, LexError::InvalidUnicodeEscape { range: 1..5 }),
+        (r#""\u{1"#, LexError::InvalidUnicodeEscape { range: 1..5 }),
+        (
+            r#""\u{猫}""#,
+            LexError::InvalidUnicodeEscape { range: 1..7 },
+        ),
+        (
+            r#""\u{0000041}""#,
+            LexError::InvalidUnicodeEscape { range: 1..11 },
+        ),
+        (
+            r#""\u{D800}""#,
+            LexError::InvalidUnicodeScalar { range: 1..9 },
+        ),
+        (
+            r#""\u{110000}""#,
+            LexError::InvalidUnicodeScalar { range: 1..11 },
+        ),
+        ("\"a\\\nb\"", LexError::InvalidEscape { range: 2..4 }),
+    ] {
+        assert_eq!(
+            Lexer::new(&SourceText::new(input)).scan(),
+            Err(error),
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn multiline_strings_strip_the_closing_prefix_before_decoding() {
+    assert_eq!(decode("\"\"\"\n  \"\"\""), "");
+    assert_eq!(decode("\"\"\"\n\n\n\"\"\""), "\n");
+    assert_eq!(
+        decode("\"\"\"\r\n\t  one\\ntwo\r  \n\t    three\r\n\t  \"\"\""),
+        "one\ntwo\n\n  three"
+    );
+    assert_eq!(
+        decode(
+            r#""""
+    " "" \""" // literal
+    猫\u{21}
+    """"#
+        ),
+        "\" \"\" \"\"\" // literal\n猫!"
+    );
+}
+
+#[test]
+fn malformed_multiline_strings_point_to_the_offending_source() {
+    for (input, error) in [
+        (
+            "\"\"\"hi",
+            LexError::InvalidMultilineOpening { range: 0..3 },
+        ),
+        (
+            "\"\"\"\n猫",
+            LexError::UnterminatedMultilineString { range: 0..7 },
+        ),
+        (
+            "\"\"\"\n猫\"\"\"\n\"\"\"",
+            LexError::InvalidMultilineClosing { range: 7..10 },
+        ),
+        (
+            "\"\"\"\n猫\"\"\"",
+            LexError::InvalidMultilineClosing { range: 7..10 },
+        ),
+        (
+            "\"\"\"\n  x\n\t\"\"\"",
+            LexError::InvalidMultilineIndentation { range: 4..6 },
+        ),
+        (
+            "\"\"\"\n x\n  \"\"\"",
+            LexError::InvalidMultilineIndentation { range: 4..5 },
+        ),
+        (
+            "\"\"\"\r\n  猫\\q\n  \"\"\"",
+            LexError::InvalidEscape { range: 10..12 },
+        ),
+    ] {
+        assert_eq!(
+            Lexer::new(&SourceText::new(input)).scan(),
+            Err(error),
+            "{input}"
+        );
+    }
 }
 
 #[test]

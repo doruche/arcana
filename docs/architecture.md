@@ -3,7 +3,7 @@
 ## Overview
 
 The toolchain can process each source unit independently.
-The frontend parses the unit's entire expression.
+The frontend parses and checks the unit's entire expression.
 During evaluation, demand for a source reference can start the same process
 for another unit.
 A consumer chooses which parts of a value to observe.
@@ -28,10 +28,13 @@ can affect an observation.
 
 The frontend works from the source text of a single unit.
 Parsing produces a syntax tree with source ranges.
-Name resolution connects identifiers to bindings within the unit's lexical
-scopes, including parameters and mutually visible `where` definitions.
-These operations can proceed while references to other units remain unresolved.
-[Bindings and functions](../reference/semantics.md#bindings-and-functions)
+Static analysis resolves each identifier expression to a parameter or a
+`where` definition, reporting unbound names.
+It checks for duplicate bindings within each scope and duplicate fields
+within each record literal.
+These checks use NFC for name comparison and require no access to the
+targets of source references.
+[Static semantics](../reference/static-semantics.md)
 
 ## Middle end and execution
 

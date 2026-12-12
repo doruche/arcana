@@ -3,26 +3,6 @@
 These questions concern rules the reference leaves open.
 The examples illustrate the choices under consideration.
 
-## Lexical structure
-
-### Names, literals, and comments
-
-- Which numeric literal forms are valid, including fractional and exponent
-  forms?
-  Which escapes, if any, can a string contain?
-  Can a string span a newline?
-- How are comments delimited, and where may they appear between tokens?
-
-## Grammar and scope
-
-### Scope and names
-
-- Does an unbound name invalidate the entire source unit, or does it produce
-  an error only when its value is demanded?
-- How should duplicate definitions such as `x where { x = 1, x = 2 }` be
-  diagnosed?
-  How do nested scopes and lambda parameters resolve a repeated name?
-
 ## Values and evaluation
 
 ### Primitive operations
@@ -36,8 +16,7 @@ The examples illustrate the choices under consideration.
 
 ### Collections
 
-- Can a record contain duplicate field names?
-  Does field order affect enumeration or equality?
+- Does field order affect enumeration or equality?
 - Does field access on an Arcanum inspect its payload implicitly?
   How does access to an absent record field behave?
 - Which index values are valid for lists, and what happens outside the bounds?

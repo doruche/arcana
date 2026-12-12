@@ -29,13 +29,19 @@ The parser keeps a single lookahead slot and stops on the first error.
 
 ## Scanning and grouping
 
-The internal lexer skips whitespace and scans a complete identifier before
-checking for keywords.
+The internal lexer skips whitespace and `//` line comments between tokens.
+It scans a complete identifier before checking for keywords.
 Each vertical bar produces one `Pipe` token.
 A run of ASCII digits produces one `NumberLiteral`, with any preceding minus
 sign in a separate token.
-A single-line double-quoted string preserves its delimiters and Unicode text.
-The lexer reports unsupported escapes and unterminated strings.
+
+Single-line and multiline strings each produce one `StringLiteral` token
+covering the original spelling, including both delimiters.
+The scanner validates escapes while decoding characters without allocating
+a string value.
+For multiline strings it locates the closing delimiter first, then checks
+each line against its indentation as it decodes the content.
+[String literals](../../reference/lexical.md#string-literals)
 
 When the lexer reaches `<`, it consumes that character and leaves the decision
 pending in the lookahead slot.

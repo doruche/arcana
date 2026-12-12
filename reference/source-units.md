@@ -7,21 +7,23 @@ The requested observation determines how much of the result to evaluate.
 
 ## Validity of a unit
 
-The entire unit must satisfy the source encoding, lexical, and grammar rules.
+The entire unit must satisfy the rules for source encoding, lexical structure,
+grammar, and static semantics.
 A violation anywhere in the unit prevents it from exposing a result, even if
 the requested observation would leave the offending part unevaluated.
 [Source encoding](lexical.md#source-encoding) ·
-[Grammar](grammar.md#source-units-and-delimited-expressions)
+[Grammar](grammar.md#source-units-and-delimited-expressions) ·
+[Static semantics](static-semantics.md)
 
 For example, the missing operand in `{ answer: 42, other: 1 + }` makes the
 unit syntactically invalid.
-In `{ answer: 42, other: decipher 0 }`, both fields are well formed.
+In `{ answer: 42, other: unknown }`, the unbound name `unknown` makes the
+unit statically invalid.
+Neither unit can supply the value of `answer`.
+In `{ answer: 42, other: decipher 0 }`, the unit is valid.
 Reading `answer` yields `42`.
 The runtime error in `other` arises only when its value is demanded.
 [Demand and sharing](semantics.md#demand-and-sharing)
-
-The effect of an unbound name on the validity of a unit remains open.
-[Scope and names](open-questions.md#scope-and-names)
 
 ## Source references
 

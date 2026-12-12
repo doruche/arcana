@@ -1,4 +1,4 @@
-# Semantics
+# Dynamic semantics
 
 ## Values and observations
 
@@ -21,26 +21,27 @@ The ordering operators express strict and inclusive less-than and greater-than
 comparisons and yield Booleans for comparable operands.
 Numeric representations, conversions, and exceptional cases remain open.
 
+A string value preserves the sequence of Unicode scalar values obtained
+by decoding its literal.
+No Unicode normalization applies to string values.
+[String literals](lexical.md#string-literals)
+
 A record is an open collection of named fields.
 Each field can hold a value of any kind.
 A list is an ordered sequence of values, can contain repeated elements, and can
 mix kinds.
 Observing the outer kind of either collection leaves its members deferred.
-Field ordering, duplicate fields, and the behavior of index operations remain
-open.
+Field ordering and the behavior of index operations remain open.
 [Collections](open-questions.md#collections)
 
 ## Bindings and functions
 
 A lexical binding is immutable.
-In `result where { ... }`, the result expression and all definitions in the
-block have access to the bindings introduced by the block.
-Definitions are mutually visible, including forward and recursive references.
-Their meaning is independent of textual order.
-The scope yields the value of the result expression.
-Record field names introduce no lexical bindings.
-Duplicate names and the details of nested shadowing remain open.
-[Scope and names](open-questions.md#scope-and-names)
+Each definition in a `where` block binds its name to the deferred computation
+of its right-hand side.
+The `where` expression yields the value of its result expression in that
+environment.
+[Lexical scopes](static-semantics.md#lexical-scopes)
 
 Every function is a closure over the lexical environment of its definition.
 A call binds parameters to the supplied argument computations.

@@ -1,3 +1,5 @@
+mod string;
+
 use arcana_source::SourceText;
 use arcana_syntax::{Token, TokenKind};
 use unicode_ident::{is_xid_continue, is_xid_start};
@@ -60,34 +62,15 @@ impl<'src> Lexer<'src> {
         TokenKind::NumberLiteral
     }
 
-    fn string(&mut self, start: usize) -> Result<TokenKind, LexError> {
-        let mut chars = self.text[self.offset..].chars().peekable();
-        let mut first_escape = None;
-        while let Some(ch) = chars.next() {
-            match ch {
-                '\r' | '\n' => break,
-                '"' => {
-                    self.offset += 1;
-                    return match first_escape {
-                        Some(range) => Err(LexError::UnsupportedEscape { range }),
-                        None => Ok(TokenKind::StringLiteral),
-                    };
-                },
-                '\\' => {
-                    let escape_start = self.offset;
-                    self.offset += 1;
-                    // Skip escaped quotes while looking for the closing quote.
-                    if let Some(next) = chars.next_if(|c| !matches!(c, '\r' | '\n')) {
-                        self.offset += next.len_utf8();
-                    }
-                    first_escape.get_or_insert(escape_start..self.offset);
-                },
-                _ => self.offset += ch.len_utf8(),
+    fn skip_trivia(&mut self) {
+        loop {
+            let rest = self.text[self.offset..].trim_start_matches([' ', '\t', '\r', '\n']);
+            self.offset = self.text.len() - rest.len();
+            if !rest.starts_with("//") {
+                return;
             }
+            self.offset += rest.find(['\r', '\n']).unwrap_or(rest.len());
         }
-        Err(LexError::UnterminatedString {
-            range: start..self.offset,
-        })
     }
 
     fn take_equal(&mut self) -> bool {
@@ -124,16 +107,12 @@ impl<'src> Lexer<'src> {
     }
 
     pub(crate) fn scan(&mut self) -> Result<Scan, LexError> {
-        let (start, ch) = loop {
-            let start = self.offset;
-            let Some(ch) = self.text[start..].chars().next() else {
-                return Ok(Scan::Eof(start));
-            };
-            self.offset += ch.len_utf8();
-            if !matches!(ch, ' ' | '\t' | '\r' | '\n') {
-                break (start, ch);
-            }
+        self.skip_trivia();
+        let start = self.offset;
+        let Some(ch) = self.text[start..].chars().next() else {
+            return Ok(Scan::Eof(start));
         };
+        self.offset += ch.len_utf8();
 
         let kind = match ch {
             '(' => TokenKind::LParen,
@@ -158,7 +137,10 @@ impl<'src> Lexer<'src> {
             '>' if self.take_equal() => TokenKind::GtEq,
             '>' => TokenKind::Gt,
             '0'..='9' => self.number(),
-            '"' => self.string(start)?,
+            '"' => {
+                self.offset = string::scan(self.text, start, |_| {})?;
+                TokenKind::StringLiteral
+            },
             '_' => self.word(start),
             ch if is_xid_start(ch) => self.word(start),
             character => {

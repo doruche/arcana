@@ -59,3 +59,26 @@ fn failed_parses_expose_only_complete_tokens_through_first_error() {
         assert_eq!(err, Parser::new(&source).parse().unwrap_err());
     }
 }
+
+#[test]
+fn comments_separate_tokens_but_preserve_literal_and_reference_contents() {
+    let literal = "\"\"\"\n\t猫//\\u{21}\r\n\t\"\"\"";
+    let input = format!("[{literal}, <https://a> // comment\n] /// end");
+    let source = SourceText::new(&input);
+    let mut tokens = Vec::new();
+    let expr = Parser::new(&source)
+        .on_token(|token| tokens.push((token.kind, source.slice(token.range.clone()).unwrap())))
+        .parse()
+        .unwrap();
+    assert_eq!(expr.range, 0..input.find(']').unwrap() + 1);
+    assert_eq!(
+        tokens,
+        [
+            (LBracket, "["),
+            (StringLiteral, literal),
+            (Comma, ","),
+            (SourceRef, "<https://a>"),
+            (RBracket, "]"),
+        ]
+    );
+}

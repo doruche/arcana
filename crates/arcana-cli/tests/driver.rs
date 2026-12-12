@@ -87,3 +87,15 @@ fn lexical_errors_use_original_locations_and_stop_scanning() {
     );
     assert!(!String::from_utf8(output.stdout).unwrap().contains('x'));
 }
+
+#[test]
+fn multiline_errors_preserve_locations_and_suppress_incomplete_tokens() {
+    let input = "[// note\r\n\"\"\"\r\n  猫\\q\n  \"\"\"]".as_bytes();
+    let output = run(&["--emit", "tokens", "-"], input);
+    assert!(!output.status.success());
+    assert_eq!(output.stdout, b"0..1\tLBracket\t\"[\"\n");
+    assert_eq!(
+        output.stderr,
+        b"<stdin>:3:4: error: invalid string escape\n"
+    );
+}
