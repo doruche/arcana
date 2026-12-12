@@ -31,10 +31,7 @@ impl fmt::Display for DiagnosticDisplay<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let range = &self.diagnostic.range;
         write!(f, "{}:", self.name)?;
-        if let Some(position) = self
-            .source
-            .and_then(|source| source.line_column(range.start))
-        {
+        if let Some(position) = self.source.and_then(|source| source.position(range.start)) {
             write!(f, "{}:{}", position.line, position.column)?;
         } else {
             write!(f, "{range:?}")?;

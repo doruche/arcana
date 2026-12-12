@@ -13,8 +13,8 @@ splits a UTF-8 character.
 
 ## Line and column lookup
 
-Call `source.line_column(offset)` with a byte offset at a UTF-8 character
-boundary, including EOF.
+Call `source.position(offset)` with a byte offset at a UTF-8 character boundary,
+including EOF, to obtain a `Position` with a line and column.
 The first valid query builds a line index that the source reuses.
 An out-of-bounds offset or an offset inside a character returns `None`.
 

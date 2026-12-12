@@ -1,4 +1,4 @@
-use arcana_source::{LineColumn, SourceText};
+use arcana_source::{Position, SourceText};
 
 #[test]
 fn positions_use_original_bytes_and_count_unicode_scalars() {
@@ -16,13 +16,10 @@ fn positions_use_original_bytes_and_count_unicode_scalars() {
         (18, 3, 1),
         (20, 4, 1),
     ] {
-        assert_eq!(
-            source.line_column(offset),
-            Some(LineColumn { line, column })
-        );
+        assert_eq!(source.position(offset), Some(Position { line, column }));
     }
     for offset in [1, 4, 9, 21, usize::MAX] {
-        assert_eq!(source.line_column(offset), None);
+        assert_eq!(source.position(offset), None);
     }
 }
 
@@ -31,8 +28,8 @@ fn empty_and_signature_only_sources_end_at_the_first_column() {
     for text in ["", "\u{feff}"] {
         let source = SourceText::new(text);
         assert_eq!(
-            source.line_column(text.len()),
-            Some(LineColumn { line: 1, column: 1 })
+            source.position(text.len()),
+            Some(Position { line: 1, column: 1 })
         );
     }
 }
