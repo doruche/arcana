@@ -1,8 +1,14 @@
 # arcana-syntax
 
-`Token` pairs a `TokenKind` with a byte range into the original source unit.
-Consumers can classify a token by its kind and recover its spelling by slicing
-the source text with its range.
+`Token` is a read-only view of a complete token.
+Use `kind()`, `range()`, and `text()` to inspect its classification, original
+byte range, and spelling.
+The spelling borrows the source and remains available after the observer
+returns.
+
+Producers use `token::storage::Token` for scanning and lookahead.
+Its `view` method takes the source that yielded the token.
+The producer must ensure the range selects the complete token in that source.
 
 [Source coordinates](../arcana-source/README.md)
 

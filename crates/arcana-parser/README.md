@@ -16,7 +16,7 @@ use arcana_source::SourceText;
 let source = SourceText::new("a <= <=foo>");
 let mut spellings = Vec::new();
 let expr = Parser::new(&source)
-    .on_token(|token| spellings.push(source.slice(token.range.clone()).unwrap()))
+    .on_token(|token| spellings.push(token.text()))
     .parse()
     .unwrap();
 assert_eq!(spellings, ["a", "<=", "<=foo>"]);

@@ -52,7 +52,7 @@ pub(crate) fn run(args: DriverArgs) -> io::Result<ExitCode> {
             let result = parser
                 .on_token(|token| {
                     if written.is_ok() {
-                        written = emit::token(&mut output, &source, token);
+                        written = emit::token(&mut output, token);
                     }
                 })
                 .parse();

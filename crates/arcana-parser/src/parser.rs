@@ -4,6 +4,7 @@ mod operator;
 use arcana_diagnostics::Diagnostic;
 use arcana_source::{SourceText, TextRange};
 use arcana_syntax::ast::{Definition, Expr, Field};
+use arcana_syntax::token::storage;
 use arcana_syntax::{Token, TokenKind};
 
 use crate::lexer::{Lexer, Scan};
@@ -11,15 +12,17 @@ use crate::lexer::{Lexer, Scan};
 type ParseResult<T> = Result<T, Diagnostic>;
 
 /// Parses one complete expression from a source unit.
-pub struct Parser<'src, F = fn(&Token)> {
+pub struct Parser<'src, F = fn(Token<'src>)> {
+    source: &'src SourceText<'src>,
     lexer: Lexer<'src>,
     lookahead: Option<Scan>,
     observer: F,
 }
 
 impl<'src> Parser<'src> {
-    pub fn new(source: &SourceText<'src>) -> Self {
+    pub fn new(source: &'src SourceText<'src>) -> Self {
         Self {
+            source,
             lexer: Lexer::new(source),
             lookahead: None,
             observer: |_| {},
@@ -28,8 +31,9 @@ impl<'src> Parser<'src> {
 
     /// Observes each complete token once, including lookahead that causes an
     /// error. An unresolved '<' and EOF produce no events.
-    pub fn on_token<F: FnMut(&Token)>(self, observer: F) -> Parser<'src, F> {
+    pub fn on_token<F: FnMut(Token<'src>)>(self, observer: F) -> Parser<'src, F> {
         Parser {
+            source: self.source,
             lexer: self.lexer,
             lookahead: self.lookahead,
             observer,
@@ -37,7 +41,7 @@ impl<'src> Parser<'src> {
     }
 }
 
-impl<F: FnMut(&Token)> Parser<'_, F> {
+impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
     /// Returns the syntax tree or the first lexical or syntax diagnostic.
     pub fn parse(mut self) -> Result<Expr, Diagnostic> {
         let expr = self.expression(0)?;
@@ -49,7 +53,7 @@ impl<F: FnMut(&Token)> Parser<'_, F> {
 
     fn cache(&mut self, scan: Scan) {
         if let Scan::Token(token) = &scan {
-            (self.observer)(token);
+            (self.observer)(token.view(self.source));
         }
         self.lookahead = Some(scan);
     }
@@ -67,7 +71,7 @@ impl<F: FnMut(&Token)> Parser<'_, F> {
         Ok(matches!(self.peek()?, Scan::Token(token) if token.kind == kind))
     }
 
-    fn bump(&mut self) -> Token {
+    fn bump(&mut self) -> storage::Token {
         let Some(Scan::Token(token)) = self.lookahead.take() else {
             unreachable!("only complete tokens can be consumed")
         };

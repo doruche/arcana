@@ -44,8 +44,52 @@ pub enum TokenKind {
     Pipe,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Token {
-    pub kind: TokenKind,
-    pub range: TextRange,
+/// A complete token with its original spelling.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Token<'src> {
+    kind: TokenKind,
+    start: usize,
+    text: &'src str,
+}
+
+impl<'src> Token<'src> {
+    pub fn kind(self) -> TokenKind {
+        self.kind
+    }
+
+    pub fn range(self) -> TextRange {
+        self.start..self.start + self.text.len()
+    }
+
+    pub fn text(self) -> &'src str {
+        self.text
+    }
+}
+
+/// Low-level tokens for scanning and parser lookahead.
+pub mod storage {
+    use arcana_source::{SourceText, TextRange};
+
+    use super::TokenKind;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Token {
+        pub kind: TokenKind,
+        pub range: TextRange,
+    }
+
+    impl Token {
+        /// The producer must supply the source that yielded this token.
+        ///
+        /// # Panics
+        ///
+        /// Panics if the range does not select a valid source slice.
+        pub fn view<'src>(&self, source: &SourceText<'src>) -> super::Token<'src> {
+            super::Token {
+                kind: self.kind,
+                start: self.range.start,
+                text: source.slice(self.range.clone()).expect("valid token range"),
+            }
+        }
+    }
 }

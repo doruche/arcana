@@ -6,7 +6,7 @@ use arcana_syntax::{Token, TokenKind};
 use super::{ParseResult, Parser, operator};
 use crate::lexer::Scan;
 
-impl<F: FnMut(&Token)> Parser<'_, F> {
+impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
     fn peek_operator(&mut self) -> ParseResult<Option<TokenKind>> {
         match *self.peek()? {
             Scan::Token(ref token) => Ok(Some(token.kind)),

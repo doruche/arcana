@@ -1,6 +1,5 @@
 use std::io::{self, Write};
 
-use arcana_source::SourceText;
 use arcana_syntax::Token;
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -11,13 +10,12 @@ pub(super) enum Emit {
     Ast,
 }
 
-pub(super) fn token(
-    output: &mut impl Write,
-    source: &SourceText<'_>,
-    token: &Token,
-) -> io::Result<()> {
-    let spelling = source
-        .slice(token.range.clone())
-        .expect("valid token range");
-    writeln!(output, "{:?}\t{:?}\t{spelling:?}", token.range, token.kind)
+pub(super) fn token(output: &mut impl Write, token: Token<'_>) -> io::Result<()> {
+    writeln!(
+        output,
+        "{:?}\t{:?}\t{:?}",
+        token.range(),
+        token.kind(),
+        token.text()
+    )
 }

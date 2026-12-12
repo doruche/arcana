@@ -1,7 +1,8 @@
 mod string;
 
 use arcana_source::SourceText;
-use arcana_syntax::{Token, TokenKind};
+use arcana_syntax::TokenKind;
+use arcana_syntax::token::storage::Token;
 use unicode_ident::{is_xid_continue, is_xid_start};
 
 use crate::error::LexError;

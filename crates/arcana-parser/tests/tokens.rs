@@ -7,7 +7,7 @@ fn lookahead_emits_each_complete_token_once() {
     let source = SourceText::new("\u{feff}f([<=猫>], a+b<=<>, x<<!\n/>)");
     let mut tokens = Vec::new();
     let expr = Parser::new(&source)
-        .on_token(|token| tokens.push((token.kind, source.slice(token.range.clone()).unwrap())))
+        .on_token(|token| tokens.push((token.kind(), token.text())))
         .parse()
         .unwrap();
     assert_eq!(expr, Parser::new(&source).parse().unwrap());
@@ -51,7 +51,7 @@ fn failed_parses_expose_only_complete_tokens_through_first_error() {
         let source = SourceText::new(input);
         let mut tokens = Vec::new();
         let err = Parser::new(&source)
-            .on_token(|token| tokens.push(token.kind))
+            .on_token(|token| tokens.push(token.kind()))
             .parse()
             .unwrap_err();
         assert_eq!(err.range, range, "{input}");
@@ -67,7 +67,7 @@ fn comments_separate_tokens_but_preserve_literal_and_reference_contents() {
     let source = SourceText::new(&input);
     let mut tokens = Vec::new();
     let expr = Parser::new(&source)
-        .on_token(|token| tokens.push((token.kind, source.slice(token.range.clone()).unwrap())))
+        .on_token(|token| tokens.push((token.kind(), token.text())))
         .parse()
         .unwrap();
     assert_eq!(expr.range, 0..input.find(']').unwrap() + 1);
@@ -81,4 +81,19 @@ fn comments_separate_tokens_but_preserve_literal_and_reference_contents() {
             (RBracket, "]"),
         ]
     );
+}
+
+#[test]
+fn token_views_can_outlive_the_parser_and_its_lookahead() {
+    let source = SourceText::new("\u{feff}城市 // trailing comment");
+    let mut tokens = Vec::new();
+    Parser::new(&source)
+        .on_token(|token| tokens.push(token))
+        .parse()
+        .unwrap();
+    let [token] = tokens[..] else { panic!() };
+    assert_eq!(token.kind(), Identifier);
+    assert_eq!(token.range(), 3..9);
+    assert_eq!(token.text(), "城市");
+    assert!(std::ptr::eq(token.text(), &source.as_str()[3..9]));
 }
