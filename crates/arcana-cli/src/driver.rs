@@ -61,8 +61,8 @@ pub(crate) fn run(args: DriverArgs) -> io::Result<ExitCode> {
         },
         Emit::Ast => {
             let result = parser.parse();
-            if let Ok(expr) = &result {
-                writeln!(output, "{expr:#?}")?;
+            if let Ok(ast) = &result {
+                writeln!(output, "{:#?}", ast.root())?;
             }
             result
         },

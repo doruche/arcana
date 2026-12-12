@@ -1,9 +1,10 @@
 # arcana-parser
 
-`Parser::new(&source).parse()` consumes the parser and returns an owned
-`arcana_syntax::ast::Expr` or the first diagnostic.
+`Parser::new(&source).parse()` consumes the parser and returns an
+`arcana_syntax::ast::Ast` or the first diagnostic.
 A successful parse accounts for exactly one expression and the end of input.
-Use the original `SourceText` to recover names, literals, and reference contents.
+The tree borrows the supplied `SourceText`.
+Start at `ast.root()` to inspect nodes and their original spellings.
 
 ## Observing tokens
 
@@ -15,12 +16,13 @@ use arcana_source::SourceText;
 
 let source = SourceText::new("a <= <=foo>");
 let mut spellings = Vec::new();
-let expr = Parser::new(&source)
+let ast = Parser::new(&source)
     .on_token(|token| spellings.push(token.text()))
     .parse()
     .unwrap();
 assert_eq!(spellings, ["a", "<=", "<=foo>"]);
-assert_eq!(expr.range, 0..11);
+assert_eq!(ast.root().range(), 0..11);
+assert_eq!(ast.root().text(), "a <= <=foo>");
 ```
 
 The observer receives each complete token once, including lookahead that

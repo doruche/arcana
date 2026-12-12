@@ -1,9 +1,9 @@
 use arcana_parser::Parser;
 use arcana_source::SourceText;
-use arcana_syntax::ast::{BinaryOp, Expr, ExprKind, UnaryOp};
+use arcana_syntax::ast::{Ast, BinaryOp, ExprKind, UnaryOp};
 
-fn parse(input: &str) -> Expr {
-    Parser::new(&SourceText::new(input)).parse().unwrap()
+fn parse<'a>(source: &'a SourceText<'_>) -> Ast<'a> {
+    Parser::new(source).parse().unwrap()
 }
 
 #[test]
@@ -18,25 +18,27 @@ fn non_associative_groups_and_prefix_binding() {
         "a < b == c < d",
         "a < b where {} < c",
     ] {
-        parse(input);
+        parse(&SourceText::new(input));
     }
+    let source = SourceText::new("not 1 == 2 and true");
+    let ast = parse(&source);
     let ExprKind::Binary {
         op: BinaryOp::And,
         left,
         ..
-    } = parse("not 1 == 2 and true").kind
+    } = ast.root().kind()
     else {
         panic!()
     };
     let ExprKind::Prefix {
         op: UnaryOp::Not,
         operand,
-    } = left.kind
+    } = left.kind()
     else {
         panic!()
     };
     assert!(matches!(
-        operand.kind,
+        operand.kind(),
         ExprKind::Binary {
             op: BinaryOp::Equal,
             ..
@@ -47,86 +49,136 @@ fn non_associative_groups_and_prefix_binding() {
 #[test]
 fn lambda_and_conditional_scope_boundaries() {
     let input = "| 城市, | if p then a where {} else b or c where { p = true, } where {}";
-    let ExprKind::Where { body, definitions } = parse(input).kind else {
+    let source = SourceText::new(input);
+    let ast = parse(&source);
+    let ExprKind::Where { body, definitions } = ast.root().kind() else {
         panic!()
     };
-    assert!(definitions.is_empty());
-    let ExprKind::Where { body, definitions } = body.kind else {
+    assert_eq!(definitions.len(), 0);
+    let ExprKind::Where {
+        body,
+        mut definitions,
+    } = body.kind()
+    else {
         panic!()
     };
-    assert_eq!(&input[definitions[0].name.clone()], "p");
-    let ExprKind::Lambda { parameters, body } = body.kind else {
+    let definition = definitions.next().unwrap();
+    assert_eq!(definition.name().text(), "p");
+    assert!(matches!(definition.value().kind(), ExprKind::Boolean(true)));
+    let ExprKind::Lambda {
+        mut parameters,
+        body,
+    } = body.kind()
+    else {
         panic!()
     };
-    assert_eq!(&input[parameters[0].clone()], "城市");
+    let parameter = parameters.next().unwrap();
+    assert_eq!(parameter.text(), "城市");
+    assert_eq!(parameter.range(), 2..8);
     let ExprKind::If {
         consequent,
         alternative,
         ..
-    } = body.kind
+    } = body.kind()
     else {
         panic!()
     };
-    assert!(matches!(consequent.kind, ExprKind::Where { .. }));
+    assert!(matches!(consequent.kind(), ExprKind::Where { .. }));
     assert!(matches!(
-        alternative.kind,
+        alternative.kind(),
         ExprKind::Binary {
             op: BinaryOp::Or,
             ..
         }
     ));
     for input in ["|| x", "| | x", "|\r\n| x"] {
-        assert!(
-            matches!(parse(input).kind, ExprKind::Lambda { parameters, .. } if parameters.is_empty())
-        );
+        let source = SourceText::new(input);
+        let ast = parse(&source);
+        let ExprKind::Lambda { parameters, .. } = ast.root().kind() else {
+            panic!()
+        };
+        assert_eq!(parameters.len(), 0);
     }
 }
 
 #[test]
 fn postfix_chain_and_raw_reference_ranges() {
     let input = "\u{feff} f(<>)(<=猫!\n.>,).items[<std/io.arc>]";
-    let expr = parse(input);
-    assert_eq!(expr.range, 4..input.len());
-    let ExprKind::Index { collection, index } = expr.kind else {
+    let source = SourceText::new(input);
+    let ast = parse(&source);
+    let expr = ast.root();
+    assert_eq!(expr.range(), 4..input.len());
+    let ExprKind::Index { collection, index } = expr.kind() else {
         panic!()
     };
-    let ExprKind::SourceRef { content } = index.kind else {
+    let ExprKind::SourceRef(reference) = index.kind() else {
         panic!()
     };
-    assert_eq!(&input[content], "std/io.arc");
-    let ExprKind::FieldAccess { record, name } = collection.kind else {
-        panic!()
-    };
-    assert_eq!(&input[name], "items");
-    let ExprKind::Call { callee, arguments } = record.kind else {
-        panic!()
-    };
-    let ExprKind::SourceRef { content } = &arguments[0].kind else {
-        panic!()
-    };
-    assert_eq!(&input[content.clone()], "=猫!\n.");
-    let ExprKind::Call { arguments, .. } = callee.kind else {
-        panic!()
-    };
-    assert!(matches!(&arguments[0].kind, ExprKind::SourceRef { content } if content.is_empty()));
-    assert!(
-        matches!(parse("x <= <=foo>").kind, ExprKind::Binary { op: BinaryOp::LessEqual, right, .. } if matches!(right.kind, ExprKind::SourceRef { .. }))
+    assert_eq!(reference.content(), "std/io.arc");
+    assert_eq!(reference.text(), "<std/io.arc>");
+    assert_eq!(reference.range(), index.range());
+    assert_eq!(
+        reference.content_range(),
+        index.range().start + 1..index.range().end - 1
     );
+    let ExprKind::FieldAccess { record, name } = collection.kind() else {
+        panic!()
+    };
+    assert_eq!(name.text(), "items");
+    let ExprKind::Call {
+        callee,
+        mut arguments,
+    } = record.kind()
+    else {
+        panic!()
+    };
+    let ExprKind::SourceRef(reference) = arguments.next().unwrap().kind() else {
+        panic!()
+    };
+    assert_eq!(reference.content(), "=猫!\n.");
+    let ExprKind::Call { mut arguments, .. } = callee.kind() else {
+        panic!()
+    };
+    let ExprKind::SourceRef(empty) = arguments.next().unwrap().kind() else {
+        panic!()
+    };
+    assert_eq!(empty.text(), "<>");
+    assert!(empty.content().is_empty());
+    assert!(empty.content_range().is_empty());
+
+    let source = SourceText::new("x <= <=foo>");
+    let ast = parse(&source);
+    let ExprKind::Binary {
+        op: BinaryOp::LessEqual,
+        right,
+        ..
+    } = ast.root().kind()
+    else {
+        panic!()
+    };
+    assert!(matches!(right.kind(), ExprKind::SourceRef(_)));
 }
 
 #[test]
 fn ordered_members_keep_original_spellings_and_duplicates() {
     let input = "{ 城市: [1, 2,], 城市: null, }";
-    let ExprKind::Record(fields) = parse(input).kind else {
+    let source = SourceText::new(input);
+    let ast = parse(&source);
+    let ExprKind::Record(mut fields) = ast.root().kind() else {
         panic!()
     };
     assert_eq!(fields.len(), 2);
-    assert_eq!(
-        &input[fields[0].name.clone()],
-        &input[fields[1].name.clone()]
-    );
-    assert!(matches!(&fields[0].value.kind, ExprKind::List(items) if items.len() == 2));
-    assert_eq!(fields[1].value.kind, ExprKind::Null);
+    let first = fields.next().unwrap();
+    let second = fields.next().unwrap();
+    assert_eq!(first.name().text(), "城市");
+    assert_eq!(first.name().text(), second.name().text());
+    assert_ne!(first.name().range(), second.name().range());
+    let ExprKind::List(items) = first.value().kind() else {
+        panic!()
+    };
+    assert_eq!(items.len(), 2);
+    assert!(items.map(|expr| expr.text()).eq(["1", "2"]));
+    assert!(matches!(second.value().kind(), ExprKind::Null));
 }
 
 #[test]
@@ -147,4 +199,28 @@ fn errors_point_to_the_offending_token_or_original_eof() {
         let err = Parser::new(&SourceText::new(input)).parse().unwrap_err();
         assert_eq!(err.range, range, "{input:?}: {}", err.message);
     }
+}
+
+#[test]
+fn views_borrow_original_spellings_across_nested_expressions() {
+    let source = SourceText::new("\u{feff} (e\u{301} // add\n + \"\\u{41}\") // trailing");
+    let ast = parse(&source);
+    assert!(std::ptr::eq(ast.source(), &source));
+    let root = ast.root();
+    assert_eq!(root.text(), "(e\u{301} // add\n + \"\\u{41}\")");
+    let ExprKind::Group(inner) = root.kind() else {
+        panic!()
+    };
+    let ExprKind::Binary { left, right, .. } = inner.kind() else {
+        panic!()
+    };
+    let ExprKind::Identifier(name) = left.kind() else {
+        panic!()
+    };
+    assert_eq!(name.range(), left.range());
+    assert_eq!(name.text(), "e\u{301}");
+    assert!(std::ptr::eq(name.text(), &source.as_str()[5..8]));
+    assert!(matches!(right.kind(), ExprKind::String));
+    assert_eq!(right.text(), r#""\u{41}""#);
+    assert!(!format!("{ast:?}").contains("trailing"));
 }

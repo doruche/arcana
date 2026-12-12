@@ -1,0 +1,272 @@
+use std::fmt;
+use std::slice;
+
+use arcana_source::{SourceText, TextRange};
+
+use super::{BinaryOp, UnaryOp, storage};
+
+/// An expression in its original source unit.
+#[derive(Clone, Copy)]
+pub struct Expr<'a> {
+    source: &'a SourceText<'a>,
+    node: &'a storage::Expr,
+}
+
+impl<'a> Expr<'a> {
+    pub(super) fn new(source: &'a SourceText<'a>, node: &'a storage::Expr) -> Self {
+        Self { source, node }
+    }
+
+    pub fn range(self) -> TextRange {
+        self.node.range.clone()
+    }
+
+    /// The full source spelling, including delimiters and internal trivia.
+    pub fn text(self) -> &'a str {
+        self.source
+            .slice(self.range())
+            .expect("valid expression range")
+    }
+
+    pub fn kind(self) -> ExprKind<'a> {
+        use storage::ExprKind as Node;
+
+        let source = self.source;
+        let child = |node| Expr::new(source, node);
+        match &self.node.kind {
+            Node::Identifier => ExprKind::Identifier(Identifier::new(source, &self.node.range)),
+            Node::Number => ExprKind::Number,
+            Node::String => ExprKind::String,
+            Node::Boolean(value) => ExprKind::Boolean(*value),
+            Node::Null => ExprKind::Null,
+            Node::SourceRef { content } => ExprKind::SourceRef(SourceRef {
+                expr: self,
+                content,
+            }),
+            Node::Group(inner) => ExprKind::Group(child(inner)),
+            Node::List(items) => ExprKind::List(Expressions::new(source, items)),
+            Node::Record(fields) => ExprKind::Record(Fields::new(source, fields)),
+            Node::Prefix { op, operand } => ExprKind::Prefix {
+                op: *op,
+                operand: child(operand),
+            },
+            Node::Binary { op, left, right } => ExprKind::Binary {
+                op: *op,
+                left: child(left),
+                right: child(right),
+            },
+            Node::Call { callee, arguments } => ExprKind::Call {
+                callee: child(callee),
+                arguments: Expressions::new(source, arguments),
+            },
+            Node::FieldAccess { record, name } => ExprKind::FieldAccess {
+                record: child(record),
+                name: Identifier::new(source, name),
+            },
+            Node::Index { collection, index } => ExprKind::Index {
+                collection: child(collection),
+                index: child(index),
+            },
+            Node::Lambda { parameters, body } => ExprKind::Lambda {
+                parameters: Parameters::new(source, parameters),
+                body: child(body),
+            },
+            Node::If {
+                condition,
+                consequent,
+                alternative,
+            } => ExprKind::If {
+                condition: child(condition),
+                consequent: child(consequent),
+                alternative: child(alternative),
+            },
+            Node::Where { body, definitions } => ExprKind::Where {
+                body: child(body),
+                definitions: Definitions::new(source, definitions),
+            },
+        }
+    }
+}
+
+impl fmt::Debug for Expr<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.node.fmt(f)
+    }
+}
+
+/// Children borrow the same syntax tree as their parent.
+pub enum ExprKind<'a> {
+    Identifier(Identifier<'a>),
+    Number,
+    String,
+    Boolean(bool),
+    Null,
+    SourceRef(SourceRef<'a>),
+    Group(Expr<'a>),
+    List(Expressions<'a>),
+    Record(Fields<'a>),
+    Prefix {
+        op: UnaryOp,
+        operand: Expr<'a>,
+    },
+    Binary {
+        op: BinaryOp,
+        left: Expr<'a>,
+        right: Expr<'a>,
+    },
+    Call {
+        callee: Expr<'a>,
+        arguments: Expressions<'a>,
+    },
+    FieldAccess {
+        record: Expr<'a>,
+        name: Identifier<'a>,
+    },
+    Index {
+        collection: Expr<'a>,
+        index: Expr<'a>,
+    },
+    Lambda {
+        parameters: Parameters<'a>,
+        body: Expr<'a>,
+    },
+    If {
+        condition: Expr<'a>,
+        consequent: Expr<'a>,
+        alternative: Expr<'a>,
+    },
+    Where {
+        body: Expr<'a>,
+        definitions: Definitions<'a>,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub struct SourceRef<'a> {
+    expr: Expr<'a>,
+    content: &'a TextRange,
+}
+
+impl<'a> SourceRef<'a> {
+    pub fn range(self) -> TextRange {
+        self.expr.range()
+    }
+
+    pub fn text(self) -> &'a str {
+        self.expr.text()
+    }
+
+    pub fn content_range(self) -> TextRange {
+        self.content.clone()
+    }
+
+    /// The uninterpreted text between the angle brackets.
+    pub fn content(self) -> &'a str {
+        self.expr
+            .source
+            .slice(self.content_range())
+            .expect("valid source reference content")
+    }
+}
+
+/// A name in its original spelling, before normalization or resolution.
+#[derive(Clone, Copy)]
+pub struct Identifier<'a> {
+    source: &'a SourceText<'a>,
+    range: &'a TextRange,
+}
+
+impl<'a> Identifier<'a> {
+    fn new(source: &'a SourceText<'a>, range: &'a TextRange) -> Self {
+        Self { source, range }
+    }
+
+    pub fn range(self) -> TextRange {
+        self.range.clone()
+    }
+
+    pub fn text(self) -> &'a str {
+        self.source
+            .slice(self.range())
+            .expect("valid identifier range")
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Field<'a> {
+    source: &'a SourceText<'a>,
+    node: &'a storage::Field,
+}
+
+impl<'a> Field<'a> {
+    fn new(source: &'a SourceText<'a>, node: &'a storage::Field) -> Self {
+        Self { source, node }
+    }
+
+    pub fn name(self) -> Identifier<'a> {
+        Identifier::new(self.source, &self.node.name)
+    }
+
+    pub fn value(self) -> Expr<'a> {
+        Expr::new(self.source, &self.node.value)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Definition<'a> {
+    source: &'a SourceText<'a>,
+    node: &'a storage::Definition,
+}
+
+impl<'a> Definition<'a> {
+    fn new(source: &'a SourceText<'a>, node: &'a storage::Definition) -> Self {
+        Self { source, node }
+    }
+
+    pub fn name(self) -> Identifier<'a> {
+        Identifier::new(self.source, &self.node.name)
+    }
+
+    pub fn value(self) -> Expr<'a> {
+        Expr::new(self.source, &self.node.value)
+    }
+}
+
+// Each iterator wraps a borrowed slice and constructs views only as requested.
+macro_rules! members {
+    ($iter:ident, $item:ident, $node:ty) => {
+        #[derive(Clone)]
+        pub struct $iter<'a> {
+            source: &'a SourceText<'a>,
+            nodes: slice::Iter<'a, $node>,
+        }
+
+        impl<'a> $iter<'a> {
+            fn new(source: &'a SourceText<'a>, nodes: &'a [$node]) -> Self {
+                Self {
+                    source,
+                    nodes: nodes.iter(),
+                }
+            }
+        }
+
+        impl<'a> Iterator for $iter<'a> {
+            type Item = $item<'a>;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                self.nodes.next().map(|node| $item::new(self.source, node))
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                self.nodes.size_hint()
+            }
+        }
+
+        impl ExactSizeIterator for $iter<'_> {}
+    };
+}
+
+members!(Expressions, Expr, storage::Expr);
+members!(Fields, Field, storage::Field);
+members!(Parameters, Identifier, TextRange);
+members!(Definitions, Definition, storage::Definition);

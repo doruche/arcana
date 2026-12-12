@@ -1,16 +1,28 @@
 use arcana_parser::Parser;
 use arcana_source::SourceText;
 use arcana_syntax::TokenKind::*;
+use arcana_syntax::ast::ExprKind;
 
 #[test]
 fn lookahead_emits_each_complete_token_once() {
     let source = SourceText::new("\u{feff}f([<=猫>], a+b<=<>, x<<!\n/>)");
     let mut tokens = Vec::new();
-    let expr = Parser::new(&source)
+    let ast = Parser::new(&source)
         .on_token(|token| tokens.push((token.kind(), token.text())))
         .parse()
         .unwrap();
-    assert_eq!(expr, Parser::new(&source).parse().unwrap());
+    let plain = Parser::new(&source).parse().unwrap();
+    for tree in [&ast, &plain] {
+        let ExprKind::Call { callee, arguments } = tree.root().kind() else {
+            panic!()
+        };
+        assert_eq!(callee.text(), "f");
+        assert!(
+            arguments
+                .map(|arg| arg.text())
+                .eq(["[<=猫>]", "a+b<=<>", "x<<!\n/>"])
+        );
+    }
     assert_eq!(
         tokens,
         [
@@ -66,11 +78,11 @@ fn comments_separate_tokens_but_preserve_literal_and_reference_contents() {
     let input = format!("[{literal}, <https://a> // comment\n] /// end");
     let source = SourceText::new(&input);
     let mut tokens = Vec::new();
-    let expr = Parser::new(&source)
+    let ast = Parser::new(&source)
         .on_token(|token| tokens.push((token.kind(), token.text())))
         .parse()
         .unwrap();
-    assert_eq!(expr.range, 0..input.find(']').unwrap() + 1);
+    assert_eq!(ast.root().range(), 0..input.find(']').unwrap() + 1);
     assert_eq!(
         tokens,
         [

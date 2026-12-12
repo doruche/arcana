@@ -3,7 +3,8 @@ mod operator;
 
 use arcana_diagnostics::Diagnostic;
 use arcana_source::{SourceText, TextRange};
-use arcana_syntax::ast::{Definition, Expr, Field};
+use arcana_syntax::ast::Ast;
+use arcana_syntax::ast::storage::{Definition, Field};
 use arcana_syntax::token::storage;
 use arcana_syntax::{Token, TokenKind};
 
@@ -43,12 +44,12 @@ impl<'src> Parser<'src> {
 
 impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
     /// Returns the syntax tree or the first lexical or syntax diagnostic.
-    pub fn parse(mut self) -> Result<Expr, Diagnostic> {
+    pub fn parse(mut self) -> Result<Ast<'src>, Diagnostic> {
         let expr = self.expression(0)?;
         if !matches!(self.peek()?, Scan::Eof(_)) {
             return Err(self.error("expected end of input"));
         }
-        Ok(expr)
+        Ok(Ast::from_storage(self.source, expr))
     }
 
     fn cache(&mut self, scan: Scan) {

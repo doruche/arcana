@@ -16,11 +16,12 @@ Single-line and multiline strings share one token kind.
 Token ranges index the original input, including any leading UTF-8 signature.
 The lexer preserves each identifier's spelling for later name comparison.
 
-The parser borrows the source text and builds an owned syntax tree for a
-complete source unit.
+The parser returns an `Ast` that owns the tree for a complete source unit and
+borrows the original `SourceText`.
 It handles calls, field and index access, lambdas, conditionals, scopes, and
 source references.
-Source references retain their original contents as byte ranges.
+Token and AST views expose the original text and byte ranges.
+Source references also expose their uninterpreted contents.
 
 The parser checks syntax only.
 The frontend does not yet resolve names, compare them in NFC, or check for
@@ -43,7 +44,7 @@ Decoding errors identify the input and invalid byte range.
 | Crate | Responsibility |
 | --- | --- |
 | [`arcana-source`](../crates/arcana-source/README.md) | UTF-8 validation, byte ranges, and line and column lookup |
-| [`arcana-syntax`](../crates/arcana-syntax/README.md) | Token and AST definitions |
+| [`arcana-syntax`](../crates/arcana-syntax/README.md) | Token and AST storage and read-only views |
 | [`arcana-parser`](../crates/arcana-parser/README.md) | Lexical scanning and parsing |
 | [`arcana-diagnostics`](../crates/arcana-diagnostics/README.md) | Source diagnostics and display |
 | [`arcana-cli`](../crates/arcana-cli/README.md) | Input, output selection, and reporting |

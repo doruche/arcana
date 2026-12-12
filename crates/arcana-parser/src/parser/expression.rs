@@ -1,6 +1,7 @@
 use arcana_diagnostics::Diagnostic;
 use arcana_source::TextRange;
-use arcana_syntax::ast::{Expr, ExprKind, UnaryOp};
+use arcana_syntax::ast::UnaryOp;
+use arcana_syntax::ast::storage::{Expr, ExprKind};
 use arcana_syntax::{Token, TokenKind};
 
 use super::{ParseResult, Parser, operator};

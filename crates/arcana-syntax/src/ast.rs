@@ -1,72 +1,46 @@
-//! Source ranges refer to the original unit, including delimiters.
+//! A syntax tree and read-only views of its nodes.
 
-use arcana_source::TextRange;
+pub mod storage;
+mod view;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Expr {
-    pub kind: ExprKind,
-    pub range: TextRange,
+use std::fmt;
+
+use arcana_source::SourceText;
+
+pub use view::{
+    Definition, Definitions, Expr, ExprKind, Expressions, Field, Fields, Identifier, Parameters,
+    SourceRef,
+};
+
+/// The syntax of one complete expression, tied to its source unit.
+pub struct Ast<'src> {
+    source: &'src SourceText<'src>,
+    root: storage::Expr,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ExprKind {
-    Identifier,
-    Number,
-    String,
-    Boolean(bool),
-    Null,
-    SourceRef {
-        content: TextRange,
-    },
-    Group(Box<Expr>),
-    List(Vec<Expr>),
-    Record(Vec<Field>),
-    Prefix {
-        op: UnaryOp,
-        operand: Box<Expr>,
-    },
-    Binary {
-        op: BinaryOp,
-        left: Box<Expr>,
-        right: Box<Expr>,
-    },
-    Call {
-        callee: Box<Expr>,
-        arguments: Vec<Expr>,
-    },
-    FieldAccess {
-        record: Box<Expr>,
-        name: TextRange,
-    },
-    Index {
-        collection: Box<Expr>,
-        index: Box<Expr>,
-    },
-    Lambda {
-        parameters: Vec<TextRange>,
-        body: Box<Expr>,
-    },
-    If {
-        condition: Box<Expr>,
-        consequent: Box<Expr>,
-        alternative: Box<Expr>,
-    },
-    Where {
-        body: Box<Expr>,
-        definitions: Vec<Definition>,
-    },
+impl fmt::Debug for Ast<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ast").field("root", &self.root).finish()
+    }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Field {
-    pub name: TextRange,
-    pub value: Expr,
-}
+impl<'src> Ast<'src> {
+    /// Takes ownership of the tree without repeating the producer's checks.
+    ///
+    /// The producer must supply the original source and uphold the range
+    /// and structure requirements of [`storage`]. Invalid ranges can cause
+    /// a panic when a view reads the corresponding text.
+    pub fn from_storage(source: &'src SourceText<'src>, root: storage::Expr) -> Self {
+        Self { source, root }
+    }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Definition {
-    pub name: TextRange,
-    pub value: Expr,
+    pub fn source(&self) -> &'src SourceText<'src> {
+        self.source
+    }
+
+    pub fn root(&self) -> Expr<'_> {
+        Expr::new(self.source, &self.root)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

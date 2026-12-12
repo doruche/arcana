@@ -11,6 +11,28 @@ A consumer chooses which parts of a value to observe.
 The [implementation status](implementation-status.md) describes the pipeline
 available today.
 
+## Representations and passes
+
+A pass can read, construct, or transform a representation.
+Several passes can operate on the same representation.
+When a representation has independent consumers, prefer a separate crate
+that defines its types, access APIs, and invariants.
+A pass can keep its own temporary structures private.
+
+Consumers use the high-level API to inspect a representation together with
+the context needed to interpret it.
+Producers can use a lower-level API to build it.
+Each producer must uphold the output invariants, including those that Rust
+types alone cannot express.
+A transformation must also preserve the language behavior it implements.
+
+For example, `arcana-syntax` defines the tree and its source ranges.
+`arcana-parser` constructs the tree and ensures that the nodes match the
+spelling and grouping of the input.
+Consumers can traverse that tree through read-only views without depending
+on the parser or pairing nodes with source text themselves.
+[Syntax APIs](../crates/arcana-syntax/README.md)
+
 ## Source units
 
 The syntax tree preserves the ranges of a source reference and its contents.
@@ -82,7 +104,7 @@ interactive session could load units as evaluation demands them.
 
 Tokens and expressions carry half-open byte ranges in the original input,
 including any leading UTF-8 signature.
-Consumers recover spellings by slicing the same source unit.
+Token and expression views expose spellings borrowed from that source unit.
 [Source coordinates](../crates/arcana-source/README.md)
 
 Each stage supplies a diagnostic message and a primary byte range.

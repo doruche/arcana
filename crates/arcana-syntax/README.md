@@ -1,18 +1,55 @@
 # arcana-syntax
 
-`Token` is a read-only view of a complete token.
-Use `kind()`, `range()`, and `text()` to inspect its classification, original
-byte range, and spelling.
-The spelling borrows the source and remains available after the observer
-returns.
+This crate defines the syntax of a single source unit.
+[arcana-parser](../arcana-parser/README.md) constructs the tree and reports
+complete tokens as it reads them.
 
-Producers use `token::storage::Token` for scanning and lookahead.
-Its `view` method takes the source that yielded the token.
-The producer must ensure the range selects the complete token in that source.
+## Reading syntax
 
+An `ast::Ast` owns the tree and borrows the original `SourceText`.
+Keep that source alive while using the tree.
+`ast.source()` returns the whole source, including leading and trailing trivia.
+`ast.root()` returns a read-only `Expr` covering the expression itself.
+
+Use `kind()`, `range()`, and `text()` on an expression or token.
+The text borrows the original spelling, including delimiters and escapes.
+Byte ranges include any leading UTF-8 signature in their coordinate system.
 [Source coordinates](../arcana-source/README.md)
 
-The `ast` module defines `Expr` and `ExprKind`.
-Each expression covers its full spelling, including grouping parentheses.
-Member lists retain source order and each occurrence of a name.
-The interior range of a source reference addresses its original text.
+`ExprKind` provides child views tied to the same tree.
+Lists, call arguments, fields, parameters, and definitions supply exact-size
+iterators that create views on demand in source order.
+Calling `kind()` again starts a fresh traversal.
+
+```rust
+use arcana_syntax::ast::{Ast, ExprKind};
+
+fn inspect(ast: &Ast<'_>) {
+    if let ExprKind::Record(fields) = ast.root().kind() {
+        for field in fields {
+            println!("{} = {}", field.name().text(), field.value().text());
+        }
+    }
+}
+```
+
+An `Identifier` preserves each occurrence of a name before normalization.
+A `SourceRef` exposes both the full spelling and the exact interior through
+`content()` and `content_range()`.
+A `Token` borrows its spelling directly and can outlive the observer call.
+
+## Constructing syntax
+
+The public `token::storage` and `ast::storage` modules provide low-level types
+for producers.
+Use `token::storage::Token::view` to present a complete token to an observer.
+Use `Ast::from_storage` to transfer the finished tree to an `Ast`.
+
+Producers must use the same source throughout construction.
+Each range must select the intended spelling at UTF-8 character boundaries.
+Child ranges must lie inside the parent, and members must retain source order
+and duplicate occurrences.
+The producer is responsible for matching node kinds and grouping to the input.
+The constructors rely on this contract.
+Reading a malformed range can panic, and an incorrect but in-bounds range
+can yield unrelated text.

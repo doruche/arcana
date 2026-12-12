@@ -1,4 +1,4 @@
-//! Tokens and parsed expressions within a single source unit.
+#![doc = include_str!("../README.md")]
 
 pub mod ast;
 pub mod token;
