@@ -4,9 +4,11 @@
 
 Arcana is a lazy, dynamically typed expression language for semantic modeling
 and computation.
-Each source unit exposes one expression.
+Each source unit exposes the result of one expression.
 The same expression can support different observations, such as reading one
 field of a record or comparing the identities of two Arcanums.
+
+The [glossary](glossary.md) defines the terms used throughout this reference.
 
 ## Chapters
 
@@ -14,11 +16,13 @@ field of a record or comparing the identities of two Arcanums.
    of whitespace.
 2. [Grammar](grammar.md) describes how tokens form expressions, how operators
    group, and where scopes begin and end.
-3. [Semantics](semantics.md) defines the values and errors observable when a
+3. [Source units](source-units.md) describes how units compose and when an
+   error in one unit affects an observation in another.
+4. [Semantics](semantics.md) defines the values and errors observable when a
    program is evaluated on demand.
 
-[Conformance examples](conformance/README.md) pair source text with a particular
-observation and its expected outcome.
+[Conformance examples](conformance/README.md) illustrate syntax and grouping
+rules and pair observations with their expected outcomes.
 The chapters define the rules illustrated by those examples.
 
 ## Version

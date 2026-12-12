@@ -1,6 +1,6 @@
 # Conformance examples
 
-Each source below is a separate source unit.
+Each case uses one source unit unless it specifies a reference target.
 Parsing cases specify acceptance or grouping.
 Evaluation cases specify what to observe and the result or error that
 observation requires.
@@ -47,6 +47,40 @@ The newline between the elements cannot supply the missing comma.
 
 [Lexical structure](../lexical.md) ·
 [Operator grouping](../grammar.md#operators)
+
+## Source units
+
+Each case asks for the value of `answer` in the following record.
+Substitute the expression in the first column for `e`.
+
+```arcana
+{ answer: 42, other: e }
+```
+
+| Source text for `e` | Target, if any | Expected result |
+| --- | --- | --- |
+| `1 +` | | Syntax error in the record's unit |
+| `decipher 0` | | `42` |
+| `<other>` | `1 +` | `42` |
+| `<other>` | Missing | `42` |
+
+For the target containing `1 +`, demanding the value of `other` instead
+produces a syntax error in the target unit.
+If the target contains `{ good: 1, bad: decipher 0 }`, reading its `good`
+field through the reference yields `1`.
+
+For the next two cases, both occurrences of `<a>` designate the same unit
+within one evaluation context.
+Observe the Boolean result.
+
+| Source | Target | Expected result |
+| --- | --- | --- |
+| `<a> == <a>` | `arcanum 1` | `true` |
+| `<a>() == <a>()` | `\|\| arcanum 1` | `false` |
+
+[Validity of a unit](../source-units.md#validity-of-a-unit) ·
+[Source references](../source-units.md#source-references) ·
+[Identity and sharing](../source-units.md#identity-and-sharing)
 
 ## Scope and demand
 

@@ -34,7 +34,7 @@ A source reference begins with `<` in expression-start position and ends at the
 first following `>`.
 Its content is the exact intervening text, including whitespace and line breaks.
 Empty content is syntactically valid.
-Source resolution interprets the content.
+[Source references](source-units.md#source-references)
 
 ## Operators
 

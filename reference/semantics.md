@@ -2,10 +2,10 @@
 
 ## Values and observations
 
-A source unit exposes the result of its expression.
-Selecting a unit leaves the depth of evaluation to the observation requested.
+An observation can demand just part of a value.
 For example, observing that a result is a list and reading the value of its
 first element are distinct demands.
+[Source units](source-units.md)
 
 Values have runtime kinds.
 The language includes primitive values (numbers, strings, Booleans, and null),
@@ -55,6 +55,7 @@ Evaluation is call-by-need.
 Once a demand establishes a result for a deferred computation, subsequent
 references to that computation share the result.
 This sharing is observable when evaluation introduces an Arcanum identity.
+[Sharing across source references](source-units.md#identity-and-sharing)
 
 A conditional demands its condition to select a branch.
 With `true` it selects the consequent, and with `false` it selects the
@@ -123,17 +124,3 @@ If it reaches a pair of functions, it produces a runtime error.
 Record field order and cross-kind pairs encountered inside a structural
 comparison remain open.
 [Structural equality](open-questions.md#structural-equality)
-
-## Source references
-
-A source reference denotes the value exposed by another source unit.
-Its bindings remain local to their lexical scopes.
-A reference can expose any value kind, including a function, and imposes no
-default observation depth.
-
-The intended sharing rule is that repeated references to the same unit in one
-evaluation context share its result.
-A shared function can still generate fresh identities on separate calls.
-Which paths designate the same unit, and the extent of an evaluation context,
-remain open.
-[Source unit identity](open-questions.md#source-unit-identity)

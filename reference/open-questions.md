@@ -17,6 +17,8 @@ The examples illustrate the choices under consideration.
 
 ### Scope and names
 
+- Does an unbound name invalidate the entire source unit, or does it produce
+  an error only when its value is demanded?
 - How should duplicate definitions such as `x where { x = 1, x = 2 }` be
   diagnosed?
   How do nested scopes and lambda parameters resolve a repeated name?
@@ -68,12 +70,16 @@ The examples illustrate the choices under consideration.
   observable?
   What information accompanies a cyclic-demand error?
 
+## Source units
+
 ### Source unit identity
 
 - Which reference contents identify local paths or other kinds of units?
 - How are relative paths resolved, and when do two references designate the same
   source unit?
   Do file extensions or package boundaries affect that decision?
-- Where does sharing of a unit's result begin and end?
-  How do cyclic source dependencies interact with productive recursion, and what
-  happens when a referenced unit is missing?
+- What determines the boundaries of an evaluation context for sharing a
+  unit's result?
+- How do cyclic source dependencies interact with productive recursion?
+- What happens when a demanded reference has invalid contents or its target
+  is missing?
