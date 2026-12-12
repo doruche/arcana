@@ -1,4 +1,3 @@
-mod diagnostic;
 mod driver;
 
 use std::process::ExitCode;

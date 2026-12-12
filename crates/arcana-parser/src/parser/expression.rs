@@ -140,12 +140,7 @@ impl<F: FnMut(&Token)> Parser<'_, F> {
                     alternative: Box::new(alternative),
                 }
             },
-            _ => {
-                return Err(Diagnostic {
-                    message: "expected an expression".into(),
-                    range,
-                });
-            },
+            _ => return Err(Diagnostic::error("expected an expression", range)),
         };
         Ok(Expr { kind, range })
     }

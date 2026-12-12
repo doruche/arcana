@@ -11,19 +11,19 @@ pub(crate) enum LexError {
 
 impl From<LexError> for Diagnostic {
     fn from(error: LexError) -> Self {
-        let (message, range) = match error {
+        match error {
             LexError::UnsupportedCharacter { character, range } => {
-                (format!("lexer does not yet support {character:?}"), range)
+                Self::error(format!("lexer does not yet support {character:?}"), range)
             },
             LexError::UnterminatedSourceRef { range } => {
-                ("unterminated source reference".into(), range)
+                Self::error("unterminated source reference", range)
             },
-            LexError::UnterminatedString { range } => ("unterminated string literal".into(), range),
-            LexError::UnsupportedEscape { range } => (
-                "string escape sequences are not yet supported".into(),
-                range,
-            ),
-        };
-        Self { message, range }
+            LexError::UnterminatedString { range } => {
+                Self::error("unterminated string literal", range)
+            },
+            LexError::UnsupportedEscape { range } => {
+                Self::error("string escape sequences are not yet supported", range)
+            },
+        }
     }
 }

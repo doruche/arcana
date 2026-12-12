@@ -9,7 +9,7 @@ The frontend uses a Rust workspace with crates under `crates/`.
 | `arcana-source` | Validates source text and defines byte ranges within a source unit. |
 | `arcana-syntax` | Defines tokens and syntax trees with source ranges. |
 | `arcana-parser` | Scans tokens, groups expressions, and reports lexical and syntax errors. |
-| `arcana-diagnostics` | Represents a source error with a message and a primary byte range. |
+| `arcana-diagnostics` | Represents source errors and formats messages with their locations. |
 | `arcana-cli` | Reads inputs, selects the requested output, and displays diagnostics. |
 
 The parser borrows a source unit and returns an owned syntax tree.
@@ -24,9 +24,12 @@ The tree stores both the full range of a source reference and the range of its
 contents.
 The resolver interprets the contents in the context of the referring unit.
 
-The CLI associates the input name with each diagnostic and converts byte offsets
-to line and column positions.
-Decoding failures use byte ranges because the source text is unavailable.
+Each stage supplies a diagnostic message and a primary byte range.
+The CLI provides the input name and available source text to the diagnostic
+formatter, then writes the result to stderr.
+The formatter uses line and column positions when available and falls back to
+byte ranges for decoding failures.
+[Diagnostic display](../crates/arcana-diagnostics/README.md)
 
 ## Evaluation and consumers
 

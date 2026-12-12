@@ -9,7 +9,6 @@ use arcana_diagnostics::Diagnostic;
 use arcana_parser::Parser;
 use arcana_source::SourceText;
 
-use crate::diagnostic::report;
 use emit::Emit;
 
 #[derive(clap::Args)]
@@ -39,14 +38,8 @@ pub(crate) fn run(args: DriverArgs) -> io::Result<ExitCode> {
         Err(error) => {
             let start = error.valid_up_to();
             let end = error.error_len().map_or(bytes.len(), |len| start + len);
-            report(
-                &name,
-                Diagnostic {
-                    message: "invalid UTF-8 input".into(),
-                    range: start..end,
-                },
-                None,
-            )?;
+            let diagnostic = Diagnostic::error("invalid UTF-8 input", start..end);
+            writeln!(io::stderr().lock(), "{}", diagnostic.display(&name, None))?;
             return Ok(ExitCode::FAILURE);
         },
     };
@@ -78,7 +71,11 @@ pub(crate) fn run(args: DriverArgs) -> io::Result<ExitCode> {
     match result {
         Ok(_) => Ok(ExitCode::SUCCESS),
         Err(diagnostic) => {
-            report(&name, diagnostic, Some(&source))?;
+            writeln!(
+                io::stderr().lock(),
+                "{}",
+                diagnostic.display(&name, Some(&source))
+            )?;
             Ok(ExitCode::FAILURE)
         },
     }

@@ -80,10 +80,7 @@ impl<F: FnMut(&Token)> Parser<'_, F> {
             Scan::LessThan { start } => *start..start + 1,
             Scan::Eof(offset) => *offset..*offset,
         };
-        Diagnostic {
-            message: message.into(),
-            range,
-        }
+        Diagnostic::error(message, range)
     }
 
     fn expect(&mut self, kind: TokenKind, expected: &str) -> ParseResult<TextRange> {

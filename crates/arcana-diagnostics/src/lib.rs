@@ -1,10 +1,7 @@
-//! Source diagnostics shared by Arcana's tools.
+#![doc = include_str!("../README.md")]
 
-use arcana_source::TextRange;
+mod diagnostic;
+mod display;
 
-/// An error describing a primary byte range in a single input.
-#[derive(Debug, Eq, PartialEq)]
-pub struct Diagnostic {
-    pub message: String,
-    pub range: TextRange,
-}
+pub use diagnostic::Diagnostic;
+pub use display::DiagnosticDisplay;
