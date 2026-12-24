@@ -60,6 +60,54 @@ world = { path = "../world" }
 See [Two paths to Earth](../../examples/dependencies/README.md) for a
 working example.
 
+## Testing a project
+
+With `arcana` on your path, try a new project in a fresh directory.
+
+```sh
+arcana new demo
+cd demo
+arcana test
+arcana test --list
+arcana test --filter answer
+arcana test tests/main.arc -q
+```
+
+`arcana test` finds the nearest project from the current directory,
+checks its manifest and runs `tests/main.arc` at that root.
+The suite itself selects any other files to load.
+Pass a file explicitly to run a different suite, including a standalone
+file without a manifest.
+
+The [runner](../arcana-test/README.md) reads records as groups and
+Arcanums as cases.
+For example, a suite can group several checks under `arithmetic`.
+
+```arcana
+{
+    arithmetic: {
+        sum: test.equal(1 + 2, 3),
+        exact: test.assert(1 / 3 * 3 == 1),
+    },
+} where {
+    test = <test/main.arc>,
+}
+```
+
+`--filter arithmetic` selects the group and `--filter arithmetic.sum` selects
+just the first case.
+`--list` prints paths without inspecting case payloads.
+`-q` or `--quiet` hides passed cases when running or omits the count when
+listing.
+
+Passed cases, listed names and summaries go to stdout.
+Diagnostics go to stderr.
+A false check (`FAIL`), an evaluation error (`ERROR`), an invalid suite
+or case (`INVALID`), a missing path or an empty selection returns status 1.
+A malformed filter is a usage error and returns status 2.
+Only run trusted suites.
+A test can read files accessible to the process and can diverge.
+
 ## Checking and inspecting a source unit
 
 Supply a file or `-` for standard input.
@@ -117,7 +165,7 @@ Parsing stops at the first error.
 With `inspect tokens`, stdout includes all complete tokens read so far.
 For example, `[1 2, <a>]` prints tokens through `2`, where the parser expected
 a comma or closing bracket.
-The other commands leave stdout empty on a frontend error.
+`check` and the other inspection stages leave stdout empty on a frontend error.
 
 After successful parsing, `check` and `inspect ir` report static errors in
 source order, with a note on the first occurrence of each duplicate.

@@ -2,8 +2,9 @@
 
 The [Rust library](../crates/arcana/README.md) evaluates source text or
 a local file on demand.
-The [CLI](../crates/arcana-cli/README.md) initializes projects, resolves
-references and checks or inspects a source unit without evaluating it.
+The [CLI](../crates/arcana-cli/README.md) creates projects, resolves
+references and runs tests.
+Its `check` and `inspect` commands stop before evaluation.
 [Local projects](projects.md) explains how a file finds its dependencies.
 [Two paths to Earth](../examples/dependencies/README.md) exercises sharing
 across four projects.
@@ -26,14 +27,14 @@ The [language reference](../reference/README.md) defines program behavior.
 | [`arcana-project`](../crates/arcana-project/README.md) | Project discovery, manifests and toolchain libraries |
 | [`arcana`](../crates/arcana/README.md) | [Loading source units](../crates/arcana/docs/source-units.md) and [evaluating on demand](../crates/arcana/docs/evaluation.md) |
 | [`arcana-test`](../crates/arcana-test/README.md) | Suite selection, case discovery and Boolean test results |
-| [`arcana-cli`](../crates/arcana-cli/README.md) | Project initialization, lookup, inspection and reporting |
+| [`arcana-cli`](../crates/arcana-cli/README.md) | Project creation, lookup, inspection and test reporting |
 
 Build the library API docs with `cargo doc --workspace --locked --no-deps`.
 Open `target/doc/arcana/index.html` for the observation API.
 
 ## Current limits
 
-- The CLI has no execution or interactive mode.
+- The CLI evaluates test suites and has no general-purpose interactive mode.
   The [route example](../crates/arcana/examples/route.rs) uses the Rust API.
 - File loading uses the process's filesystem access and provides no sandbox
   or atomic snapshot.

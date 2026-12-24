@@ -1,0 +1,144 @@
+//! Optional failure information. Keep one bounded preview per case, including
+//! all details, and never open an Arcanum just to describe it.
+
+use std::collections::{HashMap, HashSet};
+use std::io::{self, Write};
+
+use arcana::{CollectionId, Evaluation, Identity, Value, View};
+
+const MAX_MEMBERS: usize = 8;
+const MAX_DEPTH: usize = 4;
+const MAX_CHARS: usize = 96;
+
+pub(super) fn write(
+    out: &mut impl Write,
+    eval: &mut Evaluation,
+    message: Option<Value>,
+    details: Option<Value>,
+) -> io::Result<()> {
+    let mut preview = Preview {
+        eval,
+        nodes: 64,
+        steps: 8192,
+        active: HashSet::new(),
+        identities: HashMap::new(),
+    };
+    if let Some(message) = message {
+        writeln!(out, "  message   {}", preview.value(message, 0))?;
+    }
+    if let Some(details) = details {
+        match preview.observe(details) {
+            Ok(View::Record(fields)) if !fields.is_empty() => {
+                for (name, value) in fields.iter().take(MAX_MEMBERS) {
+                    writeln!(out, "  {:<9} {}", shorten(name), preview.value(value, 0))?;
+                }
+                if fields.len() > MAX_MEMBERS {
+                    writeln!(out, "  …")?;
+                }
+            },
+            Ok(view) => writeln!(out, "  details   {}", preview.render(view, 0))?,
+            Err(note) => writeln!(out, "  details   {note}")?,
+        }
+    }
+    Ok(())
+}
+
+fn shorten(text: &str) -> String {
+    let mut chars = text.chars();
+    let mut result: String = chars.by_ref().take(MAX_CHARS).collect();
+    if chars.next().is_some() {
+        result.push('…');
+    }
+    result
+}
+
+struct Preview<'a> {
+    eval: &'a mut Evaluation,
+    nodes: usize,
+    steps: usize,
+    active: HashSet<CollectionId>,
+    identities: HashMap<Identity, usize>,
+}
+
+impl Preview<'_> {
+    fn observe(&mut self, value: Value) -> Result<View, String> {
+        if self.nodes == 0 {
+            return Err("…".into());
+        }
+        self.nodes -= 1;
+        // Leave room for other fields if this one diverges.
+        let allowance = self.steps.min(1024);
+        let mut remaining = allowance;
+        let result = self.eval.observe_with_budget(value, &mut remaining);
+        self.steps -= allowance - remaining;
+        match result {
+            Ok(Some(view)) => Ok(view),
+            Ok(None) => Err("<step limit>".into()),
+            Err(error) => Err(format!("<error: {:?}>", error.kind())),
+        }
+    }
+
+    fn value(&mut self, value: Value, depth: usize) -> String {
+        if depth >= MAX_DEPTH {
+            return "…".into();
+        }
+        match self.observe(value) {
+            Ok(view) => self.render(view, depth),
+            Err(note) => note,
+        }
+    }
+
+    fn render(&mut self, view: View, depth: usize) -> String {
+        match view {
+            View::Null => "null".into(),
+            View::Boolean(b) => b.to_string(),
+            View::Number(n) => {
+                if n.numerator().bits() + n.denominator().bits() > 512 {
+                    "<large number>".into()
+                } else {
+                    n.to_string()
+                }
+            },
+            View::String(s) => format!("{:?}", shorten(&s)),
+            View::Function => "<function>".into(),
+            View::Arcanum(a) => {
+                let next = self.identities.len() + 1;
+                let id = self.identities.entry(a.identity()).or_insert(next);
+                format!("<Arcanum #{id}>")
+            },
+            View::List(items) => {
+                let members = items.iter().map(|v| (None, v));
+                format!("[{}]", self.members(items.id(), members, depth))
+            },
+            View::Record(fields) => {
+                let members = fields.iter().map(|(name, v)| (Some(name), v));
+                format!("{{{}}}", self.members(fields.id(), members, depth))
+            },
+        }
+    }
+
+    fn members<'a>(
+        &mut self,
+        id: CollectionId,
+        members: impl Iterator<Item = (Option<&'a str>, Value)>,
+        depth: usize,
+    ) -> String {
+        if !self.active.insert(id) {
+            return "<cycle>".into();
+        }
+        let mut parts = Vec::new();
+        for (name, value) in members {
+            if parts.len() == MAX_MEMBERS || self.nodes == 0 {
+                parts.push("…".into());
+                break;
+            }
+            let text = self.value(value, depth + 1);
+            parts.push(match name {
+                Some(name) => format!("{}: {text}", shorten(name)),
+                None => text,
+            });
+        }
+        self.active.remove(&id);
+        parts.join(", ")
+    }
+}

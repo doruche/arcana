@@ -73,6 +73,7 @@ dependencies = [
 name = "arcana-cli"
 version = "0.0.1"
 dependencies = [
+ "arcana",
  "arcana-diagnostics",
  "arcana-ir",
  "arcana-parser",
@@ -81,6 +82,7 @@ dependencies = [
  "arcana-semantics",
  "arcana-source",
  "arcana-syntax",
+ "arcana-test",
  "clap",
  "tempfile",
 ]

@@ -1,5 +1,6 @@
 mod driver;
 mod scaffold;
+mod test;
 
 use std::error::Error;
 use std::io::{self, Write};
@@ -28,6 +29,8 @@ enum Command {
         #[arg(default_value = ".")]
         path: PathBuf,
     },
+    /// Run a test suite, or list its cases without opening their payloads.
+    Test(test::Options),
     /// Check the syntax and static semantics of one source unit.
     Check {
         /// Source file, or - for standard input.
@@ -62,6 +65,7 @@ fn main() -> ExitCode {
 
 fn run(command: Command) -> Result<ExitCode, Box<dyn Error>> {
     match command {
+        Command::Test(options) => return test::run(options),
         Command::Check { file } => return Ok(driver::run(&file, None)?),
         Command::Inspect { stage, file } => return Ok(driver::run(&file, Some(stage))?),
         Command::New { path } => created(scaffold::create(&path)?)?,

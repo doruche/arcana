@@ -12,6 +12,8 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
+arcana.workspace = true
+arcana-test.workspace = true
 arcana-diagnostics.workspace = true
 arcana-ir.workspace = true
 arcana-parser.workspace = true
