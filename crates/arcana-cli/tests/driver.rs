@@ -172,3 +172,18 @@ fn ir_output_connects_each_reference_with_its_binding() {
          e2\t0..17\tWhere { body: e0, definitions: [b0] }\n"
     );
 }
+
+#[test]
+fn ir_output_preserves_decimal_and_reference_spellings() {
+    let output = run(&["--emit", "ir", "-"], "[000, <\r\n猫>, <>]".as_bytes());
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "root e3\n\
+         e0\t1..4\tInteger(\"000\")\n\
+         e1\t6..13\tSourceRef { content: \"\\r\\n猫\", content_range: 7..12 }\n\
+         e2\t15..17\tSourceRef { content: \"\", content_range: 16..16 }\n\
+         e3\t0..18\tList([e0, e1, e2])\n"
+    );
+}

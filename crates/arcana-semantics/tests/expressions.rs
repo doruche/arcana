@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use arcana_ir::{BinaryOp, ExprKind, UnaryOp, Unit};
+use arcana_ir::{BinaryOp, BindingKind, ExprId, ExprKind, UnaryOp, Unit};
 use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::SourceText;
@@ -9,6 +9,61 @@ use arcana_syntax::ast;
 fn check<'src>(source: &'src SourceText<'_>) -> Unit<'src> {
     let ast = Parser::new(source).parse().unwrap();
     analyze(&ast).unwrap()
+}
+
+#[test]
+fn a_call_keeps_each_parameter_and_argument_in_its_own_position() {
+    let source = SourceText::new("(|z, a, m| [m, z, a])(1, (2 + 3), 1)");
+    let unit = check(&source);
+    let ExprKind::Call { callee, arguments } = &unit[unit.root()].kind else {
+        panic!()
+    };
+    let ExprKind::Lambda { parameters, body } = &unit[*callee].kind else {
+        panic!()
+    };
+    let ExprKind::List(items) = &unit[*body].kind else {
+        panic!()
+    };
+    let names: Vec<_> = parameters
+        .iter()
+        .map(|&p| unit.text(&unit[p].name.range))
+        .collect();
+    assert_eq!(names, ["z", "a", "m"]);
+    assert_eq!(items.len(), 3);
+    for (&item, index) in items.iter().zip([2, 0, 1]) {
+        assert!(matches!(unit[item].kind, ExprKind::Reference(id) if id == parameters[index]));
+    }
+    // Even the identical arguments must retain their own source occurrences.
+    let ranges: Vec<_> = arguments.iter().map(|&id| unit[id].range.clone()).collect();
+    assert_eq!(ranges, [22..23, 26..31, 34..35]);
+}
+
+#[test]
+fn records_and_definitions_pair_names_with_their_own_values_in_source_order() {
+    let source = SourceText::new("{ z: (b), a: x, m: y } where { x = 5, y = x + 1, b = [y] }");
+    let unit = check(&source);
+    let text = |id: ExprId| unit.text(&unit[id].range);
+    let ExprKind::Where { body, definitions } = &unit[unit.root()].kind else {
+        panic!()
+    };
+    let ExprKind::Record(fields) = &unit[*body].kind else {
+        panic!()
+    };
+    let pairs: Vec<_> = fields
+        .iter()
+        .map(|field| (unit.text(&field.name.range), text(field.value)))
+        .collect();
+    assert_eq!(pairs, [("z", "b"), ("a", "x"), ("m", "y")]);
+    let pairs: Vec<_> = definitions
+        .iter()
+        .map(|&id| {
+            let BindingKind::Definition { value } = unit[id].kind else {
+                panic!()
+            };
+            (unit.text(&unit[id].name.range), text(value))
+        })
+        .collect();
+    assert_eq!(pairs, [("x", "5"), ("y", "x + 1"), ("b", "[y]")]);
 }
 
 #[test]
