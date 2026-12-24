@@ -6,6 +6,7 @@ use tempfile::tempdir;
 
 fn run(directory: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_arcana"))
+        .env_remove("CLICOLOR_FORCE")
         .current_dir(directory)
         .args(args)
         .output()
@@ -144,6 +145,7 @@ fn installed_cli_locates_libraries_relative_to_the_executable() {
         let target = library.join("installed.arc");
         fs::write(&target, "42").unwrap();
         let output = Command::new(&installed)
+            .env_remove("CLICOLOR_FORCE")
             .current_dir(caller.path())
             .args(["resolve", &format!("<{name}/installed.arc>")])
             .output()

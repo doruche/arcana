@@ -1,13 +1,16 @@
 mod preview;
 
 use std::error::Error;
-use std::io::{self, Write};
+use std::fmt;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use arcana_project::Projects;
 use arcana_test::{Filter, Mode, Outcome};
 use clap::Args;
+
+use crate::ui::{self, BOLD, DIM, ERROR, SUCCESS, WARNING};
 
 #[derive(Args)]
 pub(crate) struct Options {
@@ -50,8 +53,9 @@ pub(crate) fn run(options: Options) -> Result<ExitCode, Box<dyn Error>> {
     }
 
     // Complete all judgments before observing any optional diagnostic data.
-    let mut output = io::stdout().lock();
-    let mut diagnostics = io::stderr().lock();
+    let mut output = anstream::stdout().lock();
+    let mut diagnostics = anstream::stderr().lock();
+    let printer = ui::Diagnostics::new();
     let mut passed = 0;
     let mut failed = 0;
     let mut errors = 0;
@@ -63,55 +67,72 @@ pub(crate) fn run(options: Options) -> Result<ExitCode, Box<dyn Error>> {
         } else {
             &entry.path
         };
+        if !matches!(entry.outcome, Outcome::Passed | Outcome::Listed)
+            && failed + errors + invalid > 0
+            && ui::rich(&diagnostics)
+        {
+            writeln!(diagnostics)?;
+        }
         match &entry.outcome {
             Outcome::Listed => {
                 listed += 1;
-                writeln!(output, "{path}")?;
+                if options.quiet {
+                    writeln!(output, "{path}")?;
+                } else {
+                    writeln!(output, "{}", name(path))?;
+                }
             },
             Outcome::Passed => {
                 passed += 1;
                 if !options.quiet {
-                    writeln!(output, "PASS     {path}")?;
+                    writeln!(output, "{SUCCESS}PASS{SUCCESS:#}     {}", name(path))?;
                 }
             },
             Outcome::Failed { message, details } => {
                 failed += 1;
-                writeln!(diagnostics, "FAIL     {path}\n  {}", entry.origin)?;
+                writeln!(diagnostics, "{ERROR}FAIL{ERROR:#}     {}", name(path))?;
+                printer.case(&mut diagnostics, &entry.origin, None)?;
                 preview::write(&mut diagnostics, &mut eval, *message, *details)?;
             },
             Outcome::Invalid(reason) => {
                 invalid += 1;
-                writeln!(diagnostics, "INVALID  {path}\n  {}: {reason}", entry.origin)?;
+                writeln!(diagnostics, "{WARNING}INVALID{WARNING:#}  {}", name(path))?;
+                printer.case(&mut diagnostics, &entry.origin, Some(reason))?;
             },
             Outcome::Error(error) => {
                 errors += 1;
-                writeln!(
-                    diagnostics,
-                    "ERROR    {path}\n  {}\n  {error}",
-                    entry.origin
-                )?;
+                writeln!(diagnostics, "{ERROR}ERROR{ERROR:#}    {}", name(path))?;
+                printer.runtime(&mut diagnostics, error, Some(&entry.origin))?;
             },
         }
     }
     if !options.list || !options.quiet {
+        if ui::rich(&output) && (!options.quiet || !report.is_success()) {
+            writeln!(output)?;
+        }
         if options.list {
             write!(
                 output,
-                "{listed} test{}",
+                "{BOLD}{listed} test{}{BOLD:#}",
                 if listed == 1 { "" } else { "s" }
             )?;
         } else {
-            write!(output, "{passed} passed, {failed} failed")?;
+            let pass = if passed == 0 { DIM } else { SUCCESS };
+            let fail = if failed == 0 { DIM } else { ERROR };
+            write!(
+                output,
+                "{pass}{passed} passed{pass:#}, {fail}{failed} failed{fail:#}"
+            )?;
         }
         if errors > 0 {
             write!(
                 output,
-                ", {errors} error{}",
+                ", {ERROR}{errors} error{}{ERROR:#}",
                 if errors == 1 { "" } else { "s" }
             )?;
         }
         if invalid > 0 {
-            write!(output, ", {invalid} invalid")?;
+            write!(output, ", {WARNING}{invalid} invalid{WARNING:#}")?;
         }
         writeln!(output)?;
     }
@@ -121,5 +142,15 @@ pub(crate) fn run(options: Options) -> Result<ExitCode, Box<dyn Error>> {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    })
+}
+
+fn name(path: &str) -> impl fmt::Display + '_ {
+    fmt::from_fn(move |f| {
+        let (group, case) = path.split_at(path.rfind('.').map_or(0, |dot| dot + 1));
+        if !group.is_empty() {
+            write!(f, "{DIM}{group}{DIM:#}")?;
+        }
+        write!(f, "{BOLD}{case}{BOLD:#}")
     })
 }

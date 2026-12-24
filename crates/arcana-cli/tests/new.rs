@@ -6,6 +6,7 @@ use tempfile::tempdir;
 
 fn run(directory: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_arcana"))
+        .env_remove("CLICOLOR_FORCE")
         .current_dir(directory)
         .args(args)
         .output()

@@ -10,6 +10,7 @@ use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::SourceText;
 
+use crate::ui::Diagnostics;
 pub(crate) use emit::Emit;
 
 pub(crate) fn run(input: &Path, emit: Option<Emit>) -> io::Result<ExitCode> {
@@ -28,7 +29,12 @@ pub(crate) fn run(input: &Path, emit: Option<Emit>) -> io::Result<ExitCode> {
         Ok(source) => source,
         Err(error) => {
             let diagnostic = Diagnostic::invalid_utf8(&error);
-            writeln!(io::stderr().lock(), "{}", diagnostic.display(&name, None))?;
+            Diagnostics::new().source(
+                &mut anstream::stderr().lock(),
+                &name,
+                None,
+                &[diagnostic],
+            )?;
             return Ok(ExitCode::FAILURE);
         },
     };
@@ -39,10 +45,8 @@ pub(crate) fn run(input: &Path, emit: Option<Emit>) -> io::Result<ExitCode> {
     if errors.is_empty() {
         return Ok(ExitCode::SUCCESS);
     }
-    let mut stderr = io::BufWriter::new(io::stderr().lock());
-    for error in errors {
-        writeln!(stderr, "{}", error.display(&name, Some(&source)))?;
-    }
+    let mut stderr = io::BufWriter::new(anstream::stderr().lock());
+    Diagnostics::new().source(&mut stderr, &name, Some(&source), &errors)?;
     stderr.flush()?;
     Ok(ExitCode::FAILURE)
 }

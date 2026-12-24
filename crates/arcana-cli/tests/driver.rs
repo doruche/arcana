@@ -3,6 +3,7 @@ use std::process::{Command, Output, Stdio};
 
 fn run(args: &[&str], bytes: &[u8]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_arcana"))
+        .env_remove("CLICOLOR_FORCE")
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

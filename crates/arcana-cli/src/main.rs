@@ -1,6 +1,7 @@
 mod driver;
 mod scaffold;
 mod test;
+mod ui;
 
 use std::error::Error;
 use std::io::{self, Write};
@@ -9,14 +10,25 @@ use std::process::ExitCode;
 
 use arcana_project::Projects;
 use arcana_resolver::Resolver;
-use clap::Parser;
+use clap::{ColorChoice, Parser, Subcommand};
+use ui::{SUCCESS, WARNING};
 
 #[derive(Parser)]
 #[command(
     name = "arcana",
     version,
+    styles = ui::help_styles(),
     about = "Work with Arcana projects and source units"
 )]
+struct Cli {
+    /// Color output.
+    #[arg(long, global = true, value_enum, default_value_t)]
+    color: ColorChoice,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
 enum Command {
     /// Create a new project with an example model and test.
     New {
@@ -54,10 +66,15 @@ enum Command {
 }
 
 fn main() -> ExitCode {
-    match run(Command::parse()) {
+    let cli = Cli::try_parse().unwrap_or_else(|error| {
+        ui::set_color(ui::early_color());
+        error.exit();
+    });
+    ui::set_color(cli.color);
+    match run(cli.command) {
         Ok(status) => status,
         Err(error) => {
-            eprintln!("arcana: {error}");
+            let _ = ui::Diagnostics::new().command(error.as_ref());
             ExitCode::FAILURE
         },
     }
@@ -77,14 +94,15 @@ fn run(command: Command) -> Result<ExitCode, Box<dyn Error>> {
 
 fn created(project: arcana_project::Initialized) -> io::Result<()> {
     if let Some(parent) = project.parent {
-        eprintln!(
-            "warning: files in this project will no longer use dependencies from {}",
+        writeln!(
+            anstream::stderr().lock(),
+            "{WARNING}warning{WARNING:#}: files in this project will no longer use dependencies from {}",
             parent.display()
-        );
+        )?;
     }
     writeln!(
-        io::stdout().lock(),
-        "Created {}",
+        anstream::stdout().lock(),
+        "{SUCCESS}Created{SUCCESS:#} {}",
         project.manifest.display()
     )
 }

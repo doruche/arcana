@@ -8,6 +8,7 @@ use tempfile::tempdir;
 
 fn run(dir: &Path, args: &[&str], status: i32) -> (String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_arcana"))
+        .env_remove("CLICOLOR_FORCE")
         .current_dir(dir)
         .args(args)
         .output()
@@ -226,6 +227,7 @@ fn installed_command_runs_a_new_project_with_its_own_library() {
     }
     let invoke = |cwd: &Path, args: &[&str]| {
         Command::new(&installed)
+            .env_remove("CLICOLOR_FORCE")
             .current_dir(cwd)
             .args(args)
             .output()

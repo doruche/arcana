@@ -5,6 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 
 use arcana::{CollectionId, Evaluation, Identity, Value, View};
+use unicode_width::UnicodeWidthStr;
+
+use crate::ui::{ACCENT, ERROR, SUCCESS};
 
 const MAX_MEMBERS: usize = 8;
 const MAX_DEPTH: usize = 4;
@@ -23,22 +26,42 @@ pub(super) fn write(
         active: HashSet::new(),
         identities: HashMap::new(),
     };
+    let mut rows = Vec::new();
     if let Some(message) = message {
-        writeln!(out, "  message   {}", preview.value(message, 0))?;
+        rows.push(("message".to_owned(), preview.value(message, 0)));
     }
     if let Some(details) = details {
         match preview.observe(details) {
             Ok(View::Record(fields)) if !fields.is_empty() => {
                 for (name, value) in fields.iter().take(MAX_MEMBERS) {
-                    writeln!(out, "  {:<9} {}", shorten(name), preview.value(value, 0))?;
+                    rows.push((shorten(name), preview.value(value, 0)));
                 }
                 if fields.len() > MAX_MEMBERS {
-                    writeln!(out, "  …")?;
+                    rows.push(("…".to_owned(), String::new()));
                 }
             },
-            Ok(view) => writeln!(out, "  details   {}", preview.render(view, 0))?,
-            Err(note) => writeln!(out, "  details   {note}")?,
+            Ok(view) => rows.push(("details".to_owned(), preview.render(view, 0))),
+            Err(note) => rows.push(("details".to_owned(), note)),
         }
+    }
+    let width = rows
+        .iter()
+        .map(|(name, _)| name.width())
+        .max()
+        .unwrap_or(0)
+        .clamp(9, 24);
+    for (name, value) in rows {
+        let style = match name.as_str() {
+            "actual" => ERROR,
+            "expected" => SUCCESS,
+            _ => ACCENT,
+        };
+        write!(out, "  {style}{name}{style:#}")?;
+        if !value.is_empty() {
+            let spaces = width.saturating_sub(name.width()) + 1;
+            write!(out, "{:spaces$}{value}", "")?;
+        }
+        writeln!(out)?;
     }
     Ok(())
 }
