@@ -32,6 +32,7 @@ pub(crate) const fn help_styles() -> Styles {
 // do we need to read the color override before getting parsed arguments.
 pub(crate) fn early_color() -> ColorChoice {
     let mut args = env::args_os().skip(1).take_while(|arg| arg != "--");
+    let mut color = ColorChoice::Auto;
     while let Some(arg) = args.next() {
         let value = if arg == "--color" {
             args.next().and_then(|s| s.into_string().ok())
@@ -41,10 +42,11 @@ pub(crate) fn early_color() -> ColorChoice {
                 .map(str::to_owned)
         };
         if let Some(choice) = value.and_then(|s| s.parse().ok()) {
-            return choice;
+            // Clap lets a subcommand override a value set on its parent.
+            color = choice;
         }
     }
-    ColorChoice::Auto
+    color
 }
 
 pub(crate) fn set_color(color: ColorChoice) {

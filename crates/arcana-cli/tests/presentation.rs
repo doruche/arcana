@@ -57,6 +57,19 @@ fn explicit_color_wins_over_the_environment_even_for_clap_exits() {
         assert_eq!(error.contains("\x1b["), mode == "always");
         assert!(plain(&error).contains("--unknown"));
     }
+    // A subcommand can override a global option supplied by a shell alias.
+    let (help, _) = run(
+        &mut cli(&["--color=always", "test", "--color", "never", "--help"]),
+        b"",
+        0,
+    );
+    assert!(!help.contains('\x1b'));
+    let (_, error) = run(
+        &mut cli(&["--color", "never", "check", "--color=always"]),
+        b"",
+        2,
+    );
+    assert!(error.contains("\x1b["));
 }
 
 #[test]
