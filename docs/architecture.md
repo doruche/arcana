@@ -35,9 +35,10 @@ on the parser or pairing nodes with source text themselves.
 
 ## Source units
 
-The syntax tree preserves the ranges of a source reference and its contents.
-Later stages need enough information to interpret those contents in the
-context of the referring unit.
+Both the syntax tree and the IR preserve the ranges of a source reference
+and its contents.
+The caller associates each unit with its origin so later stages can interpret
+the contents in the context of the referring unit.
 When evaluation reaches a demand for the reference, the runtime can request
 the target and trigger the same processing steps used for the entry unit.
 
@@ -58,15 +59,53 @@ These checks use NFC for name comparison and require no access to the
 targets of source references.
 [Static semantics](../reference/static-semantics.md)
 
+### From syntax to IR
+
+`arcana-semantics` resolves names and builds an `arcana-ir::Unit` in the same
+depth-first walk.
+Entering a lambda or `where` makes the whole set of declarations visible.
+Leaving an expression produces its IR node using the results of its children.
+An explicit stack lets the walk process deeply nested syntax without one
+Rust call per enclosing expression.
+The unit owns its tables and borrows the source, so consumers can release the
+syntax tree after analysis.
+
+Consider a parameter that shadows a definition.
+
+```arcana
+(|x| [x, y])(x) where { y = x, x = 1 }
+```
+
+| Use | Binding |
+| --- | --- |
+| First list element | Parameter `x` |
+| Second list element | Definition `y` |
+| Call argument | Definition `x` |
+| Right-hand side of `y` | Definition `x` |
+
+Each of these uses retains its own source range and directly names a
+`BindingId` in the unit.
+This makes lexical relationships available without repeating scope lookup.
+A `where` definition points to its value expression, including when that
+expression refers back to the definition.
+This representation accommodates both productive recursion and computations
+that will fail if demanded.
+
+Grouping parentheses disappear after parsing has established the tree shape.
+The IR keeps the operations whose evaluation can affect observable behavior,
+including branches, calls and Arcanum construction.
+The [IR contract](../crates/arcana-ir/README.md) describes the guarantees
+available to consumers.
+
 ## Middle end and execution
 
-The middle end prepares a unit's expressions and bindings for execution.
-For example, lowering could replace a name with a reference to its binding
-while retaining the original range for diagnostics.
-Name resolution and lowering could share a traversal.
-
-The choice of execution model will guide the design of intermediate
-representations and whether a separate compiler backend is useful.
+A lexical binding can give rise to many computations.
+For example, two calls to the same function share the parameter's
+`BindingId` and supply separate argument computations.
+An implementation must preserve sharing within each call and fresh identity
+across independent evaluations of an Arcanum construction.
+The execution model will guide closure layout, the representation of deferred
+computations and any further lowering.
 
 ## Evaluation and consumers
 
@@ -97,6 +136,7 @@ can retain across requests.
 
 The driver coordinates the work needed for a requested output.
 For example, syntax inspection ends after parsing the selected unit.
+Checking and IR inspection both require successful static analysis.
 A dependency checker could follow source references explicitly, while an
 interactive session could load units as evaluation demands them.
 
@@ -108,6 +148,7 @@ Token and expression views expose spellings borrowed from that source unit.
 [Source coordinates](../crates/arcana-source/README.md)
 
 Each stage supplies a diagnostic message and a primary byte range.
+Related notes can identify other locations in the same unit.
 The CLI provides the input name and available source text to the diagnostic
 formatter, then writes the result to stderr.
 The formatter uses line and column positions when available and falls back to
