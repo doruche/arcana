@@ -64,7 +64,11 @@ targets of source references.
 `arcana-semantics` resolves names and builds an `arcana-ir::Unit` in the same
 depth-first walk.
 Entering a lambda or `where` makes the whole set of declarations visible.
-Leaving an expression produces its IR node using the results of its children.
+Leaving a valid expression records its result in a temporary table keyed by
+syntax node.
+The parent reads these results by child identity.
+For example, a conditional reads its condition, consequent and alternative
+directly from the corresponding AST views.
 An explicit stack lets the walk process deeply nested syntax without one
 Rust call per enclosing expression.
 The unit owns its tables and shares the original source buffer and line

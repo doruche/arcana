@@ -41,10 +41,11 @@ visiting a definition at each use.
 A lambda's scope ends before the analyzer visits any arguments to a call.
 
 The analyzer uses the syntax tree's depth-first walk.
-It opens scopes on entry and builds expressions on exit, when child results
-are available in source order.
-Each child occupies one slot even on an error, so the analyzer can still
-associate the remaining results with their fields or definitions.
+It opens scopes on entry and builds expressions on exit.
+A temporary `ExprMap` holds the IR ID for each lowered syntax occurrence.
+For example, a call reads the result of its callee and looks up each
+argument by its own syntax node.
+The order of arguments in the IR comes from the call's argument list.
 
 Each record has its own field uniqueness check.
 Field names and selectors use the same Unicode 17.0.0 NFC normalization as
@@ -60,6 +61,8 @@ A failed analysis returns diagnostics in source order.
 Each duplicate points back to the first occurrence in that scope or record.
 The analyzer keeps the first declaration visible while checking the remaining
 expressions, including every duplicate definition's value.
+After the first error it stops emitting IR expressions but continues to
+track scopes, resolve names and check field uniqueness throughout the unit.
 Only a successful analysis returns IR.
 
 [Static semantics](../../reference/static-semantics.md) ·

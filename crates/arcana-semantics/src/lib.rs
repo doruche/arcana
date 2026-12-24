@@ -7,9 +7,9 @@ use std::collections::HashMap;
 
 use arcana_diagnostics::Diagnostic;
 use arcana_ir::builder::Builder;
-use arcana_ir::{BindingKind, ExprId, ExprKind, Field, Unit};
+use arcana_ir::{BindingId, BindingKind, ExprId, ExprKind, Field, Unit};
 use arcana_source::SourceText;
-use arcana_syntax::ast::{self, Ast, Event, ExprKind as Syntax};
+use arcana_syntax::ast::{self, Ast, Event, ExprKind as Syntax, ExprMap};
 
 use names::{duplicate, name, normalize};
 use scopes::Scopes;
@@ -26,28 +26,15 @@ pub fn analyze(ast: &Ast) -> Result<Unit, Vec<Diagnostic>> {
         errors: Vec::new(),
     };
 
-    // Entry records where this expression's child results will begin.
-    // Exit replaces those results with one ID, or None after an error.
-    let mut starts = Vec::new();
-    let mut results = Vec::new();
+    let mut results = ast.expr_map(None);
     for event in ast.walk() {
         match event {
-            Event::Enter(expr) => {
-                starts.push(results.len());
-                analyzer.enter(expr);
-            },
-            Event::Exit(expr) => {
-                let start = starts.pop().expect("matching entry");
-                let result = analyzer.lower(expr, &results[start..]);
-                results.truncate(start);
-                results.push(result);
-            },
+            Event::Enter(expr) => analyzer.enter(expr),
+            Event::Exit(expr) => results[expr] = analyzer.lower(expr, &results),
         }
     }
     if analyzer.errors.is_empty() {
-        let [Some(root)] = results[..] else {
-            unreachable!("one complete expression")
-        };
+        let root = results[ast.root()].expect("checked root");
         Ok(analyzer.ir.finish(root))
     } else {
         // Declarations in a trailing where block are visited before its body.
@@ -63,7 +50,7 @@ struct Analyzer<'src> {
     errors: Vec<Diagnostic>,
 }
 
-impl<'src> Analyzer<'src> {
+impl Analyzer<'_> {
     fn enter(&mut self, expr: ast::Expr<'_>) {
         match expr.kind() {
             Syntax::Lambda { parameters, .. } => self.declare(parameters, "parameter"),
@@ -91,23 +78,50 @@ impl<'src> Analyzer<'src> {
         }
     }
 
-    // All direct children have been visited, even if some failed. Close
-    // lexical scopes and check field names before propagating missing IDs.
-    fn lower(&mut self, expr: ast::Expr<'_>, children: &[Option<ExprId>]) -> Option<ExprId> {
-        let range = expr.range();
+    // Even on failure, leave each scope and check every name. Once an
+    // error prevents us from returning a unit, stop emitting expressions.
+    fn lower(
+        &mut self,
+        expr: ast::Expr<'_>,
+        results: &ExprMap<'_, Option<ExprId>>,
+    ) -> Option<ExprId> {
+        let result = |child| results[child].expect("checked child");
         let kind = match expr.kind() {
-            Syntax::Group(_) => return children[0],
             Syntax::Identifier(identifier) => {
                 let key = normalize(identifier.text());
                 let Some(binding) = self.scopes.lookup(&key) else {
                     self.errors.push(Diagnostic::error(
                         format!("unbound name '{}'", identifier.text()),
-                        range,
+                        identifier.range(),
                     ));
                     return None;
                 };
                 ExprKind::Reference(binding)
             },
+            Syntax::Record(fields) => ExprKind::Record(self.record(fields, results)),
+            Syntax::Lambda { body, .. } => {
+                let parameters = self.end_scope()?;
+                for &id in &parameters {
+                    self.ir.bind(id, BindingKind::Parameter);
+                }
+                ExprKind::Lambda {
+                    parameters,
+                    body: result(body),
+                }
+            },
+            Syntax::Where { body, definitions } => {
+                let ids = self.end_scope()?;
+                for (&id, definition) in ids.iter().zip(definitions) {
+                    let value = result(definition.value());
+                    self.ir.bind(id, BindingKind::Definition { value });
+                }
+                ExprKind::Where {
+                    body: result(body),
+                    definitions: ids,
+                }
+            },
+            _ if !self.errors.is_empty() => return None,
+            Syntax::Group(inner) => return results[inner],
             Syntax::Number => ExprKind::Integer,
             Syntax::String(value) => ExprKind::String(value),
             Syntax::Boolean(value) => ExprKind::Boolean(value),
@@ -115,62 +129,59 @@ impl<'src> Analyzer<'src> {
             Syntax::SourceRef(reference) => ExprKind::SourceRef {
                 content_range: reference.content_range(),
             },
-            Syntax::List(_) => ExprKind::List(children.iter().copied().collect::<Option<_>>()?),
-            Syntax::Record(fields) => ExprKind::Record(self.record(fields, children)),
-            Syntax::Prefix { op, .. } => ExprKind::Prefix {
+            Syntax::List(items) => ExprKind::List(items.map(result).collect()),
+            Syntax::Prefix { op, operand } => ExprKind::Prefix {
                 op,
-                operand: children[0]?,
+                operand: result(operand),
             },
-            Syntax::Binary { op, .. } => ExprKind::Binary {
+            Syntax::Binary { op, left, right } => ExprKind::Binary {
                 op,
-                left: children[0]?,
-                right: children[1]?,
+                left: result(left),
+                right: result(right),
             },
-            Syntax::Call { .. } => ExprKind::Call {
-                callee: children[0]?,
-                arguments: children[1..].iter().copied().collect::<Option<_>>()?,
+            Syntax::Call { callee, arguments } => ExprKind::Call {
+                callee: result(callee),
+                arguments: arguments.map(result).collect(),
             },
-            Syntax::FieldAccess { name: field, .. } => ExprKind::FieldAccess {
-                record: children[0]?,
+            Syntax::FieldAccess {
+                record,
+                name: field,
+            } => ExprKind::FieldAccess {
+                record: result(record),
                 name: name(field),
             },
-            Syntax::Index { .. } => ExprKind::Index {
-                collection: children[0]?,
-                index: children[1]?,
+            Syntax::Index { collection, index } => ExprKind::Index {
+                collection: result(collection),
+                index: result(index),
             },
-            Syntax::Lambda { .. } => {
-                let parameters = self.scopes.exit();
-                for &id in &parameters {
-                    self.ir.bind(id, BindingKind::Parameter);
-                }
-                ExprKind::Lambda {
-                    parameters,
-                    body: children[0]?,
-                }
-            },
-            Syntax::If { .. } => ExprKind::If {
-                condition: children[0]?,
-                consequent: children[1]?,
-                alternative: children[2]?,
-            },
-            Syntax::Where { .. } => {
-                let definitions = self.scopes.exit();
-                for (&id, &child) in definitions.iter().zip(&children[1..]) {
-                    self.ir.bind(id, BindingKind::Definition { value: child? });
-                }
-                ExprKind::Where {
-                    body: children[0]?,
-                    definitions,
-                }
+            Syntax::If {
+                condition,
+                consequent,
+                alternative,
+            } => ExprKind::If {
+                condition: result(condition),
+                consequent: result(consequent),
+                alternative: result(alternative),
             },
         };
-        Some(self.ir.expression(range, kind))
+        self.errors
+            .is_empty()
+            .then(|| self.ir.expression(expr.range(), kind))
     }
 
-    fn record(&mut self, fields: ast::Fields<'_>, children: &[Option<ExprId>]) -> Vec<Field> {
+    fn end_scope(&mut self) -> Option<Vec<BindingId>> {
+        let bindings = self.scopes.exit();
+        self.errors.is_empty().then_some(bindings)
+    }
+
+    fn record(
+        &mut self,
+        fields: ast::Fields<'_>,
+        results: &ExprMap<'_, Option<ExprId>>,
+    ) -> Vec<Field> {
         let mut seen = HashMap::with_capacity(fields.len());
         let mut result = Vec::with_capacity(fields.len());
-        for (field, &child) in fields.zip(children) {
+        for field in fields {
             let key = name(field.name());
             if let Some(first) = seen.get(&key.normalized) {
                 self.errors
@@ -178,8 +189,11 @@ impl<'src> Analyzer<'src> {
             } else {
                 seen.insert(key.normalized.clone(), key.range.clone());
             }
-            if let Some(value) = child {
-                result.push(Field { name: key, value });
+            if self.errors.is_empty() {
+                result.push(Field {
+                    name: key,
+                    value: results[field.value()].expect("checked field"),
+                });
             }
         }
         result
