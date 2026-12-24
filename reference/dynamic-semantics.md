@@ -63,6 +63,18 @@ The ordering operators `<`, `<=`, `>` and `>=` compare numbers by mathematical
 value and return Booleans.
 Other kinds do not support ordering.
 
+## Strings
+
+`core.string.to_code_points(s)` returns the integer value of each Unicode
+scalar in order.
+`core.string.from_code_points(xs)` demands those integers in index order.
+An integer outside U+0000 through U+10FFFF, a surrogate (U+D800 through
+U+DFFF) or a fractional number produces a runtime error.
+`core.string.concat(strings)` demands each string in list order and appends
+its scalars unchanged.
+Neither operation normalizes the result or substitutes a replacement
+character for an invalid scalar.
+
 ## Collections
 
 A record is an open collection of named fields.

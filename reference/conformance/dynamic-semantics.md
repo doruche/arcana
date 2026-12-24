@@ -68,6 +68,9 @@ and `record = core.record` in a `where` block.
 | `record.entries({ z: 1 / 0, a: 1 })[0].name` | `"z"` |
 | `record.has({ é: 1 / 0 }, "e\u{301}")` | `true` |
 | `record.from_entries([{ name: "if", value: 1 / 0 }])` | Invalid field name |
+| `core.string.to_code_points("e\u{301}🌍")` | `[101, 769, 127757]` |
+| `core.string.from_code_points([55296, 1 / 0])` | Invalid Unicode scalar at index 0 |
+| `core.string.concat(["e", "\u{301}"]) == "é"` | `false` |
 
 The following expression yields `true`.
 Concatenation reuses both elements of the generated list each time it
@@ -82,6 +85,7 @@ ys[0] == ys[2] and ys[0] != ys[1] where {
 ```
 
 [Observations in Arcana](../dynamic-semantics.md#observations-in-arcana) ·
+[Strings](../dynamic-semantics.md#strings) ·
 [Collections](../dynamic-semantics.md#collections)
 
 ## Arcanum identity

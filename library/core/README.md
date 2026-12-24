@@ -150,6 +150,9 @@ For an arbitrary value, use `core.is_number(x) and core.number.is_integer(x)`.
 
 These operations work on Unicode scalar values.
 They preserve combining marks and do not normalize text.
+Each input to `from_code_points` must be an integer from 0 through 1114111,
+excluding the surrogate range 55296 through 57343.
+An invalid scalar raises a runtime error at its first occurrence.
 
 | Function | Result |
 | --- | --- |
