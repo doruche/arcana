@@ -257,3 +257,37 @@ fn string_values_survive_lookahead_and_keep_the_original_spelling() {
             .eq(["猫\n", "e\u{301}", "", "// cat\n  猫"])
     );
 }
+
+#[test]
+fn comma_separated_forms_share_the_same_member_boundaries() {
+    for input in [
+        "[]",
+        "[1, 2,]",
+        "{}",
+        "{ a: 1, b: 2, }",
+        "f()",
+        "f(1, 2,)",
+        "| | x where {}",
+        "|x,y,| x",
+        "x where { x = 1, y = 2, }",
+    ] {
+        parse(&SourceText::new(input));
+    }
+    for input in [
+        "[,]",
+        "[1,,]",
+        "{,}",
+        "{x: 1 y: 2}",
+        "f(,)",
+        "f(1,,2)",
+        "|,| 1",
+        "|x y| x",
+        "x where {,}",
+        "x where {x = 1 y = 2}",
+    ] {
+        assert!(
+            Parser::new(&SourceText::new(input)).parse().is_err(),
+            "{input}"
+        );
+    }
+}

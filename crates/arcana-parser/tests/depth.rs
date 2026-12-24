@@ -28,3 +28,32 @@ fn long_left_associative_chains_drop_safely_on_success_and_error() {
     }
     assert_eq!(expr.text(), "1");
 }
+
+#[test]
+fn nested_frames_accept_deep_input_and_report_missing_delimiters_at_eof() {
+    let count = 4_000;
+    let input = format!("{}true{}", "(not [".repeat(count), ",])".repeat(count));
+    let source = SourceText::new(&input);
+    let ast = Parser::new(&source).parse().unwrap();
+    let mut expr = ast.root();
+    for _ in 0..count {
+        let ExprKind::Group(inner) = expr.kind() else {
+            panic!()
+        };
+        let ExprKind::Prefix { operand, .. } = inner.kind() else {
+            panic!()
+        };
+        let ExprKind::List(mut elements) = operand.kind() else {
+            panic!()
+        };
+        assert_eq!(elements.len(), 1);
+        expr = elements.next().unwrap();
+    }
+    assert!(matches!(expr.kind(), ExprKind::Boolean(true)));
+
+    let end = input.len() - 1;
+    let source = SourceText::new(&input[..end]);
+    let error = Parser::new(&source).parse().unwrap_err();
+    assert_eq!(error.range, end..end);
+    assert_eq!(error.message, "expected ')'");
+}

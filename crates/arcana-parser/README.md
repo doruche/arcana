@@ -56,6 +56,10 @@ In `r.<foo>`, the parser expects a field name and reports the error at `<`.
 Only `r` and `.` reach the observer.
 
 A Pratt loop groups operators by binding power.
-Delimited forms parse their members recursively and retain their source order.
+An explicit stack holds the enclosing expressions waiting for a child.
+Each frame supplies the child's minimum binding power and records how to
+resume when a delimiter or weaker operator ends that child.
+Delimited forms retain their members in source order.
+The stack and the syntax node table both grow on the heap.
 
 [Grammar](../../reference/grammar.md) · [Syntax types](../arcana-syntax/README.md)

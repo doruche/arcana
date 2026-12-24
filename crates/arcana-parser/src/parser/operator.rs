@@ -14,7 +14,6 @@ pub(super) const COMPARISON: u8 = 7;
 const SUM: u8 = 8;
 const PRODUCT: u8 = 9;
 pub(super) const PREFIX: u8 = 10;
-pub(super) const POSTFIX: u8 = 11;
 
 pub(super) fn binary(kind: TokenKind) -> Option<(BinaryOp, u8)> {
     use BinaryOp::*;

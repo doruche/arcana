@@ -6,7 +6,7 @@ use std::sync::Arc;
 use arcana_diagnostics::Diagnostic;
 use arcana_source::{SourceText, TextRange};
 use arcana_syntax::ast::Ast;
-use arcana_syntax::ast::storage::{Definition, Field, Tree};
+use arcana_syntax::ast::storage::Tree;
 use arcana_syntax::token::storage;
 use arcana_syntax::{Token, TokenKind};
 
@@ -50,7 +50,7 @@ impl<'src> Parser<'src> {
 impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
     /// Returns the syntax tree or the first lexical or syntax diagnostic.
     pub fn parse(mut self) -> Result<Ast<'src>, Diagnostic> {
-        let expr = self.expression(0)?;
+        let expr = self.expression()?;
         if !matches!(self.peek()?, Scan::Eof(_)) {
             return Err(self.error("expected end of input"));
         }
@@ -107,44 +107,5 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
 
     fn name(&mut self) -> ParseResult<TextRange> {
         self.expect(TokenKind::Identifier, "an identifier")
-    }
-
-    fn field(&mut self) -> ParseResult<Field> {
-        let name = self.name()?;
-        self.expect(TokenKind::Colon, "':'")?;
-        Ok(Field {
-            name,
-            value: self.expression(0)?,
-        })
-    }
-
-    fn definition(&mut self) -> ParseResult<Definition> {
-        let name = self.name()?;
-        self.expect(TokenKind::Eq, "'='")?;
-        Ok(Definition {
-            name,
-            value: self.expression(0)?,
-        })
-    }
-
-    /// Reads comma-separated members and consumes their closing delimiter.
-    fn members<M>(
-        &mut self,
-        close: TokenKind,
-        closing_spelling: &str,
-        parse_member: impl Fn(&mut Self) -> ParseResult<M>,
-    ) -> ParseResult<(Vec<M>, usize)> {
-        let mut members = Vec::new();
-        while !self.at(close)? {
-            members.push(parse_member(self)?);
-            if self.at(close)? {
-                break;
-            }
-            if !self.at(TokenKind::Comma)? {
-                return Err(self.error(format!("expected ',' or {closing_spelling}")));
-            }
-            self.bump();
-        }
-        Ok((members, self.bump().range.end))
     }
 }
