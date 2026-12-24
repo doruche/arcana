@@ -3,7 +3,7 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
-use arcana_diagnostics::Diagnostic;
+use arcana_diagnostics::{Diagnostic, Note};
 use arcana_source::SourceText;
 
 /// A category a consumer can handle without parsing a diagnostic message.
@@ -41,7 +41,62 @@ pub enum ErrorKind {
 
 /// A retained failure. Several deferred computations can share one cause.
 #[derive(Clone)]
-pub struct Error(Arc<Failure>);
+pub struct Error {
+    cause: Arc<Failure>,
+    context: Option<Arc<ErrorContext>>,
+}
+
+/// A location explaining why the failing computation was demanded.
+/// Its note refers to this input, which may differ from the cause's input.
+pub struct ErrorContext {
+    path: Option<Arc<Path>>,
+    text: SourceText,
+    note: Note,
+    next: Option<Arc<Self>>,
+}
+
+impl ErrorContext {
+    /// The file containing this location, or `None` for an in-memory entry.
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// The source containing the note's byte range.
+    pub fn source_text(&self) -> &SourceText {
+        &self.text
+    }
+
+    /// The explanation and its range in [`Self::source_text`].
+    pub fn note(&self) -> &Note {
+        &self.note
+    }
+}
+
+// Shared computations retain suffixes of a demand path. Release an unshared
+// chain iteratively, including when the last owner outlives the evaluation.
+impl Drop for ErrorContext {
+    fn drop(&mut self) {
+        let mut link = self.next.take();
+        while let Some(mut inner) = link.and_then(Arc::into_inner) {
+            link = inner.next.take();
+        }
+    }
+}
+
+impl fmt::Display for ErrorContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = self
+            .path()
+            .map_or_else(|| "<memory>".into(), Path::to_string_lossy);
+        write!(f, "{}", self.note.display(&name, Some(&self.text)))
+    }
+}
+
+impl fmt::Debug for ErrorContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
 
 enum Failure {
     Io {
@@ -58,11 +113,41 @@ enum Failure {
 }
 
 impl Error {
+    fn new(cause: Failure) -> Self {
+        Self {
+            cause: Arc::new(cause),
+            context: None,
+        }
+    }
+
+    pub(crate) fn with_context(
+        mut self,
+        path: Option<Arc<Path>>,
+        text: SourceText,
+        note: Note,
+    ) -> Self {
+        self.context = Some(Arc::new(ErrorContext {
+            path,
+            text,
+            note,
+            next: self.context,
+        }));
+        self
+    }
+
+    /// Locations leading to the cause, from the outermost demand inward.
+    /// A retained view starts a new observation, so earlier consumer navigation
+    /// is absent. The original cause is available through [`Self::diagnostics`]
+    /// or the underlying I/O error.
+    pub fn context(&self) -> impl Iterator<Item = &ErrorContext> {
+        std::iter::successors(self.context.as_deref(), |item| item.next.as_deref())
+    }
+
     pub(crate) fn io(path: &Path, error: io::Error) -> Self {
-        Self(Arc::new(Failure::Io {
+        Self::new(Failure::Io {
             path: path.into(),
             error,
-        }))
+        })
     }
 
     pub(crate) fn source_error(
@@ -71,21 +156,21 @@ impl Error {
         text: Option<&SourceText>,
         diagnostics: Vec<Diagnostic>,
     ) -> Self {
-        Self(Arc::new(Failure::Source {
+        Self::new(Failure::Source {
             kind,
             path,
             text: text.cloned(),
             diagnostics,
-        }))
+        })
     }
 
     pub(crate) fn foreign_value() -> Self {
-        Self(Arc::new(Failure::ForeignValue))
+        Self::new(Failure::ForeignValue)
     }
 
     /// Returns the category of the original failure, including on a repeated demand.
     pub fn kind(&self) -> ErrorKind {
-        match &*self.0 {
+        match &*self.cause {
             Failure::Io { .. } => ErrorKind::Io,
             Failure::Source { kind, .. } => *kind,
             Failure::ForeignValue => ErrorKind::ForeignValue,
@@ -94,7 +179,7 @@ impl Error {
 
     /// The file containing the failure or the path of a failed I/O operation.
     pub fn path(&self) -> Option<&Path> {
-        match &*self.0 {
+        match &*self.cause {
             Failure::Io { path, .. } => Some(path),
             Failure::Source { path, .. } => path.as_deref(),
             Failure::ForeignValue => None,
@@ -103,7 +188,7 @@ impl Error {
 
     /// The original text when available, including any leading UTF-8 signature.
     pub fn source_text(&self) -> Option<&SourceText> {
-        match &*self.0 {
+        match &*self.cause {
             Failure::Source { text, .. } => text.as_ref(),
             _ => None,
         }
@@ -112,7 +197,7 @@ impl Error {
     /// Byte ranges refer to the unit that caused the error. An I/O error or
     /// a handle from another evaluation has no source diagnostics.
     pub fn diagnostics(&self) -> &[Diagnostic] {
-        match &*self.0 {
+        match &*self.cause {
             Failure::Source { diagnostics, .. } => diagnostics,
             _ => &[],
         }
@@ -121,7 +206,7 @@ impl Error {
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match &*self.0 {
+        match &*self.cause {
             Failure::Io { error, .. } => Some(error),
             _ => None,
         }
@@ -137,7 +222,7 @@ impl fmt::Debug for Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &*self.0 {
+        match &*self.cause {
             Failure::ForeignValue => f.write_str("value belongs to another evaluation"),
             Failure::Io { path, error } => write!(f, "{}: {error}", path.display()),
             Failure::Source {
@@ -157,6 +242,10 @@ impl fmt::Display for Error {
                 }
                 Ok(())
             },
+        }?;
+        for entry in self.context() {
+            write!(f, "\n{entry}")?;
         }
+        Ok(())
     }
 }

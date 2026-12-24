@@ -1,0 +1,165 @@
+use std::error::Error as _;
+
+use arcana::{Error, ErrorKind, View};
+
+use super::Files;
+
+fn sites(error: &Error) -> Vec<(&str, &str)> {
+    error
+        .context()
+        .map(|frame| {
+            let file = frame.path().unwrap().file_name().unwrap().to_str().unwrap();
+            let source = frame
+                .source_text()
+                .slice(frame.note().range.clone())
+                .unwrap();
+            (file, source)
+        })
+        .collect()
+}
+
+#[test]
+fn cached_failures_retain_only_their_own_portion_of_each_reference_chain() {
+    for (contents, kind) in [
+        (None, ErrorKind::Io),
+        (Some(&b"\xff"[..]), ErrorKind::Decode),
+        (Some(b"1 +"), ErrorKind::Parse),
+        (Some(b"missing"), ErrorKind::Static),
+        (Some(b"1 / 0"), ErrorKind::DivisionByZero),
+    ] {
+        let files = Files::new();
+        if let Some(bytes) = contents {
+            files.write("bad", bytes);
+        }
+        files.write("a", "<shared>");
+        files.write("b", "<shared>");
+        files.write("shared", "<bad>");
+        for order in [["a", "b"], ["b", "a"]] {
+            let mut eval =
+                files.entry("{ a: <a>, b: <b>, direct: <bad>, shared: <shared>, good: true }");
+            let View::Record(root) = eval.observe(eval.root()).unwrap() else {
+                panic!()
+            };
+            for name in order.into_iter().chain(order) {
+                let reference = format!("<{name}>");
+                let error = eval.observe(root.get(name).unwrap()).unwrap_err();
+                assert_eq!(error.kind(), kind, "{error}");
+                assert!(error.path().unwrap().ends_with("bad"));
+                assert_eq!(
+                    sites(&error),
+                    [
+                        ("main.arc", reference.as_str()),
+                        (name, "<shared>"),
+                        ("shared", "<bad>")
+                    ]
+                );
+            }
+            let shared = eval.observe(root.get("shared").unwrap()).unwrap_err();
+            let direct = eval.observe(root.get("direct").unwrap()).unwrap_err();
+            assert!(matches!(
+                eval.observe(root.get("good").unwrap()),
+                Ok(View::Boolean(true))
+            ));
+            drop(eval);
+            assert_eq!(
+                sites(&shared),
+                [("main.arc", "<shared>"), ("shared", "<bad>")]
+            );
+            assert_eq!(sites(&direct), [("main.arc", "<bad>")]);
+            assert_eq!(direct.diagnostics(), shared.diagnostics());
+            if kind == ErrorKind::Io {
+                assert!(direct.source().unwrap().is::<std::io::Error>());
+                assert!(direct.diagnostics().is_empty());
+                assert!(direct.source_text().is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn repeated_missing_paths_report_the_current_spelling_and_source_position() {
+    let files = Files::new();
+    let mut eval = files.entry("\u{feff}[<missing>,\r\n  <missing>, \"unrelated\"]");
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    for (i, expected) in [(1, "2:3"), (0, "1:2"), (1, "2:3")] {
+        let error = eval.observe(items.get(i).unwrap()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Io);
+        assert_eq!(sites(&error), [("main.arc", "<missing>")]);
+        assert!(
+            error
+                .to_string()
+                .ends_with(&format!("main.arc:{expected}: note: referenced here"))
+        );
+        assert!(!format!("{error:?}").contains("unrelated"));
+        assert!(!format!("{:?}", error.context().next().unwrap()).contains("unrelated"));
+    }
+    let mut invalid = files.entry("<>");
+    let error = invalid.observe(invalid.root()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidReference);
+    assert_eq!(error.diagnostics()[0].range, 0..2);
+    assert_eq!(error.context().count(), 0);
+}
+
+#[test]
+fn a_retained_handle_starts_its_own_demand_path() {
+    let files = Files::new();
+    files.write(
+        "lib",
+        "{ item: bad, list: [bad], token: arcanum bad } where { bad = <missing> }",
+    );
+    let mut eval = files.entry("[<lib>.item, <lib>.list[0], decipher <lib>.token, <lib>]");
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    for (i, expression) in ["<lib>.item", "<lib>.list[0]", "decipher <lib>.token"]
+        .into_iter()
+        .enumerate()
+    {
+        let error = eval.observe(items.get(i).unwrap()).unwrap_err();
+        assert_eq!(
+            sites(&error),
+            [("main.arc", expression), ("lib", "<missing>")]
+        );
+    }
+    let View::Record(lib) = eval.observe(items.get(3).unwrap()).unwrap() else {
+        panic!()
+    };
+    let error = eval.observe(lib.get("item").unwrap()).unwrap_err();
+    assert_eq!(sites(&error), [("lib", "<missing>")]);
+}
+
+#[test]
+fn delayed_arguments_can_cross_back_into_the_calling_unit() {
+    let files = Files::new();
+    files.write("use", "|x| x");
+    files.write("fail", "|x| x + 1");
+    let mut eval = files.entry("[<use>(x), x, <fail>(false)] where { x = 1 / 0 }");
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let mut failure = |i| eval.observe(items.get(i).unwrap()).unwrap_err();
+    let argument = failure(0);
+    assert_eq!(sites(&argument), [("main.arc", "<use>(x)"), ("use", "x")]);
+    assert_eq!(argument.kind(), ErrorKind::DivisionByZero);
+    assert!(argument.path().unwrap().ends_with("main.arc"));
+    assert!(sites(&failure(1)).is_empty());
+    let body = failure(2);
+    assert_eq!(sites(&body), [("main.arc", "<fail>(false)")]);
+    assert!(body.path().unwrap().ends_with("fail"));
+}
+
+#[test]
+fn long_cross_unit_failures_can_outlive_the_heap_and_be_dropped_iteratively() {
+    let files = Files::new();
+    files.write("odd", "|n| <even>(n - 1)");
+    files.write("even", "|n| if n == 0 then 1 / 0 else <odd>(n - 1)");
+    let mut eval = files.entry("<even>(10000)");
+    let error = eval.observe(eval.root()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::DivisionByZero);
+    drop(eval);
+    drop(files);
+    assert_eq!(error.context().count(), 10_001);
+    assert_eq!(error.to_string().lines().count(), 10_002);
+}

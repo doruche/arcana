@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arcana_diagnostics::Diagnostic;
@@ -37,9 +37,9 @@ impl Units {
         result
     }
 
-    pub fn reference(&mut self, site: Site, contents: TextRange) -> Result<UnitId, Error> {
+    pub fn reference_path(&self, site: Site, contents: &TextRange) -> Result<PathBuf, Error> {
         let source = &self.loaded[site.unit.0];
-        let content = source.code.text(&contents);
+        let content = source.code.text(contents);
         if content.is_empty() || content.contains('\0') {
             return Err(self.error(
                 site,
@@ -54,7 +54,7 @@ impl Units {
                 "a source reference requires a file entry",
             ));
         };
-        self.file(&directory.join(content))
+        Ok(directory.join(content))
     }
 }
 

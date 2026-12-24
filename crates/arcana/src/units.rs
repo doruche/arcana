@@ -6,7 +6,7 @@ use std::ops::Index;
 use std::path::Path;
 use std::sync::Arc;
 
-use arcana_diagnostics::Diagnostic;
+use arcana_diagnostics::{Diagnostic, Note};
 use arcana_ir::{Expr, ExprId, Unit};
 use arcana_parser::Parser;
 use arcana_semantics::analyze;
@@ -73,6 +73,18 @@ impl Units {
         let id = UnitId(self.loaded.len());
         self.loaded.push(Source { path, code });
         Ok(id)
+    }
+
+    pub fn context(&self, error: Error, site: Site, message: impl Into<String>) -> Error {
+        let source = &self.loaded[site.unit.0];
+        error.with_context(
+            source.path.clone(),
+            source.code.source().clone(),
+            Note {
+                message: message.into(),
+                range: source.code[site.expr].range.clone(),
+            },
+        )
     }
 
     pub fn error(&self, site: Site, kind: ErrorKind, message: impl Into<String>) -> Error {

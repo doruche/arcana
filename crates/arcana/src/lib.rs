@@ -12,7 +12,7 @@ use std::path::Path;
 
 use arcana_source::SourceText;
 
-pub use error::{Error, ErrorKind};
+pub use error::{Error, ErrorContext, ErrorKind};
 use heap::Heap;
 pub use heap::Value;
 pub use number::Number;

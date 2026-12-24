@@ -58,9 +58,16 @@ impl Thunk {
     }
 }
 
-enum Cell {
-    Suspended(Thunk),
-    Evaluating(Site),
+// Keep the origin even after memoization. A later cross-unit demand needs
+// the same location information as the first one.
+struct Cell {
+    site: Site,
+    state: State,
+}
+
+enum State {
+    Suspended(Env),
+    Evaluating,
     Ready(Result<Data, Error>),
 }
 
@@ -127,22 +134,33 @@ impl Heap {
 
     fn suspend(&mut self, thunk: Thunk) -> Value {
         let location = self.cells.len();
-        self.cells.push(Cell::Suspended(thunk));
+        self.cells.push(Cell {
+            site: thunk.site,
+            state: State::Suspended(thunk.env),
+        });
         Value {
             owner: self.owner,
             location,
         }
     }
 
+    pub fn unit(&self, value: Value) -> UnitId {
+        debug_assert!(self.owns(value));
+        self.cells[value.location].site.unit
+    }
+
     pub fn demand(&mut self, value: Value) -> Demand {
         debug_assert!(self.owns(value));
         let cell = &mut self.cells[value.location];
-        match cell {
-            Cell::Ready(result) => Demand::Ready(result.clone()),
-            Cell::Evaluating(site) => Demand::Cycle(*site),
-            Cell::Suspended(thunk) => {
-                let thunk = *thunk;
-                *cell = Cell::Evaluating(thunk.site);
+        match &cell.state {
+            State::Ready(result) => Demand::Ready(result.clone()),
+            State::Evaluating => Demand::Cycle(cell.site),
+            State::Suspended(env) => {
+                let thunk = Thunk {
+                    site: cell.site,
+                    env: *env,
+                };
+                cell.state = State::Evaluating;
                 Demand::Start(thunk, Update(value))
             },
         }
@@ -151,8 +169,8 @@ impl Heap {
     pub fn complete(&mut self, Update(value): Update, result: Result<Data, Error>) {
         debug_assert!(self.owns(value));
         let cell = &mut self.cells[value.location];
-        debug_assert!(matches!(cell, Cell::Evaluating(_)));
-        *cell = Cell::Ready(result);
+        debug_assert!(matches!(cell.state, State::Evaluating));
+        cell.state = State::Ready(result);
     }
 
     /// Register a unit's root before its first demand. A back edge can

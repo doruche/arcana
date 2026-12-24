@@ -24,6 +24,7 @@ use Control::{Demand, Eval, Return};
 
 enum Frame {
     Update(Update),
+    Context(Site, &'static str),
     Branch(Site, Thunk, Thunk),
     Call(Thunk),
     Select(Site, Arc<str>),
@@ -52,22 +53,32 @@ pub(crate) fn observe(units: &mut Units, heap: &mut Heap, value: Value) -> Resul
         heap,
         stack: Vec::new(),
     };
-    match machine.run(value) {
-        Ok(data) => Ok(data),
-        Err(error) => {
-            // Only pending updates depend on this failure. Previously
-            // completed computations retain their own successful results.
-            for frame in machine.stack {
-                if let Frame::Update(update) = frame {
-                    machine.heap.complete(update, Err(error.clone()));
-                }
-            }
-            Err(error)
-        },
-    }
+    machine.run(value).map_err(|error| machine.unwind(error))
 }
 
 impl Machine<'_> {
+    fn unwind(&mut self, mut error: Error) -> Error {
+        // A shared computation caches the path starting at that computation.
+        // Only after its update do we attach the requesting unit's context.
+        while let Some(frame) = self.stack.pop() {
+            match frame {
+                Frame::Update(update) => self.heap.complete(update, Err(error.clone())),
+                Frame::Context(site, message) => error = self.units.context(error, site, message),
+                _ => {},
+            }
+        }
+        error
+    }
+
+    // An outer value can already be ready when accessing a field, element,
+    // argument or payload starts a new demand in a different unit.
+    fn demand_from(&mut self, site: Site, value: Value, message: &'static str) -> Control {
+        if site.unit != self.heap.unit(value) {
+            self.stack.push(Frame::Context(site, message));
+        }
+        Demand(value)
+    }
+
     fn run(&mut self, root: Value) -> Result<Data, Error> {
         let mut next = Demand(root);
         loop {
@@ -107,9 +118,14 @@ impl Machine<'_> {
             ExprKind::Boolean(value) => Return(Data::Boolean(*value)),
             ExprKind::Integer => Return(Data::Number(Number::literal(unit.text(&expr.range)))),
             ExprKind::String(value) => Return(Data::String(value.clone())),
-            ExprKind::Reference(id) => Demand(self.heap.lookup(env, *id)),
+            ExprKind::Reference(id) => {
+                let value = self.heap.lookup(env, *id);
+                self.demand_from(site, value, "binding demanded here")
+            },
             ExprKind::SourceRef { content_range } => {
-                let target = self.units.reference(site, content_range.clone())?;
+                let path = self.units.reference_path(site, content_range)?;
+                self.stack.push(Frame::Context(site, "referenced here"));
+                let target = self.units.file(&path)?;
                 Demand(self.heap.root(self.units, target))
             },
             ExprKind::Lambda { .. } => Return(Data::Function(thunk)),
@@ -186,6 +202,7 @@ impl Machine<'_> {
                 self.heap.complete(update, Ok(data.clone()));
                 Return(data)
             },
+            Frame::Context(..) => Return(data),
             Frame::Branch(site, yes, no) => match data {
                 Data::Boolean(test) => Eval(if test { yes } else { no }),
                 _ => return Err(self.mismatch(site, "Boolean condition", &data)),
@@ -205,7 +222,7 @@ impl Machine<'_> {
                         format!("record has no field '{name}'"),
                     )
                 })?;
-                Demand(field)
+                self.demand_from(site, field, "field selected here")
             },
             Frame::Collection(site, index) => {
                 let Data::List(_, list) = data else {
@@ -221,7 +238,9 @@ impl Machine<'_> {
                 _ => return Err(self.mismatch(site, "Boolean operand", &data)),
             },
             Frame::Decipher(site) => match data {
-                Data::Arcanum(value) => Demand(value.payload()),
+                Data::Arcanum(value) => {
+                    self.demand_from(site, value.payload(), "payload demanded here")
+                },
                 _ => return Err(self.mismatch(site, "Arcanum", &data)),
             },
             Frame::Binary(site, op, right) => self.binary(site, op, data, right)?,
@@ -274,6 +293,10 @@ impl Machine<'_> {
             .map(|(&id, &argument)| (id, self.heap.delay(self.units, caller.child(argument))))
             .collect();
         let env = self.heap.extend(closure.env, bindings);
+        if caller.site.unit != closure.site.unit {
+            self.stack
+                .push(Frame::Context(caller.site, "function called here"));
+        }
         Ok(Eval(Thunk {
             env,
             ..closure.child(*body)
@@ -295,7 +318,7 @@ impl Machine<'_> {
         }
     }
 
-    fn index(&self, site: Site, list: List, data: Data) -> Result<Control, Error> {
+    fn index(&mut self, site: Site, list: List, data: Data) -> Result<Control, Error> {
         let index = self.number(site, data)?;
         if !index.is_nonnegative_integer() {
             return Err(self.units.error(
@@ -311,7 +334,7 @@ impl Machine<'_> {
                 format!("index {index} outside list of length {}", list.len()),
             )
         })?;
-        Ok(Demand(value))
+        Ok(self.demand_from(site, value, "element selected here"))
     }
 
     fn binary(
