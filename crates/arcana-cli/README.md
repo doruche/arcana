@@ -1,23 +1,77 @@
 # arcana-cli
 
-Run `arcana` with a source file or `-` for standard input.
-Select exactly one mode.
-
-| Mode | Last stage | Output on success |
-| --- | --- | --- |
-| `--check` | Static analysis | None |
-| `--emit tokens` | Parsing | Tokens as the parser reads them |
-| `--emit ast` | Parsing | Syntax tree with source ranges |
-| `--emit ir` | Static analysis | Resolved expressions and bindings |
+Run these examples from the workspace root.
 
 ```sh
-cargo run --locked --bin arcana -- --help
-printf 'x where { x = y, y = 42 }' | cargo run --quiet --locked --bin arcana -- --check -
-printf '城市 <= <=猫>' | cargo run --quiet --locked --bin arcana -- --emit tokens -
-printf 'x where { x = 1 }' | cargo run --quiet --locked --bin arcana -- --emit ir -
+cargo build --locked --bin arcana
+target/debug/arcana --help
+target/debug/arcana help resolve
 ```
 
-## Inspection
+The `check` and `inspect` subcommands replace the former `--check` and
+`--emit` flags.
+For local file references, write `<./city.arc>` for a sibling and
+`<./geo/city.arc>` for a file in a subdirectory.
+The spelling `<geo/city.arc>` selects the dependency named `geo`.
+
+## Projects and references
+
+`arcana init [path]` creates an `arcana.toml` containing an empty
+`[dependencies]` table.
+The path defaults to the current directory.
+The command creates missing directories, preserves existing source files
+and refuses to overwrite a manifest.
+It warns when the new project is nested under another project.
+Files in the new project then use the new manifest for dependency names.
+
+`arcana resolve [--from FILE] '<name/path>'` prints one canonical file path.
+Quote the reference to keep the shell from interpreting the angle brackets.
+By default, resolution begins in the current working directory.
+Pass an existing file to `--from` to use its canonical parent directory.
+The command checks that the target is a regular file and leaves its contents
+unread.
+
+```sh
+target/debug/arcana resolve '<./examples/dependencies/world/earth.arc>'
+target/debug/arcana resolve '<core/main.arc>'
+target/debug/arcana resolve --from examples/dependencies/geography/main.arc \
+  '<world/earth.arc>'
+```
+
+The first command looks for a local file and the second uses a toolchain
+library.
+The third command finds the same file as the first through a dependency.
+The nearest [manifest](../../examples/dependencies/geography/arcana.toml)
+declares the neighboring project under the name `world`.
+
+```toml
+[dependencies]
+world = { path = "../world" }
+```
+
+See [Two paths to Earth](../../examples/dependencies/README.md) for a
+working example.
+
+## Checking and inspecting a source unit
+
+Supply a file or `-` for standard input.
+These commands process only the supplied unit.
+They leave source references unresolved and perform no evaluation.
+The [Rust library](../arcana/README.md) provides evaluation and on-demand
+source reference lookup.
+
+| Command | Last stage | Output on success |
+| --- | --- | --- |
+| `check` | Static analysis | None |
+| `inspect tokens` | Parsing | Tokens as the parser reads them |
+| `inspect ast` | Parsing | Syntax tree with source ranges |
+| `inspect ir` | Static analysis | Resolved expressions and bindings |
+
+```sh
+printf 'x where { x = y, y = 42 }' | target/debug/arcana check -
+printf '城市 <= <=猫>' | target/debug/arcana inspect tokens -
+printf 'x where { x = 1 }' | target/debug/arcana inspect ir -
+```
 
 The token example prints each token's original half-open byte range, kind,
 and quoted spelling.
@@ -43,24 +97,21 @@ Each ID is local to this unit.
 The inspection formats may change as the toolchain evolves.
 The AST display uses `n` IDs for syntax nodes, including grouping nodes.
 
-All modes process just the supplied source unit.
-The [Rust library](../arcana/README.md) provides evaluation and on-demand
-source reference lookup.
-
 ## Errors
 
-Errors go to stderr and cause a nonzero exit status.
+Errors go to stderr.
+The exit status is 1 on a command failure and 2 for invalid command usage.
 An invalid UTF-8 sequence is reported at its original byte range.
 Lexical, syntax and static errors use `input:line:column: error: message`.
 [Source coordinates](../arcana-source/README.md#line-and-column-lookup)
 
 Parsing stops at the first error.
-With `--emit tokens`, stdout includes all complete tokens read so far.
+With `inspect tokens`, stdout includes all complete tokens read so far.
 For example, `[1 2, <a>]` prints tokens through `2`, where the parser expected
 a comma or closing bracket.
-The other modes leave stdout empty on a frontend error.
+The other commands leave stdout empty on a frontend error.
 
-After successful parsing, `--check` and `--emit ir` report static errors in
+After successful parsing, `check` and `inspect ir` report static errors in
 source order, with a note on the first occurrence of each duplicate.
 For example, checking `|x, x| missing` on standard input produces the
 following diagnostics.

@@ -2,7 +2,7 @@ mod emit;
 
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::ExitCode;
 
 use arcana_diagnostics::Diagnostic;
@@ -10,29 +10,15 @@ use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::SourceText;
 
-use emit::Emit;
+pub(crate) use emit::Emit;
 
-#[derive(clap::Args)]
-#[command(group(clap::ArgGroup::new("mode").required(true).args(["check", "emit"])))]
-pub(crate) struct DriverArgs {
-    /// Source file to inspect, or - for standard input.
-    input: PathBuf,
-    /// Check syntax and static semantics without printing a result.
-    #[arg(long)]
-    check: bool,
-    /// Inspect the unit at a specific stage of the frontend.
-    #[arg(long, value_enum)]
-    emit: Option<Emit>,
-}
-
-pub(crate) fn run(args: DriverArgs) -> io::Result<ExitCode> {
-    let input = args.input;
+pub(crate) fn run(input: &Path, emit: Option<Emit>) -> io::Result<ExitCode> {
     let (name, bytes) = if input.as_os_str() == "-" {
         let mut bytes = Vec::new();
         io::stdin().lock().read_to_end(&mut bytes)?;
         ("<stdin>".into(), bytes)
     } else {
-        let bytes = fs::read(&input).map_err(|error| {
+        let bytes = fs::read(input).map_err(|error| {
             io::Error::new(error.kind(), format!("{}: {error}", input.display()))
         })?;
         (input.to_string_lossy(), bytes)
@@ -48,7 +34,7 @@ pub(crate) fn run(args: DriverArgs) -> io::Result<ExitCode> {
     };
 
     let mut output = io::stdout().lock();
-    let errors = inspect(&source, args.emit, &mut output)?;
+    let errors = inspect(&source, emit, &mut output)?;
     output.flush()?;
     if errors.is_empty() {
         return Ok(ExitCode::SUCCESS);

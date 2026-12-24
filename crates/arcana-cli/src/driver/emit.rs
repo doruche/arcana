@@ -4,7 +4,7 @@ use arcana_ir::{ExprKind, Unit};
 use arcana_syntax::Token;
 
 #[derive(Clone, Copy, clap::ValueEnum)]
-pub(super) enum Emit {
+pub(crate) enum Emit {
     /// Show complete tokens in the order the parser reads them.
     Tokens,
     /// Show the parsed expression tree and source ranges.

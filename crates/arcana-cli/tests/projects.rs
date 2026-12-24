@@ -1,0 +1,203 @@
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+use tempfile::tempdir;
+
+fn run(directory: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_arcana"))
+        .current_dir(directory)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn resolved(directory: &Path, args: &[&str], target: &Path) {
+    let output = run(directory, args);
+    assert_resolved(output, target);
+}
+
+fn assert_resolved(output: Output, target: &Path) {
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{}\n", target.canonicalize().unwrap().display())
+    );
+}
+
+#[test]
+fn init_preserves_sources_warns_about_nested_projects_and_refuses_overwrite() {
+    let directory = tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join("existing.arc"), "42").unwrap();
+    let output = run(root, &["init"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read(root.join("existing.arc")).unwrap(), b"42");
+    assert!(!root.join("main.arc").exists());
+    let manifest = root.join("arcana.toml");
+    assert_eq!(fs::read(&manifest).unwrap(), b"[dependencies]\n");
+
+    let nested = run(root, &["init", "sub/project"]);
+    assert!(nested.status.success(), "{nested:?}");
+    assert!(root.join("sub/project/arcana.toml").is_file());
+    let warning = String::from_utf8(nested.stderr).unwrap();
+    assert!(warning.contains("warning:"));
+    assert!(warning.contains(&manifest.canonicalize().unwrap().display().to_string()));
+
+    fs::write(&manifest, "# keep me").unwrap();
+    let repeated = run(root, &["init", "."]);
+    assert_eq!(repeated.status.code(), Some(1));
+    assert!(repeated.stdout.is_empty());
+    assert!(
+        String::from_utf8(repeated.stderr)
+            .unwrap()
+            .contains("arcana.toml")
+    );
+    assert_eq!(fs::read(manifest).unwrap(), b"# keep me");
+}
+
+#[test]
+fn resolve_uses_the_origin_for_both_files_and_dependency_names_without_parsing_source() {
+    let directory = tempdir().unwrap();
+    let root = directory.path();
+    fs::create_dir_all(root.join("app/src")).unwrap();
+    fs::create_dir(root.join("world")).unwrap();
+    fs::write(
+        root.join("app/arcana.toml"),
+        "[dependencies]\ngeo = { path = '../world' }\n",
+    )
+    .unwrap();
+    fs::write(root.join("world/arcana.toml"), "").unwrap();
+    fs::write(root.join("app/src/main.arc"), "1 +").unwrap();
+    fs::write(root.join("world/earth.arc"), [0xff]).unwrap();
+    fs::write(root.join("app/src/ local"), "0").unwrap();
+    resolved(
+        &root.join("app/src"),
+        &["resolve", "<geo/earth.arc>"],
+        &root.join("world/earth.arc"),
+    );
+    for (reference, target) in [
+        ("<geo/earth.arc>", "world/earth.arc"),
+        ("<./ local>", "app/src/ local"),
+    ] {
+        resolved(
+            root,
+            &["resolve", "--from", "app/src/main.arc", reference],
+            &root.join(target),
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn resolve_from_a_symlink_uses_the_target_directory_and_its_nearest_project() {
+    let directory = tempdir().unwrap();
+    let root = directory.path();
+    fs::create_dir_all(root.join("lib/nested/src")).unwrap();
+    for dir in ["", "lib", "lib/nested"] {
+        let base = root.join(dir);
+        fs::write(base.join("arcana.toml"), "dependencies.here.path = '.'").unwrap();
+        fs::write(base.join("token"), "0").unwrap();
+    }
+    fs::write(root.join("lib/nested/src/main.arc"), "<here/token>").unwrap();
+    fs::write(root.join("lib/nested/src/sibling"), "0").unwrap();
+    std::os::unix::fs::symlink("lib/nested/src/main.arc", root.join("alias")).unwrap();
+    for (reference, expected) in [
+        ("<./sibling>", "lib/nested/src/sibling"),
+        ("<here/token>", "lib/nested/token"),
+    ] {
+        resolved(
+            root,
+            &["resolve", "--from", "alias", reference],
+            &root.join(expected),
+        );
+    }
+}
+
+#[test]
+fn resolve_finds_toolchain_libraries_without_a_manifest() {
+    let directory = tempdir().unwrap();
+    for name in ["core", "std"] {
+        let file = format!("{name}/main.arc");
+        resolved(
+            directory.path(),
+            &["resolve", &format!("<{file}>")],
+            &arcana_project::library_root().join(file),
+        );
+    }
+}
+
+#[test]
+fn installed_cli_locates_libraries_relative_to_the_executable() {
+    let install = tempdir().unwrap();
+    let caller = tempdir().unwrap();
+    let binary = Path::new(env!("CARGO_BIN_EXE_arcana"));
+    let bin = install.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let installed = bin.join(binary.file_name().unwrap());
+    fs::copy(binary, &installed).unwrap();
+    for name in ["core", "std"] {
+        let library = install.path().join("lib/arcana").join(name);
+        fs::create_dir_all(&library).unwrap();
+        fs::write(library.join("arcana.toml"), "").unwrap();
+        let target = library.join("installed.arc");
+        fs::write(&target, "42").unwrap();
+        let output = Command::new(&installed)
+            .current_dir(caller.path())
+            .args(["resolve", &format!("<{name}/installed.arc>")])
+            .output()
+            .unwrap();
+        assert_resolved(output, &target);
+    }
+}
+
+#[test]
+fn resolve_expects_one_reference_and_reports_resolution_errors_on_stderr() {
+    let directory = tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join("ok"), "42").unwrap();
+    fs::write(root.join("arcana.toml"), "").unwrap();
+    for args in [
+        &["resolve", "./ok"][..],
+        &["resolve", "<./ok"],
+        &["resolve", "<./ok> "],
+        &["resolve", "<./ok><./ok>"],
+        &["resolve", "<./missing>"],
+        &["resolve", "<unknown/ok>"],
+        &["resolve", "--from", "missing", "<./ok>"],
+        &["resolve", "--from", ".", "<./ok>"],
+    ] {
+        let output = run(root, args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
+    }
+}
+
+#[test]
+fn check_and_inspect_leave_resolution_to_an_explicit_request() {
+    let directory = tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join("arcana.toml"), "[dependencies").unwrap();
+    fs::write(root.join("main.arc"), "<missing/target.arc>").unwrap();
+    let check = run(root, &["check", "main.arc"]);
+    assert!(check.status.success(), "{check:?}");
+    assert!(check.stdout.is_empty());
+    assert!(check.stderr.is_empty());
+    let ir = run(root, &["inspect", "ir", "main.arc"]);
+    assert!(ir.status.success(), "{ir:?}");
+    assert!(
+        String::from_utf8(ir.stdout)
+            .unwrap()
+            .contains("missing/target.arc")
+    );
+    let resolve = run(root, &["resolve", "<missing/target.arc>"]);
+    assert_eq!(resolve.status.code(), Some(1));
+    assert!(resolve.stdout.is_empty());
+    assert!(
+        String::from_utf8(resolve.stderr)
+            .unwrap()
+            .contains("arcana.toml")
+    );
+}

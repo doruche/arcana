@@ -14,29 +14,49 @@ fn run(args: &[&str], bytes: &[u8]) -> Output {
 }
 
 #[test]
-fn exactly_one_mode_is_required() {
-    let output = Command::new(env!("CARGO_BIN_EXE_arcana"))
-        .arg("-")
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(2));
-    let message = String::from_utf8(output.stderr).unwrap();
-    assert!(message.contains("--emit") && message.contains("--check"));
-    let conflict = run(&["--emit", "ir", "--check", "-"], b"");
-    assert_eq!(conflict.status.code(), Some(2));
-    assert!(conflict.stdout.is_empty());
+fn usage_requires_a_subcommand_and_the_right_arguments() {
+    for args in [
+        &[][..],
+        &["check"],
+        &["inspect", "ir"],
+        &["inspect", "unknown", "-"],
+        &["resolve"],
+        &["--check", "-"],
+        &["--emit", "ir", "-"],
+    ] {
+        let output = run(args, b"");
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
+    }
+}
+
+#[test]
+fn help_and_version_describe_the_binary() {
+    let help = run(&["--help"], b"");
+    assert!(help.status.success());
+    let help = String::from_utf8(help.stdout).unwrap();
+    for command in ["init", "check", "inspect", "resolve"] {
+        assert!(help.contains(command));
+    }
+    let version = run(&["--version"], b"");
+    assert!(version.status.success());
+    assert_eq!(
+        String::from_utf8(version.stdout).unwrap().trim(),
+        concat!("arcana ", env!("CARGO_PKG_VERSION"))
+    );
 }
 
 #[test]
 fn tokens_and_ast_use_the_same_parse() {
     let input = "城市 <= <=猫>".as_bytes();
-    let output = run(&["-", "--emit", "tokens"], input);
+    let output = run(&["inspect", "tokens", "-"], input);
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         "0..6\tIdentifier\t\"城市\"\n7..9\tLtEq\t\"<=\"\n10..16\tSourceRef\t\"<=猫>\"\n"
     );
-    let output = run(&["--emit", "ast", "-"], input);
+    let output = run(&["inspect", "ast", "-"], input);
     assert!(output.status.success());
     let tree = String::from_utf8(output.stdout).unwrap();
     assert!(tree.contains("LessEqual"));
@@ -46,8 +66,8 @@ fn tokens_and_ast_use_the_same_parse() {
 #[test]
 fn syntax_errors_stop_token_output_after_the_offending_lookahead() {
     let input = b"[1 2, <a>]";
-    let tokens = run(&["--emit", "tokens", "-"], input);
-    let ast = run(&["--emit", "ast", "-"], input);
+    let tokens = run(&["inspect", "tokens", "-"], input);
+    let ast = run(&["inspect", "ast", "-"], input);
     assert!(!tokens.status.success());
     assert!(!ast.status.success());
     assert_eq!(
@@ -69,7 +89,7 @@ fn invalid_utf8_uses_byte_ranges_without_scanning_partial_input() {
         (&b"x\xff where"[..], "1..2"),
         (&b"\xef\xbb\xbfwhere \xe7\x8c"[..], "9..11"),
     ] {
-        let output = run(&["--emit", "tokens", "-"], input);
+        let output = run(&["inspect", "tokens", "-"], input);
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
         assert!(
@@ -83,7 +103,7 @@ fn invalid_utf8_uses_byte_ranges_without_scanning_partial_input() {
 #[test]
 fn lexical_errors_use_original_locations_and_stop_scanning() {
     let input = "\u{feff}[\r\n城市,\r \n !, x, !]".as_bytes();
-    let output = run(&["--emit", "tokens", "-"], input);
+    let output = run(&["inspect", "tokens", "-"], input);
     assert!(!output.status.success());
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
@@ -95,7 +115,7 @@ fn lexical_errors_use_original_locations_and_stop_scanning() {
 #[test]
 fn multiline_errors_preserve_locations_and_suppress_incomplete_tokens() {
     let input = "[// note\r\n\"\"\"\r\n  猫\\q\n  \"\"\"]".as_bytes();
-    let output = run(&["--emit", "tokens", "-"], input);
+    let output = run(&["inspect", "tokens", "-"], input);
     assert!(!output.status.success());
     assert_eq!(output.stdout, b"0..1\tLBracket\t\"[\"\n");
     assert_eq!(
@@ -112,7 +132,7 @@ fn check_is_silent_and_does_not_load_targets_or_evaluate() {
         "if true then 42 else decipher 0",
         "é where { e\u{301} = 42 }",
     ] {
-        let output = run(&["--check", "-"], input.as_bytes());
+        let output = run(&["check", "-"], input.as_bytes());
         assert!(output.status.success(), "{input}: {:?}", output.stderr);
         assert!(output.stdout.is_empty());
         assert!(output.stderr.is_empty());
@@ -123,13 +143,13 @@ fn check_is_silent_and_does_not_load_targets_or_evaluate() {
 fn syntax_inspection_skips_static_checks_and_ir_requires_them() {
     let input = "\u{feff}{\r\n  城市: bad,\n  城市: other\r\n}".as_bytes();
     for mode in ["tokens", "ast"] {
-        let output = run(&["-", "--emit", mode], input);
+        let output = run(&["inspect", mode, "-"], input);
         assert!(output.status.success());
         assert!(!output.stdout.is_empty());
         assert!(output.stderr.is_empty());
     }
 
-    for args in [&["-", "--check"][..], &["--emit", "ir", "-"]] {
+    for args in [&["check", "-"][..], &["inspect", "ir", "-"]] {
         let output = run(args, input);
         assert_eq!(output.status.code(), Some(1));
         assert!(output.stdout.is_empty());
@@ -146,10 +166,10 @@ fn syntax_inspection_skips_static_checks_and_ir_requires_them() {
 #[test]
 fn earlier_frontend_errors_prevent_semantic_output() {
     for input in [&b"[unknown, 1 + ]"[..], b"[unknown, !]", b"x\xff"] {
-        let syntax = run(&["--emit", "ast", "-"], input);
+        let syntax = run(&["inspect", "ast", "-"], input);
         assert_eq!(syntax.status.code(), Some(1));
         assert!(!String::from_utf8_lossy(&syntax.stderr).contains("unbound"));
-        for args in [&["--check", "-"][..], &["--emit", "ir", "-"]] {
+        for args in [&["check", "-"][..], &["inspect", "ir", "-"]] {
             let output = run(args, input);
             assert_eq!(output.status.code(), Some(1));
             assert_eq!(output.stderr, syntax.stderr);
@@ -160,7 +180,7 @@ fn earlier_frontend_errors_prevent_semantic_output() {
 
 #[test]
 fn ir_output_connects_each_reference_with_its_binding() {
-    let output = run(&["--emit", "ir", "-"], b"x where { x = 1 }");
+    let output = run(&["inspect", "ir", "-"], b"x where { x = 1 }");
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
     assert_eq!(
@@ -175,7 +195,7 @@ fn ir_output_connects_each_reference_with_its_binding() {
 
 #[test]
 fn ir_output_preserves_decimal_and_reference_spellings() {
-    let output = run(&["--emit", "ir", "-"], "[000, <\r\n猫>, <>]".as_bytes());
+    let output = run(&["inspect", "ir", "-"], "[000, <\r\n猫>, <>]".as_bytes());
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
     assert_eq!(

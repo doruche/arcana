@@ -15,7 +15,12 @@ doc = false
 arcana-diagnostics.workspace = true
 arcana-ir.workspace = true
 arcana-parser.workspace = true
+arcana-project.workspace = true
+arcana-resolver.workspace = true
 arcana-semantics.workspace = true
 arcana-source.workspace = true
 arcana-syntax.workspace = true
 clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+tempfile.workspace = true
