@@ -4,6 +4,8 @@
 //! Child ranges lie inside their parent and members follow source order.
 //! See [`super::Ast::from_storage`] for the handoff to consumers.
 
+use std::sync::Arc;
+
 use arcana_source::TextRange;
 
 use super::{BinaryOp, UnaryOp};
@@ -18,7 +20,8 @@ pub struct Expr {
 pub enum ExprKind {
     Identifier,
     Number,
-    String,
+    /// The decoded sequence of Unicode scalar values.
+    String(Arc<str>),
     Boolean(bool),
     Null,
     SourceRef {

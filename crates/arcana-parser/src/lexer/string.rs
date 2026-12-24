@@ -4,8 +4,7 @@ use crate::error::LexError;
 
 const TRIPLE: &str = "\"\"\"";
 
-/// Return the byte offset after the closing delimiter. The lexer can discard
-/// decoded characters without allocating a string.
+/// Emit decoded characters and return the offset after the closing delimiter.
 pub(super) fn scan(
     text: &str,
     start: usize,

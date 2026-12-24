@@ -1,6 +1,8 @@
 mod expression;
 mod operator;
 
+use std::sync::Arc;
+
 use arcana_diagnostics::Diagnostic;
 use arcana_source::{SourceText, TextRange};
 use arcana_syntax::ast::Ast;
@@ -53,7 +55,7 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
     }
 
     fn cache(&mut self, scan: Scan) {
-        if let Scan::Token(token) = &scan {
+        if let Scan::Token(token, _) = &scan {
             (self.observer)(token.view(self.source));
         }
         self.lookahead = Some(scan);
@@ -69,19 +71,23 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
 
     // Delimiter and name checks can leave '<' pending for an expression.
     fn at(&mut self, kind: TokenKind) -> ParseResult<bool> {
-        Ok(matches!(self.peek()?, Scan::Token(token) if token.kind == kind))
+        Ok(matches!(self.peek()?, Scan::Token(token, _) if token.kind == kind))
     }
 
     fn bump(&mut self) -> storage::Token {
-        let Some(Scan::Token(token)) = self.lookahead.take() else {
+        self.take_token().0
+    }
+
+    fn take_token(&mut self) -> (storage::Token, Option<Arc<str>>) {
+        let Some(Scan::Token(token, value)) = self.lookahead.take() else {
             unreachable!("only complete tokens can be consumed")
         };
-        token
+        (token, value)
     }
 
     fn error(&self, message: impl Into<String>) -> Diagnostic {
         let range = match self.lookahead.as_ref().expect("scanned lookahead") {
-            Scan::Token(token) => token.range.clone(),
+            Scan::Token(token, _) => token.range.clone(),
             Scan::LessThan { start } => *start..start + 1,
             Scan::Eof(offset) => *offset..*offset,
         };

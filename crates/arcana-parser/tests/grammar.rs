@@ -220,7 +220,40 @@ fn views_borrow_original_spellings_across_nested_expressions() {
     assert_eq!(name.range(), left.range());
     assert_eq!(name.text(), "e\u{301}");
     assert!(std::ptr::eq(name.text(), &source.as_str()[5..8]));
-    assert!(matches!(right.kind(), ExprKind::String));
+    assert!(matches!(right.kind(), ExprKind::String(value) if &*value == "A"));
     assert_eq!(right.text(), r#""\u{41}""#);
     assert!(!format!("{ast:?}").contains("trailing"));
+}
+
+#[test]
+fn string_values_survive_lookahead_and_keep_the_original_spelling() {
+    let source = SourceText::new(
+        r#"["\u{732B}\n", "e\u{301}", "", """
+        // cat
+          猫
+        """]"#,
+    );
+    let ast = parse(&source);
+    let ExprKind::List(items) = ast.root().kind() else {
+        panic!()
+    };
+    let mut values = Vec::new();
+    for expr in items {
+        let ExprKind::String(value) = expr.kind() else {
+            panic!()
+        };
+        let ExprKind::String(again) = expr.kind() else {
+            panic!()
+        };
+        assert!(std::sync::Arc::ptr_eq(&value, &again));
+        values.push((value, expr.text()));
+    }
+    assert_eq!(values[0].1, r#""\u{732B}\n""#);
+    assert_eq!(values[1].1, r#""e\u{301}""#);
+    assert!(
+        values
+            .iter()
+            .map(|(v, _)| &**v)
+            .eq(["猫\n", "e\u{301}", "", "// cat\n  猫"])
+    );
 }

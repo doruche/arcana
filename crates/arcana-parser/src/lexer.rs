@@ -1,5 +1,7 @@
 mod string;
 
+use std::sync::Arc;
+
 use arcana_source::SourceText;
 use arcana_syntax::TokenKind;
 use arcana_syntax::token::storage::Token;
@@ -13,8 +15,11 @@ mod tests;
 /// A leading '<' stays pending until the parser knows its role.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum Scan {
-    Token(Token),
-    LessThan { start: usize },
+    /// Only a string literal carries a decoded value.
+    Token(Token, Option<Arc<str>>),
+    LessThan {
+        start: usize,
+    },
     Eof(usize),
 }
 
@@ -115,6 +120,7 @@ impl<'src> Lexer<'src> {
         };
         self.offset += ch.len_utf8();
 
+        let mut string = None;
         let kind = match ch {
             '(' => TokenKind::LParen,
             ')' => TokenKind::RParen,
@@ -139,7 +145,9 @@ impl<'src> Lexer<'src> {
             '>' => TokenKind::Gt,
             '0'..='9' => self.number(),
             '"' => {
-                self.offset = string::scan(self.text, start, |_| {})?;
+                let mut value = String::new();
+                self.offset = string::scan(self.text, start, |ch| value.push(ch))?;
+                string = Some(Arc::from(value));
                 TokenKind::StringLiteral
             },
             '_' => self.word(start),
@@ -151,9 +159,12 @@ impl<'src> Lexer<'src> {
                 });
             },
         };
-        Ok(Scan::Token(Token {
-            kind,
-            range: start..self.offset,
-        }))
+        Ok(Scan::Token(
+            Token {
+                kind,
+                range: start..self.offset,
+            },
+            string,
+        ))
     }
 }

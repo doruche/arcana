@@ -33,6 +33,9 @@ fn inspect(ast: &Ast<'_>) {
 }
 ```
 
+An `ExprKind::String` holds the decoded value in an `Arc<str>`.
+Reading it shares the allocation and leaves the original spelling accessible
+through `Expr::text()`.
 An `Identifier` preserves each occurrence of a name before normalization.
 A `SourceRef` exposes both the full spelling and the exact interior through
 `content()` and `content_range()`.

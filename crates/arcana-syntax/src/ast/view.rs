@@ -1,5 +1,6 @@
 use std::fmt;
 use std::slice;
+use std::sync::Arc;
 
 use arcana_source::{SourceText, TextRange};
 
@@ -36,7 +37,7 @@ impl<'a> Expr<'a> {
         match &self.node.kind {
             Node::Identifier => ExprKind::Identifier(Identifier::new(source, &self.node.range)),
             Node::Number => ExprKind::Number,
-            Node::String => ExprKind::String,
+            Node::String(value) => ExprKind::String(Arc::clone(value)),
             Node::Boolean(value) => ExprKind::Boolean(*value),
             Node::Null => ExprKind::Null,
             Node::SourceRef { content } => ExprKind::SourceRef(SourceRef {
@@ -98,7 +99,8 @@ impl fmt::Debug for Expr<'_> {
 pub enum ExprKind<'a> {
     Identifier(Identifier<'a>),
     Number,
-    String,
+    /// Decoded once and shared with consumers.
+    String(Arc<str>),
     Boolean(bool),
     Null,
     SourceRef(SourceRef<'a>),

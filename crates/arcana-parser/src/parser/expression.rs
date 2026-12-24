@@ -10,11 +10,11 @@ use crate::lexer::Scan;
 impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
     fn peek_operator(&mut self) -> ParseResult<Option<TokenKind>> {
         match *self.peek()? {
-            Scan::Token(ref token) => Ok(Some(token.kind)),
+            Scan::Token(ref token, _) => Ok(Some(token.kind)),
             Scan::LessThan { start } => {
                 let token = self.lexer.finish_comparison(start);
                 let kind = token.kind;
-                self.cache(Scan::Token(token));
+                self.cache(Scan::Token(token, None));
                 Ok(Some(kind))
             },
             Scan::Eof(_) => Ok(None),
@@ -82,18 +82,18 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
         match *self.peek()? {
             Scan::LessThan { start } => {
                 let token = self.lexer.finish_source_ref(start)?;
-                self.cache(Scan::Token(token));
+                self.cache(Scan::Token(token, None));
             },
             Scan::Eof(_) => return Err(self.error("expected an expression")),
-            Scan::Token(_) => {},
+            Scan::Token(..) => {},
         }
-        let token = self.bump();
+        let (token, string) = self.take_token();
         let kind = token.kind;
         let mut range = token.range;
         let kind = match kind {
             TokenKind::Identifier => ExprKind::Identifier,
             TokenKind::NumberLiteral => ExprKind::Number,
-            TokenKind::StringLiteral => ExprKind::String,
+            TokenKind::StringLiteral => ExprKind::String(string.expect("decoded string literal")),
             TokenKind::True | TokenKind::False => ExprKind::Boolean(kind == TokenKind::True),
             TokenKind::Null => ExprKind::Null,
             TokenKind::SourceRef => ExprKind::SourceRef {

@@ -39,8 +39,8 @@ sign in a separate token.
 
 Single-line and multiline strings each produce one `StringLiteral` token
 covering the original spelling, including both delimiters.
-The scanner validates escapes while decoding characters without allocating
-a string value.
+The scanner validates escapes as it decodes the string.
+The resulting value travels with the token through lookahead into the AST.
 For multiline strings it locates the closing delimiter first, then checks
 each line against its indentation as it decodes the content.
 [String literals](../../reference/lexical.md#string-literals)

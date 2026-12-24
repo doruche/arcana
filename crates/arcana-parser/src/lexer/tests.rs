@@ -13,7 +13,7 @@ fn tokens_slice_the_original_utf8_bytes() {
         (Where, 10..15, "where"),
         (Identifier, 16..27, "whereabouts"),
     ] {
-        let Scan::Token(token) = tokens.scan().unwrap() else {
+        let Scan::Token(token, _) = tokens.scan().unwrap() else {
             panic!()
         };
         assert_eq!(token.kind, kind);
@@ -28,7 +28,7 @@ fn identifiers_retain_original_spelling() {
     let source = SourceText::new("_\t_2\r\né e\u{301} where城 where_0");
     let mut lexer = Lexer::new(&source);
     let mut spellings = Vec::new();
-    while let Scan::Token(token) = lexer.scan().unwrap() {
+    while let Scan::Token(token, _) = lexer.scan().unwrap() {
         assert_eq!(token.kind, Identifier);
         spellings.push(&source.as_str()[token.range]);
     }
@@ -75,7 +75,7 @@ fn only_one_initial_bom_is_skipped() {
 fn assert_tokens(text: &str, expected: &[(TokenKind, &str)]) {
     let mut tokens = Lexer::new(&SourceText::new(text));
     for &(kind, spelling) in expected {
-        let Scan::Token(token) = tokens.scan().unwrap() else {
+        let Scan::Token(token, _) = tokens.scan().unwrap() else {
             panic!("expected {kind:?}")
         };
         assert_eq!(token.kind, kind);
