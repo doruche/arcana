@@ -1,3 +1,4 @@
 [dependencies]
 earth = { path = "examples/dependencies/app" }
 route = { path = "examples/route" }
+world = { path = "examples/world" }

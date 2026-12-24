@@ -1,2 +1,4 @@
-// Library entry for source resolution.
-{}
+{
+    references: <./references.arc>,
+    graph: <./graph.arc>,
+}

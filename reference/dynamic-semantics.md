@@ -201,6 +201,14 @@ cycles.
 Records and lists, including recursive ones, contribute structure along the path
 between Arcanums.
 
+Distinct paths through a payload identify separate occurrences even if
+they reach the same Arcanum through a shared collection.
+For example, in `arcanum { first: x, second: x }` with `x = [a]`, the paths
+through `first` and `second` give two occurrences of `a`.
+A recursive collection can give rise to infinitely many such paths.
+The [standard library](../library/std/README.md) provides a path
+representation and traversal policies for these observations.
+
 ## Equality
 
 Each comparison demands the two outer values in left-to-right order.

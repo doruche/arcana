@@ -9,6 +9,7 @@ Run the [Arcana suites](docs/test-suites.md) and the
 ```sh
 cargo run --quiet --locked --bin arcana -- test
 cargo run --quiet --locked --bin arcana -- test --filter route.harbor
+cargo run --quiet --locked --bin arcana -- test --filter world.dispatch
 cargo run --quiet --locked -p arcana --example route
 ```
 
@@ -24,6 +25,11 @@ where { core = <core/main.arc> }
 
 This expression yields `["null", "arcanum", "record"]`.
 Reading the outer kinds leaves the Arcanum's payload deferred.
+
+The [standard library](library/std/README.md) finds references in an
+Arcanum's payload and searches graphs by identity.
+The [rescue station model](examples/world/README.md) uses both to check
+crew assignments and plan routes for boats with different ranges.
 
 [Language reference](reference/README.md) ·
 [Local projects](docs/projects.md) ·

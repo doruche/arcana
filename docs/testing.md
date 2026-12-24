@@ -31,8 +31,10 @@ The [workspace suite](../tests/main.arc) exercises
 [computations](../tests/computation.arc),
 [the route model](../examples/route/tests/main.arc),
 [dependencies](../examples/dependencies/app/tests/main.arc),
-[core](../library/core/tests/main.arc) and
-[the test library](../library/test/tests/main.arc).
+[Grey Sound Rescue](../examples/world/tests/main.arc) and the
+[core](../library/core/tests/main.arc),
+[standard](../library/std/tests/main.arc) and
+[test](../library/test/tests/main.arc) libraries.
 [Register new groups](test-suites.md#organizing-a-suite) explicitly in a suite.
 The [root project](../arcana.toml) gives the example projects local names.
 
@@ -40,6 +42,8 @@ The [root project](../arcana.toml) gives the example projects local names.
 cargo run --quiet --locked --bin arcana -- test --list
 cargo run --quiet --locked --bin arcana -- test --filter route.harbor
 cargo run --quiet --locked --bin arcana -- test --filter core.record
+cargo run --quiet --locked --bin arcana -- test --filter std.references
+cargo run --quiet --locked --bin arcana -- test --filter world.dispatch
 cargo run --quiet --locked --bin arcana -- test library/test/tests/main.arc
 ```
 

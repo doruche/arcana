@@ -9,7 +9,7 @@ use super::Files;
 fn model(files: &Files, expression: &str) -> Evaluation {
     files.write(
         "main.arc",
-        format!("{expression} where {{ core = <core/main.arc> }}"),
+        format!("{expression} where {{ core = <core/main.arc>, std = <std/main.arc> }}"),
     );
     load_with(files.path("main.arc"), Projects::default()).unwrap()
 }
@@ -84,6 +84,53 @@ fn library_preconditions_fail_before_unused_values() {
         r#"core.record.map_entries({x: 1 / 0}, |e| {name: "if", value: e.value})"#,
         ErrorKind::InvalidArgument,
         "invalid field name",
+    );
+}
+
+#[test]
+fn reference_queries_validate_the_depth_before_unfolding() {
+    for expression in [
+        "std.references.collect_to_depth(arcanum (1 / 0), -1)",
+        "std.references.fold_to_depth(arcanum (1 / 0), 1 / 2, null, 1 / 0)",
+        "std.references.collect_to_depth(1 / 0, null)",
+    ] {
+        failure(
+            expression,
+            ErrorKind::ExplicitError,
+            "reference depth must be a nonnegative integer",
+        );
+    }
+    failure(
+        "std.references.collect({})",
+        ErrorKind::TypeMismatch,
+        "expected Arcanum",
+    );
+    failure(
+        "std.references.collect(arcanum [arcanum null, core.error(\"unreadable\")])",
+        ErrorKind::ExplicitError,
+        "unreadable",
+    );
+}
+
+#[test]
+fn graph_queries_reject_invalid_nodes_when_visited() {
+    for expression in [
+        "std.graph.reachable({}, |x| [])",
+        "std.graph.find_path(arcanum null, |x| [1, 1 / 0], |n| false)",
+        "std.graph.has_path(arcanum null, 1 / 0, null)",
+        "std.graph.incoming([1], 1 / 0, arcanum null)",
+        "std.graph.incoming([arcanum null], |x| [false], arcanum null)",
+    ] {
+        failure(
+            expression,
+            ErrorKind::ExplicitError,
+            "graph nodes must be Arcanums",
+        );
+    }
+    failure(
+        "std.graph.reachable(arcanum null, |x| {})",
+        ErrorKind::TypeMismatch,
+        "expected list",
     );
 }
 

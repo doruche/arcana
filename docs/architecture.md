@@ -119,6 +119,26 @@ Reusing the call result would merge those identities.
 Duplicating a shared record can also change the identity of an Arcanum
 constructed in one of its deferred fields.
 
+## Toolchain libraries
+
+The [core library](../library/core/README.md) exports functions in a record.
+Its native units supply outer kind inspection, explicit errors, list shapes,
+record access and construction, and string operations on Unicode scalars.
+The rest of the library uses Arcana, including exact fraction decomposition,
+list folds and substring search.
+Only the public modules are needed to implement
+[the standard library](../library/std/README.md).
+
+Consider the two ways of traversing a model in
+[Grey Sound Rescue](../examples/world/README.md).
+`std.references.collect` preserves each occurrence of a link in its payload.
+`std.graph.reachable` follows a caller-supplied relation and visits each
+Arcanum identity once.
+Both policies are expressible in Arcana, as are a depth bound for recursive
+collections and a fold that can skip unread fields.
+The runtime provides no graph traversal policy or Arcana operation for
+observing collection identity.
+
 ## Test consumer
 
 The [test library](../library/test/main.arc) uses ordinary Arcana functions

@@ -104,6 +104,20 @@ For `b where { b = arcanum (decipher b) }`, first observe the outer identity.
 Demanding the payload produces a cyclic-demand error.
 Observing the outer identity again yields the original identity.
 
+In the following model `root` has two references to `a`, one through each
+field of its payload.
+Neither observing the occurrences nor comparing their targets demands
+the payload of `a`.
+Following the links further would demand that payload and fail.
+
+```arcana
+root where {
+    a = arcanum (1 / 0),
+    shared = [a],
+    root = arcanum { first: shared, second: shared },
+}
+```
+
 [Arcanums](../dynamic-semantics.md#arcanums)
 
 ## Equality and runtime errors

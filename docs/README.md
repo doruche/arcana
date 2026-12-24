@@ -9,6 +9,9 @@ Its `check` and `inspect` commands stop before evaluation.
 [Local projects](projects.md) explains how a file finds its dependencies.
 [Core](../library/core/README.md) provides value inspection, requirements,
 functions and operations on collections, numbers and text.
+The [standard library](../library/std/README.md) uses core to explore
+Arcanum references and graphs in models such as
+[Grey Sound Rescue](../examples/world/README.md).
 [Two paths to Earth](../examples/dependencies/README.md) exercises sharing
 across four projects.
 
