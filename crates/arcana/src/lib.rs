@@ -5,7 +5,7 @@ mod heap;
 mod machine;
 mod number;
 mod units;
-mod view;
+mod value;
 
 use std::fmt;
 use std::path::Path;
@@ -14,9 +14,10 @@ use arcana_source::SourceText;
 
 pub use error::{Error, ErrorKind};
 use heap::Heap;
+pub use heap::Value;
 pub use number::Number;
 use units::{UnitId, Units};
-pub use view::{Arcanum, Identity, List, Record, Value, View};
+pub use value::{Arcanum, Identity, List, Record, View};
 
 /// Checks one in-memory entry and leaves its result deferred.
 /// A demanded source reference fails because this entry has no file origin.
@@ -69,7 +70,7 @@ impl Evaluation {
         if !self.heap.owns(value) {
             return Err(Error::foreign_value());
         }
-        machine::observe(&mut self.units, &mut self.heap, value)
+        machine::observe(&mut self.units, &mut self.heap, value).map(value::Data::view)
     }
 }
 

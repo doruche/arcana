@@ -7,10 +7,11 @@ use std::sync::Arc;
 
 use arcana_ir::{BinaryOp, ExprKind, UnaryOp};
 
-use crate::heap::{Cell, Data, Heap, Thunk};
+use crate::heap::{self, Heap, Thunk, Update};
 use crate::number::Arithmetic;
 use crate::units::{Site, Units};
-use crate::{Error, ErrorKind, List, Number, Record, Value, View};
+use crate::value::Data;
+use crate::{Error, ErrorKind, List, Number, Record, Value};
 use equality::Comparison;
 
 enum Control {
@@ -22,7 +23,7 @@ enum Control {
 use Control::{Demand, Eval, Return};
 
 enum Frame {
-    Update(Value),
+    Update(Update),
     Branch(Site, Thunk, Thunk),
     Call(Thunk),
     Select(Site, Arc<str>),
@@ -45,20 +46,20 @@ struct Machine<'a> {
     stack: Vec<Frame>,
 }
 
-pub(crate) fn observe(units: &mut Units, heap: &mut Heap, value: Value) -> Result<View, Error> {
+pub(crate) fn observe(units: &mut Units, heap: &mut Heap, value: Value) -> Result<Data, Error> {
     let mut machine = Machine {
         units,
         heap,
         stack: Vec::new(),
     };
     match machine.run(value) {
-        Ok(data) => Ok(data.view()),
+        Ok(data) => Ok(data),
         Err(error) => {
             // Only pending updates depend on this failure. Previously
             // completed computations retain their own successful results.
             for frame in machine.stack {
-                if let Frame::Update(value) = frame {
-                    machine.heap[value] = Cell::Ready(Err(error.clone()));
+                if let Frame::Update(update) = frame {
+                    machine.heap.complete(update, Err(error.clone()));
                 }
             }
             Err(error)
@@ -82,17 +83,15 @@ impl Machine<'_> {
     }
 
     fn demand(&mut self, value: Value) -> Result<Control, Error> {
-        match &self.heap[value] {
-            Cell::Ready(result) => result.clone().map(Return),
-            Cell::Evaluating(site) => Err(self.units.error(
-                *site,
+        match self.heap.demand(value) {
+            heap::Demand::Ready(result) => result.map(Return),
+            heap::Demand::Cycle(site) => Err(self.units.error(
+                site,
                 ErrorKind::CyclicDemand,
                 "cyclic demand for an unfinished computation",
             )),
-            Cell::Suspended(thunk) => {
-                let thunk = *thunk;
-                self.heap[value] = Cell::Evaluating(thunk.site);
-                self.stack.push(Frame::Update(value));
+            heap::Demand::Start(thunk, update) => {
+                self.stack.push(Frame::Update(update));
                 Ok(Eval(thunk))
             },
         }
@@ -183,8 +182,8 @@ impl Machine<'_> {
 
     fn resume(&mut self, frame: Frame, data: Data) -> Result<Control, Error> {
         Ok(match frame {
-            Frame::Update(value) => {
-                self.heap[value] = Cell::Ready(Ok(data.clone()));
+            Frame::Update(update) => {
+                self.heap.complete(update, Ok(data.clone()));
                 Return(data)
             },
             Frame::Branch(site, yes, no) => match data {

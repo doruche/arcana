@@ -1,22 +1,52 @@
+//! Internal results and the one-layer projections exposed to consumers.
+//! Only the evaluator can inspect closures and track collection constructions.
+
 use std::fmt;
 use std::sync::Arc;
 
 use arcana_semantics::normalize_name;
 
-use crate::Number;
-use crate::heap::{Location, Owner};
+use crate::heap::{CollectionId, Owner, Thunk};
+use crate::{Number, Value};
 
-/// An opaque handle to a computation in one [`crate::Evaluation`].
-/// Copying it preserves sharing. Handles have no language equality.
-#[derive(Clone, Copy)]
-pub struct Value {
-    pub(crate) owner: Owner,
-    pub(crate) location: Location,
+/// The internal result retains a closure for calls made by Arcana code.
+#[derive(Clone)]
+pub(crate) enum Data {
+    Null,
+    Boolean(bool),
+    Number(Number),
+    String(Arc<str>),
+    Record(CollectionId, Record),
+    List(CollectionId, List),
+    Function(Thunk),
+    Arcanum(Arcanum),
 }
 
-impl fmt::Debug for Value {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Value").finish_non_exhaustive()
+impl Data {
+    pub fn view(self) -> View {
+        match self {
+            Self::Null => View::Null,
+            Self::Boolean(value) => View::Boolean(value),
+            Self::Number(value) => View::Number(value),
+            Self::String(value) => View::String(value),
+            Self::Record(_, value) => View::Record(value),
+            Self::List(_, value) => View::List(value),
+            Self::Function(_) => View::Function,
+            Self::Arcanum(value) => View::Arcanum(value),
+        }
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Null => "null",
+            Self::Boolean(_) => "Boolean",
+            Self::Number(_) => "number",
+            Self::String(_) => "string",
+            Self::Record(..) => "record",
+            Self::List(..) => "list",
+            Self::Function(_) => "function",
+            Self::Arcanum(_) => "Arcanum",
+        }
     }
 }
 

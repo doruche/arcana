@@ -2,20 +2,31 @@
 //! All recursion goes through table indices, including during destruction.
 
 use std::collections::HashMap;
-use std::ops::{Index, IndexMut};
-use std::sync::Arc;
+use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arcana_ir::{BindingId, BindingKind, ExprId, ExprKind};
 
 use crate::units::{Site, UnitId, Units};
-use crate::{Arcanum, Error, Identity, List, Number, Record, Value, View};
+use crate::value::Data;
+use crate::{Arcanum, Error, Identity};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Owner(u64);
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct Location(usize);
+/// An opaque handle to a computation in one [`crate::Evaluation`].
+/// Copying it preserves sharing. Handles have no language equality.
+#[derive(Clone, Copy)]
+pub struct Value {
+    owner: Owner,
+    location: usize,
+}
+
+impl fmt::Debug for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Value").finish_non_exhaustive()
+    }
+}
 
 /// Tracks a constructed collection through aliases during structural equality.
 /// This is private to the evaluator and never appears in a consumer view.
@@ -47,51 +58,20 @@ impl Thunk {
     }
 }
 
-pub(crate) enum Cell {
+enum Cell {
     Suspended(Thunk),
     Evaluating(Site),
     Ready(Result<Data, Error>),
 }
 
-/// The internal result retains a closure for calls made by Arcana code.
-#[derive(Clone)]
-pub(crate) enum Data {
-    Null,
-    Boolean(bool),
-    Number(Number),
-    String(Arc<str>),
-    Record(CollectionId, Record),
-    List(CollectionId, List),
-    Function(Thunk),
-    Arcanum(Arcanum),
-}
+/// Only starting a suspended computation can produce an update.
+/// The machine must return it exactly once on success or failure.
+pub(crate) struct Update(Value);
 
-impl Data {
-    pub fn view(self) -> View {
-        match self {
-            Self::Null => View::Null,
-            Self::Boolean(value) => View::Boolean(value),
-            Self::Number(value) => View::Number(value),
-            Self::String(value) => View::String(value),
-            Self::Record(_, value) => View::Record(value),
-            Self::List(_, value) => View::List(value),
-            Self::Function(_) => View::Function,
-            Self::Arcanum(value) => View::Arcanum(value),
-        }
-    }
-
-    pub fn kind(&self) -> &'static str {
-        match self {
-            Self::Null => "null",
-            Self::Boolean(_) => "Boolean",
-            Self::Number(_) => "number",
-            Self::String(_) => "string",
-            Self::Record(..) => "record",
-            Self::List(..) => "list",
-            Self::Function(_) => "function",
-            Self::Arcanum(_) => "Arcanum",
-        }
-    }
+pub(crate) enum Demand {
+    Start(Thunk, Update),
+    Cycle(Site),
+    Ready(Result<Data, Error>),
 }
 
 pub(crate) struct Heap {
@@ -146,12 +126,33 @@ impl Heap {
     }
 
     fn suspend(&mut self, thunk: Thunk) -> Value {
-        let location = Location(self.cells.len());
+        let location = self.cells.len();
         self.cells.push(Cell::Suspended(thunk));
         Value {
             owner: self.owner,
             location,
         }
+    }
+
+    pub fn demand(&mut self, value: Value) -> Demand {
+        debug_assert!(self.owns(value));
+        let cell = &mut self.cells[value.location];
+        match cell {
+            Cell::Ready(result) => Demand::Ready(result.clone()),
+            Cell::Evaluating(site) => Demand::Cycle(*site),
+            Cell::Suspended(thunk) => {
+                let thunk = *thunk;
+                *cell = Cell::Evaluating(thunk.site);
+                Demand::Start(thunk, Update(value))
+            },
+        }
+    }
+
+    pub fn complete(&mut self, Update(value): Update, result: Result<Data, Error>) {
+        debug_assert!(self.owns(value));
+        let cell = &mut self.cells[value.location];
+        debug_assert!(matches!(cell, Cell::Evaluating(_)));
+        *cell = Cell::Ready(result);
     }
 
     /// Register a unit's root before its first demand. A back edge can
@@ -188,48 +189,38 @@ impl Heap {
         unreachable!("the IR guarantees lexical scope")
     }
 
+    fn scope(&mut self, parent: Env, bindings: HashMap<BindingId, Value>) -> usize {
+        let index = self.scopes.len();
+        self.scopes.push(Scope { parent, bindings });
+        index
+    }
+
     pub fn extend(&mut self, parent: Env, bindings: HashMap<BindingId, Value>) -> Env {
         if bindings.is_empty() {
             return parent;
         }
-        let env = Env(Some(self.scopes.len()));
-        self.scopes.push(Scope { parent, bindings });
-        env
+        Env(Some(self.scope(parent, bindings)))
     }
 
     pub fn recursive(&mut self, units: &Units, block: Thunk, definitions: &[BindingId]) -> Env {
-        // Every right-hand side captures the scope we are about to install.
-        // Even a bare variable must wait until all its peers have locations.
-        let env = Env(Some(self.scopes.len()));
-        let bindings = definitions
-            .iter()
-            .map(|&id| {
-                let BindingKind::Definition { value } = units[block.site.unit][id].kind else {
-                    unreachable!("where declares only definitions")
-                };
-                let thunk = Thunk {
-                    env,
-                    ..block.child(value)
-                };
-                (id, self.suspend(thunk))
-            })
-            .collect();
-        self.extend(block.env, bindings)
-    }
-}
-
-impl Index<Value> for Heap {
-    type Output = Cell;
-
-    fn index(&self, value: Value) -> &Cell {
-        debug_assert!(self.owns(value));
-        &self.cells[value.location.0]
-    }
-}
-
-impl IndexMut<Value> for Heap {
-    fn index_mut(&mut self, value: Value) -> &mut Cell {
-        debug_assert!(self.owns(value));
-        &mut self.cells[value.location.0]
+        if definitions.is_empty() {
+            return block.env;
+        }
+        // Install the scope first. Even a bare variable must stay suspended
+        // until all its peers have locations in that same scope.
+        let index = self.scope(block.env, HashMap::with_capacity(definitions.len()));
+        let env = Env(Some(index));
+        for &id in definitions {
+            let BindingKind::Definition { value } = units[block.site.unit][id].kind else {
+                unreachable!("where declares only definitions")
+            };
+            let thunk = Thunk {
+                env,
+                ..block.child(value)
+            };
+            let handle = self.suspend(thunk);
+            self.scopes[index].bindings.insert(id, handle);
+        }
+        env
     }
 }
