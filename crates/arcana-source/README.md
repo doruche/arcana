@@ -16,6 +16,8 @@ splits a UTF-8 character.
 Call `source.position(offset)` with a byte offset at a UTF-8 character boundary,
 including EOF, to obtain a `Position` with a line and column.
 The first valid query builds a line index that the source reuses.
+The index stores occasional column counts on long lines so reporting many
+errors on the same line only requires counting short UTF-8 slices.
 An out-of-bounds offset or an offset inside a character returns `None`.
 
 Lines and columns start at one.

@@ -55,10 +55,11 @@ pub(crate) fn run(args: DriverArgs) -> io::Result<ExitCode> {
     if errors.is_empty() {
         return Ok(ExitCode::SUCCESS);
     }
-    let mut stderr = io::stderr().lock();
+    let mut stderr = io::BufWriter::new(io::stderr().lock());
     for error in errors {
         writeln!(stderr, "{}", error.display(&name, Some(&source)))?;
     }
+    stderr.flush()?;
     Ok(ExitCode::FAILURE)
 }
 

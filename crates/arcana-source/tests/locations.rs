@@ -42,3 +42,46 @@ fn invalid_and_truncated_utf8_report_original_byte_offset() {
         assert_eq!(SourceText::from_bytes(&bytes).unwrap_err().valid_up_to(), 9);
     }
 }
+
+#[test]
+fn long_lines_match_scalar_counting_at_every_byte_including_crlf() {
+    let mut text = String::from("\u{feff}");
+    let mut positions = vec![(0, Position { line: 1, column: 1 })];
+    for (index, (content, ending)) in [
+        ("a".repeat(1024), "\r\n"),
+        ("🦀".repeat(1024), "\r"),
+        ("".to_owned(), "\r"),
+        ("z".repeat(1023) + &"猫e\u{301}\t".repeat(500), "\r\n"),
+        ("short".to_owned(), "\n"),
+        ("x".repeat(1025), ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let line = index + 1;
+        let mut column = 1;
+        for ch in content.chars() {
+            positions.push((text.len(), Position { line, column }));
+            text.push(ch);
+            column += 1;
+        }
+        for ch in ending.chars() {
+            positions.push((text.len(), Position { line, column }));
+            text.push(ch);
+        }
+        if ending.is_empty() {
+            positions.push((text.len(), Position { line, column }));
+        }
+    }
+    let source = SourceText::new(&text);
+    // Query backwards so correctness does not depend on monotonically increasing offsets.
+    for offset in (0..=text.len()).rev() {
+        let expected = if positions.last().unwrap().0 == offset {
+            Some(positions.pop().unwrap().1)
+        } else {
+            None
+        };
+        assert_eq!(source.position(offset), expected, "byte {offset}");
+    }
+    assert!(positions.is_empty());
+}
