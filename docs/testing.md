@@ -9,6 +9,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo test --workspace --locked --release
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --locked --no-deps
+python3 scripts/check-rustdoc.py target/doc
 cargo run --quiet --locked -p arcana --example route
 ```
 
@@ -16,6 +17,12 @@ The [route example](../crates/arcana/examples/route.rs) prints `Meadow`
 and `Harbor` once each, on separate lines.
 [CI](../.github/workflows/ci.yml) runs these checks on Linux for pushes
 and pull requests and runs the debug tests on macOS as well.
+
+The [link check](../scripts/check-rustdoc.py) uses the Python 3.9+ standard
+library.
+It checks local files and anchors in generated crate pages without making
+network requests.
+If you use a custom Cargo target directory, pass its `doc` directory.
 
 ## Choosing a test
 

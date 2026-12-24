@@ -21,6 +21,8 @@ jobs:
       - run: cargo doc --workspace --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
+      - name: Check local links in Rustdoc
+        run: python3 scripts/check-rustdoc.py target/doc
       - name: Check the route example
         run: |
           cargo run --quiet --locked -p arcana --example route > "$RUNNER_TEMP/route"
