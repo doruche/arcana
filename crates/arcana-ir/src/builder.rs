@@ -3,6 +3,8 @@
 //! Use only IDs allocated by the same builder. The producer is responsible
 //! for source correspondence, lexical scoping and the other unit invariants.
 
+mod check;
+
 use arcana_source::{SourceText, TextRange};
 
 use super::{Binding, BindingId, BindingKind, Expr, ExprId, ExprKind, Name, Unit};
@@ -23,6 +25,8 @@ impl Builder {
         }
     }
 
+    /// Emit an occurrence after its structural children, including any
+    /// definition values. References can use pending declarations.
     pub fn expression(&mut self, range: TextRange, kind: ExprKind) -> ExprId {
         let id = ExprId::new(self.expressions.len());
         self.expressions.push(Expr { range, kind });
@@ -45,7 +49,8 @@ impl Builder {
 
     /// # Panics
     ///
-    /// Panics if the root is out of bounds or a declaration is incomplete.
+    /// Panics if a declaration is incomplete, the structure is invalid,
+    /// or the recorded ranges do not fit the source and the enclosing nodes.
     pub fn finish(self, root: ExprId) -> Unit {
         assert!(
             root.index() < self.expressions.len(),
@@ -59,11 +64,13 @@ impl Builder {
                 kind: kind.expect("incomplete binding"),
             })
             .collect();
-        Unit {
+        let unit = Unit {
             source: self.source,
             root,
             expressions: self.expressions,
             bindings,
-        }
+        };
+        check::structure(&unit);
+        unit
     }
 }

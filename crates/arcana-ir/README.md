@@ -67,6 +67,17 @@ fn definition_value(unit: &Unit, occurrence: ExprId) -> Option<ExprId> {
 Declare bindings before emitting references to them.
 Complete each binding with `bind`, supplying the value expression for a
 definition.
-`finish` consumes the builder and requires a root and completed declarations.
-The producer must uphold the invariants above and use IDs from that builder.
-Supplying foreign IDs can cause panics or select unrelated entries.
+Emit a parent after its structural children, including definition values.
+The order of declaration and use is independent of this storage order.
+
+`finish` consumes the builder and checks the structure of the whole unit.
+Each expression belongs to the tree rooted at the supplied expression.
+Each completed binding belongs to one scope with the correct role.
+Names and children must occur in source order inside the enclosing range.
+A reference must be inside the scope owning its binding.
+These checks follow structural links only, so a recursive binding is valid.
+A violation is a producer error and causes a panic.
+
+The producer must use IDs from the current builder and preserve source
+correspondence, normalization, uniqueness and nearest-binding resolution.
+An in-bounds ID from another unit can select an unrelated entry.
