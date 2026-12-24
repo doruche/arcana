@@ -89,6 +89,9 @@ An in-memory entry has no file origin and a demanded reference fails
 with `InvalidReference`.
 
 An observation can diverge.
+For optional work such as a diagnostic preview, use `observe_with_budget`
+to bound the number of interpreter steps and retry unfinished work later.
+A step can still perform expensive arithmetic or file I/O.
 The evaluation retains its storage until dropped.
 Errors retain their causes and source locations independently.
 An invalid reference or unavailable name points to the reference itself.

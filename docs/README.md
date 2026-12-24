@@ -37,5 +37,5 @@ Open `target/doc/arcana/index.html` for the observation API.
 - File loading uses the process's filesystem access and provides no sandbox
   or atomic snapshot.
 - An evaluation retains units, scopes and heap cells until dropped.
-  There is no cancellation or step budget, so a demand can diverge or
-  exhaust memory.
+  Ordinary demands can diverge.
+  An optional interpreter step budget leaves time and memory unbounded.

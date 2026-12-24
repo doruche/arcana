@@ -78,12 +78,12 @@ struct Cell {
 
 enum State {
     Suspended(Env),
-    Evaluating,
+    Evaluating(Env),
     Ready(Result<Data, Error>),
 }
 
 /// Only starting a suspended computation can produce an update.
-/// The machine must return it exactly once on success or failure.
+/// The machine must complete or cancel the update exactly once.
 pub(crate) struct Update(Value);
 
 pub(crate) enum Demand {
@@ -168,13 +168,13 @@ impl Heap {
         let cell = &mut self.cells[value.location];
         match &cell.state {
             State::Ready(result) => Demand::Ready(result.clone()),
-            State::Evaluating => Demand::Cycle(cell.site),
+            State::Evaluating(_) => Demand::Cycle(cell.site),
             State::Suspended(env) => {
                 let thunk = Thunk {
                     site: cell.site,
                     env: *env,
                 };
-                cell.state = State::Evaluating;
+                cell.state = State::Evaluating(*env);
                 Demand::Start(thunk, Update(value))
             },
         }
@@ -183,8 +183,17 @@ impl Heap {
     pub fn complete(&mut self, Update(value): Update, result: Result<Data, Error>) {
         debug_assert!(self.owns(value));
         let cell = &mut self.cells[value.location];
-        debug_assert!(matches!(cell.state, State::Evaluating));
+        debug_assert!(matches!(cell.state, State::Evaluating(_)));
         cell.state = State::Ready(result);
+    }
+
+    /// An interrupted observation establishes no result for this cell.
+    pub fn cancel(&mut self, Update(value): Update) {
+        let cell = &mut self.cells[value.location];
+        let State::Evaluating(env) = cell.state else {
+            unreachable!("each update corresponds to an active demand")
+        };
+        cell.state = State::Suspended(env);
     }
 
     /// Register a unit's root before its first demand. A back edge can

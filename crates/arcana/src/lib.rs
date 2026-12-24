@@ -116,10 +116,38 @@ impl Evaluation {
     /// A failing observation leaves other handles usable. Supplying a handle
     /// from another evaluation produces [`ErrorKind::ForeignValue`].
     pub fn observe(&mut self, value: Value) -> Result<View, Error> {
+        Ok(self.demand(value, None)?.expect("unlimited observation"))
+    }
+
+    /// Like [`Self::observe`], consuming up to `*steps` interpreter transitions.
+    /// The remaining budget can be shared across multiple observations.
+    /// Returns `Ok(None)` if the budget runs out before a result is available.
+    /// This leaves unfinished computations retryable and retains completed work.
+    ///
+    /// Useful for optional diagnostics. Step counts are implementation details
+    /// and do not bound elapsed time, allocation, arithmetic or file I/O.
+    ///
+    /// ```
+    /// let mut eval = arcana::evaluate("f() where { f = || f() }")?;
+    /// let mut steps = 100;
+    /// assert!(eval.observe_with_budget(eval.root(), &mut steps)?.is_none());
+    /// assert_eq!(steps, 0);
+    /// # Ok::<(), arcana::Error>(())
+    /// ```
+    pub fn observe_with_budget(
+        &mut self,
+        value: Value,
+        steps: &mut usize,
+    ) -> Result<Option<View>, Error> {
+        self.demand(value, Some(steps))
+    }
+
+    fn demand(&mut self, value: Value, budget: Option<&mut usize>) -> Result<Option<View>, Error> {
         if !self.heap.owns(value) {
             return Err(Error::foreign_value());
         }
-        machine::observe(&mut self.units, &mut self.heap, value).map(value::Data::view)
+        let result = machine::observe(&mut self.units, &mut self.heap, value, budget)?;
+        Ok(result.map(value::Data::view))
     }
 }
 

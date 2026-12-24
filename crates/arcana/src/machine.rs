@@ -47,13 +47,20 @@ struct Machine<'a> {
     stack: Vec<Frame>,
 }
 
-pub(crate) fn observe(units: &mut Units, heap: &mut Heap, value: Value) -> Result<Data, Error> {
+pub(crate) fn observe(
+    units: &mut Units,
+    heap: &mut Heap,
+    value: Value,
+    budget: Option<&mut usize>,
+) -> Result<Option<Data>, Error> {
     let mut machine = Machine {
         units,
         heap,
         stack: Vec::new(),
     };
-    machine.run(value).map_err(|error| machine.unwind(error))
+    machine
+        .run(value, budget)
+        .map_err(|error| machine.unwind(error))
 }
 
 impl Machine<'_> {
@@ -82,14 +89,26 @@ impl Machine<'_> {
         Demand(value)
     }
 
-    fn run(&mut self, root: Value) -> Result<Data, Error> {
+    fn run(&mut self, root: Value, mut budget: Option<&mut usize>) -> Result<Option<Data>, Error> {
         let mut next = Demand(root);
         loop {
+            if let Some(steps) = budget.as_deref_mut() {
+                if *steps == 0 {
+                    // Exhaustion is a consumer decision. Never cache it as a failure.
+                    while let Some(frame) = self.stack.pop() {
+                        if let Frame::Update(update) = frame {
+                            self.heap.cancel(update);
+                        }
+                    }
+                    return Ok(None);
+                }
+                *steps -= 1;
+            }
             next = match next {
                 Demand(value) => self.demand(value)?,
                 Eval(thunk) => self.eval(thunk)?,
                 Return(data) => match self.stack.pop() {
-                    None => return Ok(data),
+                    None => return Ok(Some(data)),
                     Some(frame) => self.resume(frame, data)?,
                 },
             };

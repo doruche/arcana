@@ -99,10 +99,19 @@ Each cell retains its original site throughout the following transitions.
 The heap owns the cell states.
 When the heap starts a computation, the machine saves its `Update` in a
 frame before evaluating the thunk.
-Completing the cell consumes that token.
+Completing or cancelling the cell consumes that token.
 On success the machine completes the cell before resuming the surrounding
 operation, and on failure it completes each pending update as it unwinds.
 A completed observation leaves no cell evaluating.
+
+For `observe_with_budget` each control step consumes one unit of a budget
+supplied by the consumer.
+If it runs out, the machine cancels pending updates by restoring their
+cells to `Suspended` with the original environments.
+A retry starts those computations afresh.
+Completed cells and file lookups remain shared.
+The budget limits interpreter transitions only.
+A single transition can load a file or operate on a large integer.
 
 For example, consider `b where { b = arcanum (decipher b) }`.
 
