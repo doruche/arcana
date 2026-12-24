@@ -39,6 +39,12 @@ pub(crate) fn run(options: Options) -> Result<ExitCode, Box<dyn Error>> {
     let mut eval = arcana::load_with(file, projects)?;
     let mode = if options.list { Mode::List } else { Mode::Run };
     let report = arcana_test::run(&mut eval, mode, options.filter.as_ref());
+    if let Some(limit) = report.limit {
+        return Err(format!(
+            "test traversal stopped ({limit}). Select a smaller suite with --filter"
+        )
+        .into());
+    }
     if report.entries.is_empty() {
         return Err("no tests found in the selected suite".into());
     }

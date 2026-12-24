@@ -104,6 +104,8 @@ Passed cases, listed names and summaries go to stdout.
 Diagnostics go to stderr.
 A false check (`FAIL`), an evaluation error (`ERROR`), an invalid suite
 or case (`INVALID`), a missing path or an empty selection returns status 1.
+The runner also stops excessively deep or large traversals.
+The CLI reports that limit with status 1 and omits the partial results.
 A malformed filter is a usage error and returns status 2.
 Only run trusted suites.
 A test can read files accessible to the process and can diverge.

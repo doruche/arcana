@@ -27,6 +27,16 @@ fn retained_views_enumerate_members_without_demanding_them() {
     let names: Vec<_> = record.iter().map(|(name, _)| name).collect();
     assert_eq!(names, ["z", "é", "a"]);
     assert_eq!(record.len(), 3);
+    for (index, name) in names.iter().enumerate() {
+        let (key, value) = record.field_at(index).unwrap();
+        assert_eq!(&key, name);
+        let by_name = record.get(name).unwrap();
+        assert_eq!(
+            eval.origin(value).unwrap().range(),
+            eval.origin(by_name).unwrap().range()
+        );
+    }
+    assert!(record.field_at(record.len()).is_none());
     assert!(record.get("absent").is_none());
     let View::List(list) = eval.observe(record.get("z").unwrap()).unwrap() else {
         panic!()

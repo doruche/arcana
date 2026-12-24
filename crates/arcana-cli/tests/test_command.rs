@@ -240,3 +240,24 @@ fn installed_command_runs_a_new_project_with_its_own_library() {
     let (_, err) = check(invoke(&project, &["test"]), 1);
     assert!(err.contains("equal"), "{err}");
 }
+
+#[test]
+fn exceeding_a_traversal_limit_cannot_print_a_successful_partial_report() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("suite"),
+        "{
+        ok: arcanum { check: true }, deep: more(),
+    } where { more = || { left: more(), right: more() } }",
+    )
+    .unwrap();
+    for args in [&["test", "suite"][..], &["test", "suite", "--list"]] {
+        let (out, err) = run(root, args, 1);
+        assert!(out.is_empty());
+        assert!(err.contains("traversal stopped"), "{err}");
+    }
+    let (out, err) = run(root, &["test", "suite", "--filter", "ok"], 0);
+    assert!(out.contains("1 passed"));
+    assert!(err.is_empty());
+}

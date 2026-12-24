@@ -2,7 +2,7 @@ use std::fs;
 
 use arcana::{ErrorKind, View, evaluate, load_with};
 use arcana_project::Projects;
-use arcana_test::{Filter, Mode, Outcome, Report, run};
+use arcana_test::{Filter, Limit, Mode, Outcome, Report, run};
 use tempfile::tempdir;
 
 fn paths(report: &Report) -> Vec<&str> {
@@ -231,18 +231,35 @@ fn shared_groups_expand_per_path_but_back_edges_are_invalid() {
 }
 
 #[test]
-fn fresh_recursive_groups_have_a_depth_limit_and_leave_siblings_runnable() {
-    let report = inspect(
-        "{ deep: more(), after: arcanum { check: true } } where { more = || { nested: more() } }",
-        Mode::Run,
-        None,
-    );
-    assert_eq!(report.entries.len(), 2);
-    assert!(
-        matches!(&report.entries[0].outcome, Outcome::Invalid(s) if s.contains("nested groups"))
-    );
-    assert_eq!(report.entries[1].path, "after");
-    assert!(matches!(report.entries[1].outcome, Outcome::Passed));
+fn fresh_branching_groups_stop_the_entire_traversal_and_cannot_report_partial_success() {
+    let input = "{ ok: arcanum { check: true }, deep: more() }
+        where { more = || { left: more(), right: more() } }";
+    for mode in [Mode::Run, Mode::List] {
+        let report = inspect(input, mode, None);
+        assert_eq!(paths(&report), ["ok"]);
+        assert_eq!(report.limit, Some(Limit::Depth));
+        assert!(!report.is_success());
+        assert!(inspect(input, mode, Some("ok")).is_success());
+    }
+}
+
+#[test]
+fn compact_graphs_with_exponentially_many_paths_have_a_total_work_limit() {
+    // Only 41 different groups, but more than a trillion paths.
+    let source = |left: &str| {
+        format!(
+            "branch(40) where {{
+        branch = |n| if n == 0 then {{}} else
+            ({{ {left}: child, b: child }} where {{ child = branch(n - 1) }}),
+    }}"
+        )
+    };
+    for (field, limit) in [("a", Limit::Visits), (&"a".repeat(1024), Limit::PathBytes)] {
+        let report = inspect(&source(field), Mode::List, None);
+        assert_eq!(report.limit, Some(limit));
+        assert!(report.entries.is_empty());
+        assert!(!report.is_success());
+    }
 }
 
 #[test]

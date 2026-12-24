@@ -1,6 +1,8 @@
 #![doc = include_str!("../README.md")]
 
 use std::collections::HashSet;
+use std::fmt;
+use std::ops::Range;
 use std::str::FromStr;
 
 use arcana::{Arcanum, CollectionId, Error, Evaluation, Origin, Record, Value, View};
@@ -68,17 +70,47 @@ pub struct Entry {
     pub outcome: Outcome,
 }
 
+// A finite graph can describe exponentially many paths. Limit the work of
+// the consumer, independently of what it costs to evaluate each expression.
+const MAX_GROUPS: usize = 1024;
+const MAX_VISITS: usize = 100_000;
+const MAX_PATH_BYTES: usize = 8 * 1024 * 1024;
+
+/// Reason why traversal stopped before completing the selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    /// Too many nested groups on one path.
+    Depth,
+    /// Too many nodes, counting each path to a shared group separately.
+    Visits,
+    /// The cumulative size of the visited paths exceeded the byte budget.
+    PathBytes,
+}
+
+impl fmt::Display for Limit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Depth => write!(f, "more than {MAX_GROUPS} nested groups"),
+            Self::Visits => write!(f, "more than {MAX_VISITS} suite nodes"),
+            Self::PathBytes => write!(f, "more than {MAX_PATH_BYTES} bytes of suite paths"),
+        }
+    }
+}
+
 /// Results in depth-first field order. Empty groups contribute no entries.
 #[derive(Debug)]
 pub struct Report {
     /// Selected cases and problems encountered reaching them.
     pub entries: Vec<Entry>,
+    /// If set, entries cover only the prefix visited before this limit.
+    pub limit: Option<Limit>,
 }
 
 impl Report {
     /// Whether at least one case was found and all requested observations succeeded.
     pub fn is_success(&self) -> bool {
-        !self.entries.is_empty()
+        self.limit.is_none()
+            && !self.entries.is_empty()
             && self
                 .entries
                 .iter()
@@ -90,21 +122,35 @@ impl Report {
 /// A single case at the root is also accepted.
 /// An error in one branch does not stop observation of later branches.
 /// All handles in the report belong to `eval`.
+/// A traversal limit stops the entire run and makes the report unsuccessful.
+/// An individual evaluation can still diverge.
 pub fn run(eval: &mut Evaluation, mode: Mode, filter: Option<&Filter>) -> Report {
     let mut walk = Walk {
-        path: String::new(),
-        active: HashSet::new(),
-        pending: vec![Step::Visit {
-            prefix: 0,
-            field: String::new(),
-            value: eval.root(),
-        }],
+        root: Some(eval.root()),
+        ..Walk::default()
     };
     let filter = filter.map_or(&[][..], |filter| filter.0.as_slice());
     let mut entries = Vec::new();
+    let mut limit = None;
+    let mut visits = 0;
+    let mut path_bytes = 0;
     while let Some(value) = walk.next() {
-        let field = filter.get(walk.active.len()).map(String::as_str);
+        visits += 1;
+        path_bytes += walk.path.len();
+        if visits > MAX_VISITS {
+            limit = Some(Limit::Visits);
+            break;
+        }
+        if path_bytes > MAX_PATH_BYTES {
+            limit = Some(Limit::PathBytes);
+            break;
+        }
+        let field = filter.get(walk.stack.len()).map(String::as_str);
         let outcome = match eval.observe(value) {
+            Ok(View::Record(_)) if walk.stack.len() >= MAX_GROUPS => {
+                limit = Some(Limit::Depth);
+                break;
+            },
             Ok(View::Record(group)) => match walk.descend(group, field) {
                 Ok(()) => continue,
                 Err(reason) => Outcome::Invalid(reason),
@@ -130,7 +176,7 @@ pub fn run(eval: &mut Evaluation, mode: Mode, filter: Option<&Filter>) -> Report
             outcome,
         });
     }
-    Report { entries }
+    Report { entries, limit }
 }
 
 fn judge(eval: &mut Evaluation, case: Arcanum) -> Result<Outcome, Error> {
@@ -157,75 +203,63 @@ fn judge(eval: &mut Evaluation, case: Arcanum) -> Result<Outcome, Error> {
     })
 }
 
-// Keeping only the prefix length per pending child avoids copying entire
-// paths at every level. Remove a group on exit so aliases remain separate.
-enum Step {
-    Visit {
-        prefix: usize,
-        field: String,
-        value: Value,
-    },
-    Leave(CollectionId),
+// One cursor per ancestor keeps pending work proportional to depth, even
+// for a very wide group. A filter restricts the cursor to a single field.
+struct Cursor {
+    group: Record,
+    prefix: usize,
+    fields: Range<usize>,
 }
 
+#[derive(Default)]
 struct Walk {
+    root: Option<Value>,
     path: String,
     active: HashSet<CollectionId>,
-    pending: Vec<Step>,
+    stack: Vec<Cursor>,
 }
 
 impl Walk {
     fn next(&mut self) -> Option<Value> {
-        while let Some(step) = self.pending.pop() {
-            match step {
-                Step::Leave(id) => {
-                    self.active.remove(&id);
-                },
-                Step::Visit {
-                    prefix,
-                    field,
-                    value,
-                } => {
-                    self.path.truncate(prefix);
-                    if prefix > 0 {
-                        self.path.push('.');
-                    }
-                    self.path.push_str(&field);
-                    return Some(value);
-                },
+        if let Some(root) = self.root.take() {
+            return Some(root);
+        }
+        while let Some(cursor) = self.stack.last_mut() {
+            if let Some(index) = cursor.fields.next() {
+                let (field, value) = cursor.group.field_at(index).expect("index in this record");
+                self.path.truncate(cursor.prefix);
+                if cursor.prefix > 0 {
+                    self.path.push('.');
+                }
+                self.path.push_str(field);
+                return Some(value);
             }
+            // An alias can be visited again after leaving the current path.
+            self.active.remove(&cursor.group.id());
+            self.stack.pop();
         }
         None
     }
 
     fn descend(&mut self, group: Record, field: Option<&str>) -> Result<(), String> {
-        // Cycles reuse a key. Infinite generators can return a fresh one each time.
-        const MAX_GROUPS: usize = 1024;
-        if self.active.len() >= MAX_GROUPS {
-            return Err(format!("test suite exceeds {MAX_GROUPS} nested groups"));
-        }
+        let fields = match field {
+            Some(field) => {
+                let index = group
+                    .iter()
+                    .position(|(name, _)| name == field)
+                    .ok_or_else(|| format!("no test or group named '{field}'"))?;
+                index..index + 1
+            },
+            None => 0..group.len(),
+        };
         if !self.active.insert(group.id()) {
             return Err("recursive test suite".into());
         }
-        self.pending.push(Step::Leave(group.id()));
-        let prefix = self.path.len();
-        if let Some(field) = field {
-            let value = group
-                .get(field)
-                .ok_or_else(|| format!("no test or group named '{field}'"))?;
-            self.pending.push(Step::Visit {
-                prefix,
-                field: field.to_owned(),
-                value,
-            });
-        } else {
-            self.pending
-                .extend(group.iter().rev().map(|(field, value)| Step::Visit {
-                    prefix,
-                    field: field.to_owned(),
-                    value,
-                }));
-        }
+        self.stack.push(Cursor {
+            group,
+            prefix: self.path.len(),
+            fields,
+        });
         Ok(())
     }
 }

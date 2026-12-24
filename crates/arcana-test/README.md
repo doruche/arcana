@@ -38,8 +38,14 @@ The runner never demands them for reporting.
 
 Each path counts separately, even if two fields share a group or a case.
 A record already on the current path makes that branch invalid.
-Traversal also rejects branches deeper than 1,024 nested groups, since a
-recursive function can keep constructing fresh records.
-An individual observation can still diverge.
 A failed observation or an invalid branch leaves independent siblings runnable.
 An empty selection is unsuccessful.
+
+Fresh groups can grow without bound and even a finite graph can produce
+exponentially many paths.
+The runner stops the entire traversal at 1,024 nested groups, 100,000 node
+visits or 8 MiB of cumulative UTF-8 path lengths, whichever runs out first.
+This sets `Report::limit` and makes `is_success()` false, even if all
+previously visited cases passed.
+The limits apply to the selected traversal.
+Individual observations can still diverge.

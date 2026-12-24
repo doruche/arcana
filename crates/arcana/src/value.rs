@@ -109,6 +109,15 @@ impl Record {
             .map(|(_, value)| value)
     }
 
+    /// Returns the name and handle at a zero-based position in declaration
+    /// order. A cursor can visit fields in constant time per step without
+    /// borrowing the record across observations.
+    pub fn field_at(&self, index: usize) -> Option<(&str, Value)> {
+        self.fields
+            .get(index)
+            .map(|(name, value)| (name.as_ref(), *value))
+    }
+
     /// Structural comparison has a different order from enumeration.
     pub(crate) fn sorted_fields(&self) -> Vec<(Arc<str>, Value)> {
         let mut fields = self.fields.to_vec();
