@@ -76,3 +76,19 @@ fn zero_divisors_fail_only_on_demand() {
         }
     }
 }
+
+#[test]
+fn every_numeric_operator_checks_its_left_operand_before_demanding_the_right() {
+    for op in ["+", "-", "*", "/", "%", "<", "<=", ">", ">="] {
+        for (left, right, kind) in [
+            ("false", "(1 / 0)", ErrorKind::TypeMismatch),
+            ("0", "false", ErrorKind::TypeMismatch),
+            ("0", "(1 / 0)", ErrorKind::DivisionByZero),
+        ] {
+            let source = format!("{left} {op} {right}");
+            let mut eval = evaluate(&source).unwrap();
+            let error = eval.observe(eval.root()).unwrap_err();
+            assert_eq!(error.kind(), kind, "{source}");
+        }
+    }
+}
