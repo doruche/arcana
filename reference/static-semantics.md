@@ -22,6 +22,10 @@ definition refers to the second definition.
 A lambda's parameters are in scope throughout its body.
 In `(|x| x)(x)`, the body refers to the parameter and the argument requires
 an enclosing binding for `x`.
+In `|x| x where { y = x }`, the use in the definition of `y` is unbound.
+The trailing block encloses the entire lambda.
+Moving the block inside the body as `|x| (x where { y = x })` puts the
+definition in the parameter's scope.
 [Lambdas and conditionals](grammar.md#lambdas-and-conditionals)
 
 ## Name resolution and shadowing

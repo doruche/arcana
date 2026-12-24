@@ -13,6 +13,7 @@ fn invalid_units_are_rejected_after_a_successful_parse() {
         ("|x, x| x", "duplicate parameter 'x'"),
         ("{ x: 1, x: 2 }", "duplicate field 'x'"),
         ("{ x: 1, y: x }", "unbound name 'x'"),
+        ("|x| x where { y = x }", "unbound name 'x'"),
         (
             "é where { é = 1, e\u{301} = 2 }",
             "duplicate definition 'e\u{301}'",
@@ -33,6 +34,8 @@ fn accept_static_examples_and_leave_runtime_observations_to_evaluation() {
     for input in [
         "(|x| x) where { x = 1 }",
         "{ x: 1 }.x",
+        "|x| (x where { y = x })",
+        "x where { x = y, y = x }",
         "é where { e\u{301} = 1 }",
         "{ answer: 42, other: decipher 0 }",
         "{ answer: 42, other: <other> }",
