@@ -16,12 +16,20 @@ The spelling `<geo/city.arc>` selects the dependency named `geo`.
 
 ## Projects and references
 
+`arcana new <path>` creates a project with a sample model and a test.
+It creates missing parent directories and requires the destination itself
+to be new.
+The project contains an `arcana.toml` with an empty dependency table,
+[main.arc](src/template/main.arc) and [tests/main.arc](src/template/tests/main.arc).
+The test imports the model and uses the toolchain's `<test/main.arc>` library
+to check its `answer` field.
+
 `arcana init [path]` creates an `arcana.toml` containing an empty
 `[dependencies]` table.
 The path defaults to the current directory.
 The command creates missing directories, preserves existing source files
 and refuses to overwrite a manifest.
-It warns when the new project is nested under another project.
+Both commands warn when the new project is nested under another project.
 Files in the new project then use the new manifest for dependency names.
 
 `arcana resolve [--from FILE] '<name/path>'` prints one canonical file path.

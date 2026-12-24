@@ -36,7 +36,7 @@ fn help_and_version_describe_the_binary() {
     let help = run(&["--help"], b"");
     assert!(help.status.success());
     let help = String::from_utf8(help.stdout).unwrap();
-    for command in ["init", "check", "inspect", "resolve"] {
+    for command in ["new", "init", "check", "inspect", "resolve"] {
         assert!(help.contains(command));
     }
     let version = run(&["--version"], b"");

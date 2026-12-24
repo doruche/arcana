@@ -1,4 +1,5 @@
 mod driver;
+mod scaffold;
 
 use std::error::Error;
 use std::io::{self, Write};
@@ -16,6 +17,11 @@ use clap::Parser;
     about = "Work with Arcana projects and source units"
 )]
 enum Command {
+    /// Create a new project with an example model and test.
+    New {
+        /// Directory to create. It must not already exist.
+        path: PathBuf,
+    },
     /// Create an arcana.toml in a new or existing directory.
     Init {
         /// Project directory.
@@ -58,23 +64,25 @@ fn run(command: Command) -> Result<ExitCode, Box<dyn Error>> {
     match command {
         Command::Check { file } => return Ok(driver::run(&file, None)?),
         Command::Inspect { stage, file } => return Ok(driver::run(&file, Some(stage))?),
-        Command::Init { path } => {
-            let project = arcana_project::init(&path)?;
-            if let Some(parent) = project.parent {
-                eprintln!(
-                    "warning: files in this project will no longer use dependencies from {}",
-                    parent.display()
-                );
-            }
-            writeln!(
-                io::stdout().lock(),
-                "Created {}",
-                project.manifest.display()
-            )?;
-        },
+        Command::New { path } => created(scaffold::create(&path)?)?,
+        Command::Init { path } => created(arcana_project::init(&path)?)?,
         Command::Resolve { from, reference } => resolve(from.as_deref(), &reference)?,
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn created(project: arcana_project::Initialized) -> io::Result<()> {
+    if let Some(parent) = project.parent {
+        eprintln!(
+            "warning: files in this project will no longer use dependencies from {}",
+            parent.display()
+        );
+    }
+    writeln!(
+        io::stdout().lock(),
+        "Created {}",
+        project.manifest.display()
+    )
 }
 
 fn resolve(from: Option<&Path>, reference: &str) -> Result<(), Box<dyn Error>> {
