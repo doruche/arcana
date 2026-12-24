@@ -54,6 +54,7 @@ The order of arguments in the IR comes from the call's argument list.
 Each record has its own field uniqueness check.
 Field names and selectors use the same Unicode 17.0.0 NFC normalization as
 lexical names.
+Use `normalize_name` to compare an external spelling with a name in the IR.
 The source ranges retain the original spelling.
 The analyzer discards grouping nodes and preserves the grouping in the
 expression structure.

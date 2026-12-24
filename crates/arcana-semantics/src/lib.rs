@@ -11,6 +11,7 @@ use arcana_ir::builder::Builder;
 use arcana_syntax::ast::Ast;
 
 use lower::lower;
+pub use names::normalize as normalize_name;
 
 /// Check an entire parsed unit, including all deferred expressions.
 ///

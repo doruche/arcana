@@ -41,12 +41,7 @@ pub(crate) fn run(args: DriverArgs) -> io::Result<ExitCode> {
     let source = match SourceText::from_bytes(bytes) {
         Ok(source) => source,
         Err(error) => {
-            let utf8 = error.utf8_error();
-            let start = utf8.valid_up_to();
-            let end = utf8
-                .error_len()
-                .map_or(error.as_bytes().len(), |len| start + len);
-            let diagnostic = Diagnostic::error("invalid UTF-8 input", start..end);
+            let diagnostic = Diagnostic::invalid_utf8(&error);
             writeln!(io::stderr().lock(), "{}", diagnostic.display(&name, None))?;
             return Ok(ExitCode::FAILURE);
         },
