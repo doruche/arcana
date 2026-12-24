@@ -9,19 +9,33 @@ use arcana_source::SourceText;
 /// A category a consumer can handle without parsing a diagnostic message.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ErrorKind {
+    /// A path could not be resolved or read as a regular file.
     Io,
+    /// A reference has invalid contents or belongs to an in-memory entry.
     InvalidReference,
+    /// Input bytes do not form valid UTF-8.
     Decode,
+    /// Scanning or parsing failed.
     Parse,
+    /// The unit contains unresolved names or duplicate declarations or fields.
     Static,
+    /// Evaluation demanded a computation already establishing its result.
     CyclicDemand,
+    /// An operation received an incompatible value kind.
     TypeMismatch,
+    /// A call supplied too few or too many arguments.
     ArityMismatch,
+    /// A selector named an absent record field.
     MissingField,
+    /// A numeric list index was negative or fractional.
     InvalidIndex,
+    /// A nonnegative integer index was at least the length of the list.
     IndexOutOfBounds,
+    /// The divisor of `/` or `%` was zero.
     DivisionByZero,
+    /// An equality operation reached two functions.
     FunctionComparison,
+    /// A handle came from a different evaluation.
     ForeignValue,
 }
 
@@ -69,6 +83,7 @@ impl Error {
         Self(Arc::new(Failure::ForeignValue))
     }
 
+    /// Returns the category of the original failure, including on a repeated demand.
     pub fn kind(&self) -> ErrorKind {
         match &*self.0 {
             Failure::Io { .. } => ErrorKind::Io,

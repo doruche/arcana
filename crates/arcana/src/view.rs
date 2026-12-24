@@ -23,13 +23,21 @@ impl fmt::Debug for Value {
 /// A retained, one-layer observation. A function is visible only by kind.
 #[derive(Clone, Debug)]
 pub enum View {
+    /// The unique null value.
     Null,
+    /// A truth value.
     Boolean(bool),
+    /// An exact rational.
     Number(Number),
+    /// Decoded text with the original sequence of Unicode scalar values.
     String(Arc<str>),
+    /// Names and handles in field declaration order.
     Record(Record),
+    /// Handles in element order.
     List(List),
+    /// A function whose application is available to Arcana source.
     Function,
+    /// A fresh identity paired with a payload handle.
     Arcanum(Arcanum),
 }
 
@@ -38,10 +46,12 @@ pub enum View {
 pub struct Record(pub(crate) Arc<[(Arc<str>, Value)]>);
 
 impl Record {
+    /// Returns the number of fields.
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
+    /// Whether the record has no fields.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -65,10 +75,12 @@ impl Record {
 pub struct List(pub(crate) Arc<[Value]>);
 
 impl List {
+    /// Returns the number of elements.
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
+    /// Whether the list has no elements.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -78,6 +90,7 @@ impl List {
         self.0.get(index).copied()
     }
 
+    /// Yields element handles in index order.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Value> + DoubleEndedIterator {
         self.0.iter().copied()
     }
@@ -105,6 +118,7 @@ pub struct Arcanum {
 }
 
 impl Arcanum {
+    /// Returns the identity used by Arcana equality, without observing the payload.
     pub fn identity(&self) -> Identity {
         self.identity
     }

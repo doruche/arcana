@@ -12,6 +12,7 @@ use num_traits::{ToPrimitive, Zero};
 pub struct Number(Arc<BigRational>);
 
 impl Number {
+    /// Whether the value is integral, regardless of its magnitude.
     pub fn is_integer(&self) -> bool {
         self.0.is_integer()
     }
