@@ -1,7 +1,7 @@
 use arcana_source::TextRange;
 
 /// An error describing a primary byte range in a single input.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Diagnostic {
     pub message: String,
     pub range: TextRange,
@@ -10,7 +10,7 @@ pub struct Diagnostic {
 
 /// One related location. Notes attached to a diagnostic share its source unit.
 /// Standalone notes can be displayed with a different input.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Note {
     pub message: String,
     pub range: TextRange,
