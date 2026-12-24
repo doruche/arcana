@@ -68,7 +68,7 @@ value.
 ## Element
 
 A member of a list at a particular position.
-[Values and observations](semantics.md#values-and-observations)
+[Collections](semantics.md#collections)
 
 ## Evaluation
 
@@ -77,10 +77,10 @@ The process of obtaining the information required by a demand.
 
 ## Evaluation context
 
-The scope within which references to the same source unit share its result.
-The boundaries of a context remain open.
-[Identity and sharing](source-units.md#identity-and-sharing) ·
-[Open questions](open-questions.md#source-unit-identity)
+One entry and the observations of its result, including all source units
+reached from it.
+References to the same unit share its result within that context.
+[Identity and sharing](source-units.md#identity-and-sharing)
 
 ## Expression
 
@@ -113,13 +113,18 @@ Every reference to the same Arcanum preserves that identity.
 ## List
 
 An ordered sequence of elements whose values can have different kinds.
-[Values and observations](semantics.md#values-and-observations)
+[Collections](semantics.md#collections)
 
 ## Name resolution
 
 The association of an identifier used as an expression with its lexical
 binding.
 [Name resolution and shadowing](static-semantics.md#name-resolution-and-shadowing)
+
+## Number
+
+An exact rational value, including any integer.
+[Numbers](semantics.md#numbers)
 
 ## Observation
 
@@ -143,7 +148,7 @@ Its evaluation can remain deferred after construction.
 ## Record
 
 An open collection of named fields.
-[Values and observations](semantics.md#values-and-observations)
+[Collections](semantics.md#collections)
 
 ## Scope
 

@@ -156,6 +156,20 @@ Observe the Boolean result.
 | `<a> == <a>` | `arcanum 1` | `true` |
 | `<a>() == <a>()` | `\|\| arcanum 1` | `false` |
 
+For these cases, start from a file named `main`.
+Paths are relative to its directory and `alias` is a symbolic link to `a`.
+The file `linked` is a hard link to `a` with its own canonical path.
+
+| Entry | Other files | Observation | Expected result |
+| --- | --- | --- | --- |
+| `<a> == <./a>` | `a` contains `arcanum 1` | Read the Boolean. | `true` |
+| `<alias> == <a>` | `a` contains `arcanum 1` | Read the Boolean. | `true` |
+| `<linked> == <a>` | `a` contains `arcanum 1` | Read the Boolean. | `false` |
+| `{ me: <main> }` | | Inspect the outer kind of `me`. | Record |
+| `<b>` | `b` contains `<main>` | Inspect the outer kind. | Cyclic-demand error |
+| `<>` | | Inspect the outer kind. | Invalid reference |
+| `<absent>` | Only `absent.arc` exists for this name. | Inspect the outer kind. | File lookup error |
+
 [Validity of a unit](../source-units.md#validity-of-a-unit) ·
 [Source references](../source-units.md#source-references) ·
 [Identity and sharing](../source-units.md#identity-and-sharing)
@@ -174,8 +188,38 @@ Observe the Boolean result.
 | `r where { r = { self: r } }` | Inspect the outer kind of the field named `self`. | Record |
 | `x where { x = x }` | Inspect the outer kind. | Cyclic-demand error |
 
+The first demand can determine the result or fail before later expressions
+are needed.
+
+| Source | Observation | Expected result |
+| --- | --- | --- |
+| `(\|x\| x)()` | Read the result. | Arity error |
+| `(\|\| null)(1 / 0)` | Read the result. | Arity error |
+| `(\|x\| \|y\| x)(true)(1 / 0)` | Read the Boolean. | `true` |
+| `false + (1 / 0)` | Read the result. | Expected a number on the left |
+| `{}.missing + (1 / 0)` | Read the result. | Missing field |
+
 [Conditional and lambda boundaries](../grammar.md#lambdas-and-conditionals) ·
 [Demand and sharing](../semantics.md#demand-and-sharing)
+
+## Numbers and collections
+
+| Source | Observation | Expected result |
+| --- | --- | --- |
+| `184467440737095516160 + 1` | Read the number. | `184467440737095516161` |
+| `1 / 3 * 3 == 1` | Read the Boolean. | `true` |
+| `-7 % 3` | Read the number. | `-1` |
+| `5 % (-3 / 2)` | Read the number. | `1 / 2` |
+| `0 % 0` | Read the number. | Zero divisor |
+| `[1 / 0, 2][2 / 2]` | Read the number. | `2` |
+| `[1][1 / 2]` | Read the number. | Invalid index |
+| `[1][-1]` | Read the number. | Invalid index |
+| `[1][1]` | Read the number. | Index out of bounds |
+| `{ z: 1 / 0, a: 2 }` | Enumerate names. | `z`, `a` |
+| `(arcanum { x: 1 }).x` | Read the result. | Expected a record |
+| `(decipher (arcanum { x: 1 })).x` | Read the number. | `1` |
+
+[Numbers](../semantics.md#numbers) · [Collections](../semantics.md#collections)
 
 ## Arcanum identity
 
@@ -193,6 +237,10 @@ and deciphering the wrapper returns the shared inner Arcanum.
 }
 ```
 
+For `b where { b = arcanum (decipher b) }`, first observe the outer identity.
+Demanding the payload produces a cyclic-demand error.
+Observing the outer identity again yields the original identity.
+
 [Arcanums](../semantics.md#arcanums)
 
 ## Equality and runtime errors
@@ -204,5 +252,23 @@ and deciphering the wrapper returns the shared inner Arcanum.
 | `f == f where { f = \|x\| x }` | Read the Boolean. | Runtime error from function comparison |
 | `1 == true` | Read the Boolean. | Runtime error from direct cross-kind comparison |
 | `decipher 1` | Inspect the outer kind. | Runtime error from deciphering a number |
+| `[1] == [true]` | Read the Boolean. | Cross-kind comparison error |
+| `[1 / 0] == []` | Read the Boolean. | `false` |
+| `{ b: 2, a: 1 } == { a: 1, b: 2 }` | Read the Boolean. | `true` |
+| `{ z: 1 / 0, a: 1 } == { z: 1 / 0, a: 2 }` | Read the Boolean. | `false` |
+| `x == y where { x = [x], y = [[y]] }` | Read the Boolean. | `true` |
+| `r == r where { r = [r, \|\| 0] }` | Read the Boolean. | Function comparison error |
+
+In the following comparison the inner lists reach the original pair again
+through their first elements.
+Skip that pair and compare `true` with `false` next.
+The result is `false`, leaving both divisions deferred.
+
+```arcana
+x == y where {
+    x = [[x, true], 1 / 0],
+    y = [[y, false], 1 / 0],
+}
+```
 
 [Equality](../semantics.md#equality) · [Deciphering](../semantics.md#arcanums)

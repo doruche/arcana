@@ -61,7 +61,7 @@ fn accept_static_examples_and_leave_runtime_observations_to_evaluation() {
         "f == f where { f = |x| x }",
         "1 == true",
         "decipher 1",
-        // Open questions about calls, collections and targets stay open.
+        // Arity, selector and lookup errors occur only on demand.
         "(|x| x)()",
         "(|| null)(1, 2)",
         "{}.missing",

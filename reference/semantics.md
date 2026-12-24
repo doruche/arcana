@@ -8,81 +8,127 @@ first element are distinct demands.
 [Source units](source-units.md)
 
 Values have runtime kinds.
-The language includes primitive values (numbers, strings, Booleans, and null),
-records, lists, functions, and Arcanums.
-An operation checks the kinds it requires when demanded.
-Applying an operation to an incompatible value produces a runtime error.
-[Primitive operations](open-questions.md#primitive-operations)
+The language includes primitive values (numbers, strings, Booleans and null),
+records, lists, functions and Arcanums.
+An operation checks the kinds it requires when its result is demanded.
+A wrong kind produces a runtime error.
+There are no implicit conversions between kinds.
 
-The arithmetic operators express addition, subtraction, multiplication,
-division, and remainder.
-Unary minus negates its operand.
-The ordering operators express strict and inclusive less-than and greater-than
-comparisons and yield Booleans for comparable operands.
-Numeric representations, conversions, and exceptional cases remain open.
-
-A string value preserves the sequence of Unicode scalar values obtained
-by decoding its literal.
+A string preserves the sequence of Unicode scalar values obtained by decoding
+its literal.
 No Unicode normalization applies to string values.
 [String literals](lexical.md#string-literals)
 
+## Numbers
+
+There is one numeric kind.
+Its values are exact rational numbers, including integers.
+An integer literal denotes its full decimal value.
+Division can introduce a fraction, so `1 / 3 * 3 == 1` yields `true`.
+Arithmetic never silently rounds or wraps.
+There are no infinities or NaN values.
+
+The arithmetic operators require numeric operands.
+Unary `-` negates its operand.
+Binary `+`, `-`, `*` and `/` perform addition, subtraction, multiplication and
+division.
+For `a % b`, truncate the quotient `a / b` toward zero to obtain an integer
+`q`.
+The remainder is `a - q * b`.
+For example, `-7 % 3` is `-1` and `5 % (3 / 2)` is `1 / 2`.
+Both `/` and `%` produce a runtime error for a zero divisor.
+
+The ordering operators `<`, `<=`, `>` and `>=` compare numbers by mathematical
+value and return Booleans.
+Other kinds do not support ordering.
+
+## Collections
+
 A record is an open collection of named fields.
-Each field can hold a value of any kind.
-A list is an ordered sequence of values, can contain repeated elements, and can
-mix kinds.
-Observing the outer kind of either collection leaves its members deferred.
-Field ordering and the behavior of index operations remain open.
-[Collections](open-questions.md#collections)
+A list is an ordered sequence of elements and can contain repeated values.
+Any member can have any kind.
+Observing the outer collection, its size or its member names and positions
+leaves the members deferred.
+Repeated access to a member of the same collection shares its computation.
+
+Record enumeration follows source order.
+Field lookup uses [NFC name comparison](lexical.md#identifiers).
+Demanding `r.name` first demands a record, then the selected field.
+A missing field produces a runtime error.
+Field access on an Arcanum requires explicit deciphering, as in
+`(decipher a).name`.
+
+Demanding `xs[i]` first demands a list, then its index, then the selected
+element.
+The index must be a nonnegative integer smaller than the length of the list.
+The first index is zero.
+An invalid index or one outside the list produces a runtime error.
 
 ## Bindings and functions
 
 A lexical binding is immutable.
 Each definition in a `where` block binds its name to the deferred computation
 of its right-hand side.
-The `where` expression yields the value of its result expression in that
-environment.
+Every right-hand side and the result expression use the environment containing
+all the bindings in that block.
 [Lexical scopes](static-semantics.md#lexical-scopes)
 
 Every function is a closure over the lexical environment of its definition.
-A call binds parameters to the supplied argument computations.
-Arguments are evaluated on demand and repeated uses of a parameter share its
-computation.
-A function can be passed as an argument, returned, or stored in a collection.
-[Function application](open-questions.md#function-application)
+A function can be passed as an argument, returned or stored in a collection.
+A demanded call first demands the callee and checks that it is a function.
+The number of arguments must match the number of parameters exactly.
+An arity mismatch produces a runtime error before any arguments are demanded.
+A zero-parameter lambda is a function and `f()` calls it.
+
+Each call evaluates the body in the closure's environment extended with fresh
+bindings for its parameters.
+Each argument retains the caller's lexical environment and source unit.
+Repeated uses of one parameter share its argument computation.
+A call that returns a function can be followed by another call.
+In `f(x)(y)` each call checks its own argument count.
 
 ## Demand and sharing
 
 Evaluation is call-by-need.
 Once a demand establishes a result for a deferred computation, subsequent
-references to that computation share the result.
-This sharing is observable when evaluation introduces an Arcanum identity.
+demands for that computation share the result.
+A failed computation retains its error.
+Failure leaves previously established results available for observation and
+does not affect independent computations.
 [Sharing across source references](source-units.md#identity-and-sharing)
 
-A conditional demands its condition to select a branch.
+A conditional requires a Boolean condition.
 With `true` it selects the consequent, and with `false` it selects the
 alternative.
 Only the selected branch contributes to the result.
-Boolean `and` skips the right operand when the left is false.
-Boolean `or` skips the right operand when the left is true.
+The operands of `not`, `and` and `or` must be Boolean when demanded.
 `not` negates a Boolean.
+`and` skips the right operand when the left is false.
+`or` skips the right operand when the left is true.
+
+Binary operations demand the left operand before the right.
+If the operation requires a particular kind, the left operand must have
+that kind before evaluation proceeds to the right.
+An error ends the current demand immediately.
+For example, `false + (1 / 0)` fails because the left operand is a Boolean.
 A runtime error in a computation that is never demanded does not arise merely
 from the presence of that computation.
 
 Recursive definitions can produce observable values.
 For example, `r where { r = { self: r } }` exposes a record whose `self` field
 refers to that same record.
-Demanding the result of `x where { x = x }` requires the result of the very
-computation still being evaluated and produces a cyclic-demand error.
-This rule concerns re-entry into an unresolved computation.
-Arbitrary recursive calls can diverge.
-[Errors and demand](open-questions.md#errors-and-demand)
+Demanding `x where { x = x }` re-enters a computation still establishing its
+result and produces a cyclic-demand error.
+The error identifies the unfinished computation.
+Arbitrary recursive calls can diverge without re-entering an unfinished
+computation.
 
 ## Arcanums
 
 Each independently evaluated `arcanum e` introduces a fresh identity and
 associates it with an immutable payload.
 Any value can serve as the payload, including a function or another Arcanum.
-Observing the outer Arcanum does not require recursively evaluating its payload.
+Construction leaves the payload deferred.
 References to the result of one shared construction observe the same identity.
 
 `decipher e` demands an Arcanum and returns exactly one layer of payload,
@@ -90,10 +136,14 @@ preserving the original Arcanum.
 Demanding this operation on any other kind produces a runtime error.
 For example, deciphering `arcanum (arcanum 1)` once yields the inner Arcanum.
 
-Programs can recognize an Arcanum by its outer kind, inspect value kinds,
-enumerate named record fields and list elements, and read primitive values.
-Record enumeration preserves each field's name and associated value.
-The surface operations and their precise demands remain open.
+In `b where { b = arcanum (decipher b) }` the outer Arcanum is available.
+Demanding its payload re-enters that same unfinished payload computation.
+The resulting cyclic-demand error leaves the outer identity observable.
+
+A consumer can recognize an Arcanum by its outer kind and obtain a reference
+to the payload without demanding it.
+The corresponding general-purpose observation operations available to
+Arcana programs remain open.
 [Value observation](open-questions.md#value-observation)
 
 An Arcanum occurring directly in another Arcanum's payload or within its nested
@@ -107,21 +157,39 @@ between Arcanums.
 
 ## Equality
 
-A demanded direct comparison of different kinds produces a runtime error.
+Each comparison demands the two outer values in left-to-right order.
+Different kinds produce a runtime error, including inside a collection.
 For values of the same kind, `==` follows the rules below.
 `!=` inverts a successful equality result and has the same error cases.
 
 | Kind | Equality rule |
 | --- | --- |
-| Primitive | Compare values of the same kind. Numeric details are open. |
-| Arcanum | Compare identities. Payload contents are irrelevant to the comparison. |
-| Record | Compare structure using field names and corresponding values. |
-| List | Compare lengths and corresponding elements by position. |
+| Null | Equal to null. |
+| Boolean | Compare truth values. |
+| Number | Compare mathematical values. |
+| String | Compare the sequences of Unicode scalar values. |
+| Arcanum | Compare identities without demanding payloads. |
+| Record | Compare the sets of field names, then corresponding values. |
+| List | Compare lengths, then corresponding elements. |
 | Function | A demanded comparison produces a runtime error, even for two references to the same closure. |
 
-Structural comparison stops demanding members once a difference establishes
-inequality.
-If it reaches a pair of functions, it produces a runtime error.
-Record field order and cross-kind pairs encountered inside a structural
-comparison remain open.
-[Structural equality](open-questions.md#structural-equality)
+Structural comparison checks a collection's entire shape before demanding
+any of its members.
+A different length or field set establishes inequality immediately.
+Otherwise lists compare in increasing index order.
+Records compare in lexicographic order of the Unicode scalar values of
+their NFC field names, independently of enumeration order.
+Finish comparing each member pair before advancing to the next.
+Stop at the first difference or error.
+
+During one structural comparison, expand each ordered pair of collections
+once, starting with the outer pair.
+Revisiting the same two constructions through any aliases skips that pair
+and continues with the remaining members.
+This compares finite cycles by their unfolding.
+For example, `x == y where { x = [x], y = [[y]] }` is true.
+Even a collection compared with itself must be expanded on the first visit.
+Thus `r == r where { r = [r, || 0] }` reaches a function comparison and fails.
+A separate equality expression starts a new comparison.
+A computation that keeps producing fresh collections can cause comparison
+to diverge.

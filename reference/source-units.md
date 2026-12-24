@@ -55,16 +55,44 @@ An implementation may discover that error earlier while preserving these
 outcomes.
 [Cross-unit examples](conformance/README.md#source-units)
 
+## Local files
+
+A local file entry gives its source references a filesystem origin.
+Use the content between the angle brackets as a native path, including any
+spaces and line breaks.
+There is no trimming, escape decoding or implicit extension.
+An empty path or a path containing U+0000 is invalid when demanded.
+
+Resolve a relative path from the directory of the referring unit's
+canonical path.
+An absolute path identifies its own location.
+A target must resolve to a regular file.
+A missing, unreadable or invalid target causes an error on demand.
+An in-memory entry without a file origin cannot resolve file references.
+
+The canonical path identifies the local source unit.
+Two paths resolving through symbolic links to the same canonical path
+identify one unit.
+Separate hard-linked names with distinct canonical paths identify separate
+units, each with its own directory for relative references.
+These rules assume a stable filesystem.
+[Changes during evaluation](open-questions.md#source-units)
+
 ## Identity and sharing
 
-Within one evaluation context, references to the same source unit share
-the result of its expression.
+One evaluation context starts from one entry and spans all observations of
+its result and all source units reached from it.
+Starting another evaluation of the same entry creates an independent context.
+Within a context, references to the same source unit share the result of its
+expression, including references back to the entry.
 If the unit exposes `arcanum 1`, all such references observe the same identity.
 If it exposes `|| arcanum 1`, the references share the function and each
 independently evaluated call creates a fresh identity.
 [Arcanums](semantics.md#arcanums)
 
-The rules for identifying units, delimiting evaluation contexts, and handling
-cycles remain open.
-The outcome of demanding a reference to a missing target also remains open.
-[Source unit identity](open-questions.md#source-unit-identity)
+A dependency cycle follows the same [demand rules](semantics.md#demand-and-sharing)
+as a recursive binding.
+For example, a file `a` containing `{ self: <a> }` can expose a record whose
+field refers back to it.
+If `a` contains only `<b>` and `b` contains only `<a>`, demanding the result
+of either file produces a cyclic-demand error.

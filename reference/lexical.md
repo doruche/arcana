@@ -48,7 +48,7 @@ An integer literal consists of one or more ASCII digits (`0` through `9`).
 The entire run of digits forms one token, with no limit on its length.
 Leading zeros are allowed and the base is always ten.
 A preceding minus sign is a separate operator.
-[Numeric kinds and ranges](open-questions.md#primitive-operations)
+[Numbers](semantics.md#numbers)
 
 ### String literals
 
