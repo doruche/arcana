@@ -10,10 +10,14 @@ use arcana_source::SourceText;
 /// A category a consumer can handle without parsing a diagnostic message.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ErrorKind {
-    /// A path could not be resolved or read as a regular file.
+    /// A filesystem operation failed while resolving or reading a path.
     Io,
     /// A reference has invalid contents or belongs to an in-memory entry.
     InvalidReference,
+    /// A named dependency could not be found in the referring environment.
+    Dependency,
+    /// A dependency declaration or the document containing it is invalid.
+    Manifest,
     /// Input bytes do not form valid UTF-8.
     Decode,
     /// Scanning or parsing failed.
@@ -108,7 +112,7 @@ impl fmt::Debug for ErrorContext {
 enum Failure {
     Io {
         path: Arc<Path>,
-        error: io::Error,
+        error: Arc<io::Error>,
     },
     Source {
         kind: ErrorKind,
@@ -167,10 +171,10 @@ impl Error {
         std::iter::successors(self.context.as_deref(), |item| item.next.as_deref())
     }
 
-    pub(crate) fn io(path: &Path, error: io::Error) -> Self {
+    pub(crate) fn io(path: &Path, error: impl Into<Arc<io::Error>>) -> Self {
         Self::new(Failure::Io {
             path: path.into(),
-            error,
+            error: error.into(),
         })
     }
 
@@ -218,8 +222,8 @@ impl Error {
         }
     }
 
-    /// Byte ranges refer to the unit that caused the error. An I/O error or
-    /// a handle from another evaluation has no source diagnostics.
+    /// Byte ranges refer to the unit or manifest that caused the error.
+    /// An I/O error or a handle from another evaluation has no source diagnostics.
     pub fn diagnostics(&self) -> &[Diagnostic] {
         match &*self.cause {
             Failure::Source { diagnostics, .. } => diagnostics,
@@ -231,7 +235,7 @@ impl Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match &*self.cause {
-            Failure::Io { error, .. } => Some(error),
+            Failure::Io { error, .. } => Some(error.as_ref()),
             _ => None,
         }
     }

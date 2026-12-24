@@ -121,11 +121,11 @@ On failure each context frame prepends a note as the machine unwinds.
 Each update saves the path accumulated so far, before any outer request
 adds its own location.
 
-Suppose the entry has two fields `{ a: <a>, b: <b> }`.
-Files `a` and `b` both contain `<shared>`, and `shared` contains `<bad>`.
+Suppose the entry has two fields `{ a: <./a>, b: <./b> }`.
+Files `a` and `b` both contain `<./shared>`, and `shared` contains `<./bad>`.
 If `bad` contains `1 / 0`, observing `a` first raises a division by zero.
 The root of `bad` saves that cause, and the root of `shared` saves it with
-the location of `<bad>`.
+the location of `<./bad>`.
 Observing `b` now reuses this suffix and adds the locations in `b` and the
 entry.
 The resulting path contains no reference from `a`.

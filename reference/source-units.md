@@ -58,28 +58,67 @@ outcomes.
 
 ## Local files
 
-A local file entry gives its source references a filesystem origin.
-Use the content between the angle brackets as a native path, including any
-spaces and line breaks.
-There is no trimming, escape decoding or implicit extension.
-An empty path or a path containing U+0000 is invalid when demanded.
+A file entry gives its references a filesystem origin.
+An in-memory entry without an origin cannot resolve a reference.
+The parser preserves the exact content between the angle brackets.
+Resolution interprets that content only on demand.
+There is no trimming, escape decoding, implicit extension or default file.
+Spaces and line breaks in a path are significant.
+Empty content and U+0000 are invalid on demand.
 
-Resolve a relative path from the directory of the referring unit's
-canonical path.
-An absolute path identifies its own location.
+| Form | Example | Where lookup starts |
+| --- | --- | --- |
+| Explicit relative path | `<./city.arc>`, `<../city.arc>` | Directory of the referring file's canonical path |
+| Absolute path | `</models/city.arc>` on Unix | The native filesystem root identified by the path |
+| Named dependency | `<geo/city.arc>` | The directory bound to `geo` for the referring file |
+
+Native absolute paths and native paths whose first component is `.` or
+`..` are file references.
+Every other reference must have the form `<name/path>`.
+For example, `<city.arc>` has no path after a dependency name and fails
+when demanded, even if a sibling named `city.arc` exists.
+Use `<./city.arc>` to select that sibling.
+
 A target must resolve to a regular file.
 A missing, unreadable or invalid target causes an error on demand.
-An in-memory entry without a file origin cannot resolve file references.
+
+## Named dependencies
+
+The first slash separates an [identifier](lexical.md#identifiers) from a
+nonempty relative path.
+Dependency names use NFC comparison and exclude keywords.
+The path retains its original spelling.
+Before following symbolic links, count each ordinary path component as
+one level down and each `..` as one level up.
+The count must never go below zero.
+After following symbolic links the final canonical file must lie within
+the dependency root.
+These checks place no restriction on intermediate symbolic link targets.
+For example, `<geo/../city.arc>` and `<geo//city.arc>` are invalid.
+
+The resolution environment supplies a mapping from names to directories
+for the canonical directory of each referring file.
+An unavailable name causes an error on demand.
+A dependency name in a reference introduces no lexical binding.
+For example, `city where { city = <geo/city.arc> }` binds only `city`.
+
+The target resolves its own references using its own origin.
+A closure resolves references in its body from the file defining it.
+A deferred argument retains the file containing the call.
+These rules hold even when the files use the same name for different
+dependencies.
+
+## Identity and sharing
 
 The canonical path identifies the local source unit.
 Two paths resolving through symbolic links to the same canonical path
 identify one unit.
+Different dependency names and file references that lead to the same
+canonical path likewise identify one unit.
 Separate hard-linked names with distinct canonical paths identify separate
 units, each with its own directory for relative references.
 These rules assume a stable filesystem.
 [Changes during evaluation](open-questions.md#source-units)
-
-## Identity and sharing
 
 One evaluation context starts from one entry and spans all observations of
 its result and all source units reached from it.
@@ -93,7 +132,7 @@ independently evaluated call creates a fresh identity.
 
 A dependency cycle follows the same
 [demand rules](dynamic-semantics.md#demand-and-sharing) as a recursive binding.
-For example, a file `a` containing `{ self: <a> }` can expose a record whose
+For example, a file `a` containing `{ self: <./a> }` can expose a record whose
 field refers back to it.
-If `a` contains only `<b>` and `b` contains only `<a>`, demanding the result
+If `a` contains only `<./b>` and `b` contains only `<./a>`, demanding the result
 of either file produces a cyclic-demand error.

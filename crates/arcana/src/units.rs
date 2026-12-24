@@ -2,6 +2,7 @@
 
 mod files;
 
+use std::collections::HashMap;
 use std::ops::Index;
 use std::path::Path;
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use std::sync::Arc;
 use arcana_diagnostics::{Diagnostic, Note};
 use arcana_ir::{Expr, ExprId, Unit};
 use arcana_parser::Parser;
+use arcana_resolver::Resolver;
 use arcana_semantics::analyze;
 use arcana_source::SourceText;
 
@@ -32,7 +34,8 @@ struct Source {
 #[derive(Default)]
 pub(crate) struct Units {
     loaded: Vec<Source>,
-    files: files::Files,
+    resolver: Resolver,
+    checked: HashMap<Arc<Path>, Result<UnitId, Error>>,
 }
 
 impl Index<Site> for Units {
@@ -52,6 +55,13 @@ impl Index<UnitId> for Units {
 }
 
 impl Units {
+    pub fn new(resolver: Resolver) -> Self {
+        Self {
+            resolver,
+            ..Self::default()
+        }
+    }
+
     pub fn memory(&mut self, text: SourceText) -> Result<UnitId, Error> {
         self.register(None, text)
     }

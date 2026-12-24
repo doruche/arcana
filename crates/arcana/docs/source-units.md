@@ -1,40 +1,58 @@
 # Loading and sharing source units
 
 An [evaluation](evaluation.md) holds a table of checked units and a heap.
-Both `evaluate` and `load` check the whole entry before returning an
-evaluation.
+All entry points check the entire entry before returning an evaluation.
 Other units enter the table when evaluation reaches a source reference.
 [Language rules](../../../reference/source-units.md)
 
 ## Resolving a file
 
-The [file loader](../src/units/files.rs) reads the exact contents of the
-reference from the referring unit.
-It rejects an empty path, a NUL character or a reference without a file
-origin at the reference site.
-Relative paths start in the canonical directory of the referring file.
+`load` uses a file-only [resolver](../../arcana-resolver/README.md).
+`load_with` accepts a dependency provider such as
+[`Projects`](../../arcana-project/README.md).
+`evaluate` starts in memory and has no filesystem origin.
+Demanding a reference there fails before any lookup.
 
-The evaluation stores the results of three separate lookups.
+The [file loader](../src/units/files.rs) passes the canonical directory
+of the referring file and the exact reference contents to the resolver.
+The resolver checks explicit file paths directly.
+For `<geo/cities.arc>` it asks the provider for the directory bound to
+`geo`, then checks the target file.
+Project discovery
+belongs to the provider.
 
-| Key | Saved result |
-| --- | --- |
-| Requested path spelling after joining with the origin | Canonical path or lookup error |
-| Canonical path | Checked `UnitId` or a read, decoding or frontend error |
-| `UnitId` | Shared root handle in the heap |
+The first failure location depends on the failed operation.
+An invalid reference or missing name points at the expression.
+Manifest diagnostics retain the manifest path, byte range and available
+source text.
+I/O errors retain the requested path.
+The loader adds a reference note to failures located outside the caller.
+Once resolution succeeds, a machine frame supplies that note for later
+loading or evaluation errors.
 
-The first lookup uses `OsString` to preserve spelling differences.
+## Sharing
+
+Each layer remembers results under its own keys.
+
+| Owner | Key | Saved result |
+| --- | --- | --- |
+| Projects | Directory, declaring manifest or declared target path | Boundary, declarations or dependency root, including failures |
+| Resolver | Requested file path spelling | Canonical path or lookup error |
+| Unit table | Canonical file path | Checked `UnitId` or a read, decoding or frontend error |
+| Heap | `UnitId` | Shared root handle |
+
+The resolver uses `OsString` to preserve spelling differences.
 A request for `a/` must still fail when `a` is a regular file, even after
 a successful request for `a`.
-The loader checks the requested path before canonicalizing it.
+The resolver checks the requested path before canonicalizing it.
 A failed lookup reserves no canonical target.
 
-Two spellings that resolve to the same canonical path share the second
-lookup, including a failure to check the target.
-A symbolic link can therefore lead to the same unit.
+Two routes to the same canonical file share one checked unit.
+They can include dependency aliases, file references and symbolic links.
 Hard links with distinct canonical paths have separate entries and can
-have different directories for relative references.
+have different origins.
 A spelling first requested later can see a changed filesystem.
-[File tests](../tests/units/main.rs)
+[File tests](../tests/units/main.rs) · [Project tests](../tests/units/projects.rs)
 
 ## Entering a unit
 
@@ -42,7 +60,7 @@ The [unit table](../src/units.rs) pairs each checked IR unit with its
 origin and assigns it a `UnitId`.
 A `Site` combines this ID with a unit-local expression ID.
 When a function demands an argument, its site can lead back to the
-caller's unit.
+caller's unit and dependency environment.
 
 The [heap](../src/heap.rs) registers each root before demanding it,
 including the entry.

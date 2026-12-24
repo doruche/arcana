@@ -9,8 +9,13 @@ publish.workspace = true
 arcana-diagnostics.workspace = true
 arcana-ir.workspace = true
 arcana-parser.workspace = true
+arcana-resolver.workspace = true
 arcana-semantics.workspace = true
 arcana-source.workspace = true
 num-bigint = "0.4"
 num-rational = "0.4"
 num-traits = "0.2"
+
+[dev-dependencies]
+arcana-project.workspace = true
+tempfile.workspace = true

@@ -1,0 +1,3 @@
+[dependencies]
+geography = { path = "../geography" }
+astronomy = { path = "../astronomy" }

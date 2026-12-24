@@ -10,6 +10,7 @@ mod value;
 use std::fmt;
 use std::path::Path;
 
+use arcana_resolver::{Dependencies, Resolver};
 use arcana_source::SourceText;
 
 pub use error::{Error, ErrorContext, ErrorKind};
@@ -28,7 +29,9 @@ pub fn evaluate(source: impl Into<String>) -> Result<Evaluation, Error> {
     Ok(Evaluation::new(units, entry))
 }
 
-/// Reads and checks a local entry file. References are loaded on demand.
+/// Reads and checks a local entry file with file references only.
+/// Use [`load_with`] to supply named dependencies.
+/// References are loaded on demand.
 /// Relative references start in the canonical directory of the referring file.
 ///
 /// A file can refer to other files accessible to the process, including
@@ -43,8 +46,34 @@ pub fn evaluate(source: impl Into<String>) -> Result<Evaluation, Error> {
 /// # Ok::<(), arcana::Error>(())
 /// ```
 pub fn load(path: impl AsRef<Path>) -> Result<Evaluation, Error> {
-    let mut units = Units::default();
-    let entry = units.file(path.as_ref())?;
+    load_file(path.as_ref(), Resolver::default())
+}
+
+/// Load a file with a provider for named dependencies.
+/// Only a demanded reference consults the provider, starting in the
+/// canonical directory of the file containing that reference.
+/// Ordinary file references have the same behavior as in [`load`].
+///
+/// ```no_run
+/// use arcana_project::Projects;
+///
+/// let mut eval = arcana::load_with("main.arc", Projects::default())?;
+/// let root = eval.observe(eval.root())?;
+/// # Ok::<(), arcana::Error>(())
+/// ```
+pub fn load_with(
+    path: impl AsRef<Path>,
+    dependencies: impl Dependencies + 'static,
+) -> Result<Evaluation, Error> {
+    load_file(path.as_ref(), Resolver::new(dependencies))
+}
+
+fn load_file(path: &Path, mut resolver: Resolver) -> Result<Evaluation, Error> {
+    let key = resolver
+        .file(path)
+        .map_err(|error| Error::io(path, error))?;
+    let mut units = Units::new(resolver);
+    let entry = units.file(key)?;
     Ok(Evaluation::new(units, entry))
 }
 

@@ -1,8 +1,9 @@
 # arcana
 
-Use `evaluate(source)` for UTF-8 text in memory or `load(path)` for a
-local file.
-Both check the entire entry and return an independent `Evaluation`.
+Use `evaluate(source)` for UTF-8 text in memory, `load(path)` for files
+with explicit file references or `load_with(path, dependencies)` for
+files with named dependencies.
+Each checks the entire entry and returns an independent `Evaluation`.
 Observe its root to learn the outer kind, then choose which members to read.
 
 ```rust
@@ -52,7 +53,26 @@ alone suffices only for particular data models.
 
 ## Files and lifetime
 
-Use `load` with trusted sources.
+Pass a fresh provider to `load_with` for each evaluation.
+For local `arcana.toml` projects and toolchain libraries, use
+`arcana_project::Projects`.
+
+```rust,no_run
+use arcana_project::Projects;
+
+let mut eval = arcana::load_with("app/main.arc", Projects::default())?;
+let root = eval.observe(eval.root())?;
+# Ok::<(), arcana::Error>(())
+```
+
+`<./cities.arc>` names a sibling file.
+`<geo/cities.arc>` uses the dependency named `geo` in the file containing
+the reference.
+`load` alone has no named dependencies.
+Both ways of reaching the same canonical file share one result in the
+evaluation.
+
+Use file entry points with trusted sources.
 References can name any regular file accessible to the process.
 Targets are checked on demand and the evaluation remembers lookups,
 including failures.
@@ -63,6 +83,8 @@ with `InvalidReference`.
 An observation can diverge.
 The evaluation retains its storage until dropped.
 Errors retain their causes and source locations independently.
+An invalid reference or unavailable name points to the reference itself.
+A manifest error identifies its own file and declaration.
 `Error::kind` identifies the failure and `Error::context` lists locations
 that led to it, from the outermost demand inward.
 Use `format!("{error:#}")` to display long paths in full.

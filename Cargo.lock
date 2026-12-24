@@ -59,11 +59,14 @@ dependencies = [
  "arcana-diagnostics",
  "arcana-ir",
  "arcana-parser",
+ "arcana-project",
+ "arcana-resolver",
  "arcana-semantics",
  "arcana-source",
  "num-bigint",
  "num-rational",
  "num-traits",
+ "tempfile",
 ]
 
 [[package]]

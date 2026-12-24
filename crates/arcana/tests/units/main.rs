@@ -1,37 +1,31 @@
 mod context;
+mod projects;
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use arcana::{ErrorKind, Evaluation, View, load};
 
-struct Files(PathBuf);
+struct Files(tempfile::TempDir);
 
 impl Files {
     fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        loop {
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let name = format!("arcana-units-{}-{id}", std::process::id());
-            let path = std::env::temp_dir().join(name);
-            match fs::create_dir(&path) {
-                Ok(()) => return Self(path),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => panic!("{}: {e}", path.display()),
-            }
-        }
+        Self(tempfile::tempdir().unwrap())
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.path().join(name)
     }
 
     fn write(&self, name: &str, content: impl AsRef<[u8]>) {
-        let path = self.0.join(name);
+        let path = self.path(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
     }
 
     fn entry(&self, source: &str) -> Evaluation {
         self.write("main.arc", source);
-        load(self.0.join("main.arc")).unwrap()
+        load(self.path("main.arc")).unwrap()
     }
 
     fn assert_true(&self, source: &str) {
@@ -41,34 +35,28 @@ impl Files {
     }
 }
 
-impl Drop for Files {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn references_share_a_unit_result_but_calls_are_independent() {
     let files = Files::new();
     files.write("a", "arcanum 1");
     files.write("f", "|| arcanum 1");
-    files.assert_true("<a> == <a> and <a> == <./a> and <f>() != <f>()");
+    files.assert_true("<./a> == <./a> and <./a> == <././a> and <./f>() != <./f>()");
 }
 
 #[cfg(unix)]
 #[test]
 fn canonical_paths_determine_both_identity_and_relative_lookup() {
     let files = Files::new();
-    files.write("dir/a", "arcanum <label>");
+    files.write("dir/a", "arcanum <./label>");
     files.write("dir/label", "true");
     files.write("label", "false");
-    std::os::unix::fs::symlink("dir/a", files.0.join("alias")).unwrap();
-    fs::hard_link(files.0.join("dir/a"), files.0.join("linked")).unwrap();
+    std::os::unix::fs::symlink("dir/a", files.path("alias")).unwrap();
+    fs::hard_link(files.path("dir/a"), files.path("linked")).unwrap();
 
     // Reach the unit through its symlink first, before caching the direct path.
     files.assert_true(
-        "<alias> == <dir/a> and decipher <alias>
-         and <linked> != <dir/a> and not decipher <linked>",
+        "<./alias> == <./dir/a> and decipher <./alias>
+         and <./linked> != <./dir/a> and not decipher <./linked>",
     );
 }
 
@@ -79,12 +67,12 @@ fn closures_and_delayed_arguments_retain_their_own_unit_and_scope() {
     files.write("lib/token", "arcanum false");
     files.write(
         "lib/f",
-        "|arg| { captured: x, local: <token>, caller: arg } where { x = <token> }",
+        "|arg| { captured: x, local: <./token>, caller: arg } where { x = <./token> }",
     );
     files.assert_true(
-        "r.captured == <lib/token> and r.local == r.captured
-         and r.caller == <token> and r.caller != r.captured
-         where { x = true, r = <lib/f>(if x then <token> else null) }",
+        "r.captured == <./lib/token> and r.local == r.captured
+         and r.caller == <./token> and r.caller != r.captured
+         where { x = true, r = <./lib/f>(if x then <./token> else null) }",
     );
 }
 
@@ -92,10 +80,11 @@ fn closures_and_delayed_arguments_retain_their_own_unit_and_scope() {
 fn a_cycle_can_revisit_the_entry_but_cannot_demand_an_unfinished_root() {
     let files = Files::new();
     files.write("bridge", "{ back: <./main.arc> }");
-    files.write("one", "<two>");
-    files.write("two", "<one>");
-    let mut eval = files
-        .entry("{ token: arcanum true, through: <bridge>.back.token, one: <one>, two: <two> }");
+    files.write("one", "<./two>");
+    files.write("two", "<./one>");
+    let mut eval = files.entry(
+        "{ token: arcanum true, through: <./bridge>.back.token, one: <./one>, two: <./two> }",
+    );
     let View::Record(root) = eval.observe(eval.root()).unwrap() else {
         panic!()
     };
@@ -121,8 +110,8 @@ fn a_demanded_reference_checks_the_whole_target_and_reports_its_locations() {
     files.write("target.arc", "true");
     files.write(" spaced", "{ answer: true, bad: decipher 0 }");
     let mut eval = files.entry(
-        "{ answer: < spaced>.answer, bad: < spaced>.bad, missing: <target>,
-           parse: <parse>, scope: <scope>.ok, bytes: <bytes> } where { y = true }",
+        "{ answer: <./ spaced>.answer, bad: <./ spaced>.bad, missing: <./target>,
+           parse: <./parse>, scope: <./scope>.ok, bytes: <./bytes> } where { y = true }",
     );
     let View::Record(root) = eval.observe(eval.root()).unwrap() else {
         panic!()
@@ -135,7 +124,7 @@ fn a_demanded_reference_checks_the_whole_target_and_reports_its_locations() {
         ("bytes", ErrorKind::Decode, 7..8),
     ] {
         let error = eval.observe(root.get(name).unwrap()).unwrap_err();
-        let target = files.0.join(name).canonicalize().unwrap();
+        let target = files.path(name).canonicalize().unwrap();
         assert_eq!(error.kind(), kind, "{error}");
         assert_eq!(error.path(), Some(target.as_path()));
         assert_eq!(error.diagnostics()[0].range, range);
@@ -146,7 +135,7 @@ fn a_demanded_reference_checks_the_whole_target_and_reports_its_locations() {
     assert_eq!(bad.kind(), ErrorKind::TypeMismatch);
     assert_eq!(
         bad.path().unwrap(),
-        files.0.join(" spaced").canonicalize().unwrap()
+        files.path(" spaced").canonicalize().unwrap()
     );
     assert!(matches!(eval.observe(answer).unwrap(), View::Boolean(true)));
 }
@@ -154,7 +143,8 @@ fn a_demanded_reference_checks_the_whole_target_and_reports_its_locations() {
 #[test]
 fn files_are_opened_on_first_demand_and_results_last_for_one_evaluation() {
     let files = Files::new();
-    let mut eval = files.entry("[<late>, <./late>, <absent>, <absent>, <invalid>, <./invalid>]");
+    let mut eval =
+        files.entry("[<./late>, <././late>, <./absent>, <./absent>, <./invalid>, <././invalid>]");
     let View::List(items) = eval.observe(eval.root()).unwrap() else {
         panic!()
     };
@@ -172,7 +162,7 @@ fn files_are_opened_on_first_demand_and_results_last_for_one_evaluation() {
     files.write("invalid", "true");
     assert_eq!(read(5).unwrap_err().kind(), ErrorKind::Static);
 
-    files.assert_true("not <late> and <absent> and <invalid>");
+    files.assert_true("not <./late> and <./absent> and <./invalid>");
 }
 
 #[test]
@@ -180,8 +170,8 @@ fn file_errors_are_distinct_from_invalid_references_and_memory_has_no_file_acces
     use std::error::Error as _;
 
     let files = Files::new();
-    assert_eq!(load(&files.0).unwrap_err().kind(), ErrorKind::Io);
-    let missing = load(files.0.join("missing")).unwrap_err();
+    assert_eq!(load(files.path("")).unwrap_err().kind(), ErrorKind::Io);
+    let missing = load(files.path("missing")).unwrap_err();
     assert!(missing.source().unwrap().is::<std::io::Error>());
     let mut eval = files.entry("[<>, <bad\0path>, <.>]");
     let View::List(items) = eval.observe(eval.root()).unwrap() else {
@@ -198,7 +188,7 @@ fn file_errors_are_distinct_from_invalid_references_and_memory_has_no_file_acces
         let error = eval.observe(items.get(index).unwrap()).unwrap_err();
         assert_eq!(error.kind(), expected);
     }
-    let path = files.0.join("main.arc");
+    let path = files.path("main.arc");
     let mut memory = arcana::evaluate(format!("<{}>", path.display())).unwrap();
     assert_eq!(
         memory.observe(memory.root()).unwrap_err().kind(),
@@ -210,7 +200,7 @@ fn file_errors_are_distinct_from_invalid_references_and_memory_has_no_file_acces
 fn the_same_file_loaded_twice_has_independent_identities_and_handles() {
     let files = Files::new();
     let mut first = files.entry("arcanum (1 / 0)");
-    let mut second = load(files.0.join("main.arc")).unwrap();
+    let mut second = load(files.path("main.arc")).unwrap();
     let View::Arcanum(a) = first.observe(first.root()).unwrap() else {
         panic!()
     };
@@ -229,9 +219,9 @@ fn the_same_file_loaded_twice_has_independent_identities_and_handles() {
 fn regular_files_cannot_serve_as_directories_even_after_caching() {
     let files = Files::new();
     files.write("a", "true");
-    assert_eq!(load(files.0.join("a/")).unwrap_err().kind(), ErrorKind::Io);
+    assert_eq!(load(files.path("a/")).unwrap_err().kind(), ErrorKind::Io);
 
-    let mut eval = files.entry("[<a>, <a/>, <a/.>, <a/../a>]");
+    let mut eval = files.entry("[<./a>, <./a/>, <./a/.>, <./a/../a>]");
     let View::List(paths) = eval.observe(eval.root()).unwrap() else {
         panic!()
     };
@@ -246,7 +236,7 @@ fn regular_files_cannot_serve_as_directories_even_after_caching() {
 
 #[test]
 fn failure_to_locate_a_path_does_not_reserve_a_canonical_target() {
-    for (first, second) in [("missing", "./missing"), ("./missing", "missing")] {
+    for (first, second) in [("./missing", "././missing"), ("././missing", "./missing")] {
         let files = Files::new();
         let mut eval = files.entry(&format!("[<{first}>, <{second}>, <{first}>]"));
         let View::List(paths) = eval.observe(eval.root()).unwrap() else {

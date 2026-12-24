@@ -126,9 +126,9 @@ impl Machine<'_> {
                 self.demand_from(site, value, "binding demanded here")
             },
             ExprKind::SourceRef { content_range } => {
-                let path = self.units.reference_path(site, content_range)?;
+                let path = self.units.resolve(site, content_range.clone())?;
                 self.stack.push(Frame::Context(site, "referenced here"));
-                let target = self.units.file(&path)?;
+                let target = self.units.file(path)?;
                 Demand(self.heap.root(self.units, target))
             },
             ExprKind::Lambda { .. } => Return(Data::Function(thunk)),
