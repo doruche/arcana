@@ -1,5 +1,6 @@
 //! A syntax tree and read-only views of its nodes.
 
+mod map;
 pub mod storage;
 mod view;
 mod walk;
@@ -8,6 +9,7 @@ use std::fmt;
 
 use arcana_source::SourceText;
 
+pub use map::ExprMap;
 pub use view::{
     Definition, Definitions, Expr, ExprKind, Expressions, Field, Fields, Identifier, Parameters,
     SourceRef,

@@ -14,7 +14,7 @@ use super::{BinaryOp, UnaryOp};
 
 /// The position of a syntax node in its tree.
 #[derive(Clone, Copy, Eq, PartialEq)]
-pub struct Id(usize);
+pub struct Id(pub(super) usize);
 
 impl fmt::Debug for Id {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -30,6 +30,10 @@ pub struct Tree {
 }
 
 impl Tree {
+    pub(super) fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
     /// Every child must already exist in this tree.
     pub fn push(&mut self, expr: Expr) -> Id {
         let id = Id(self.nodes.len());

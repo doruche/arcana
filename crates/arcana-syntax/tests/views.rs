@@ -22,23 +22,7 @@ fn the_same_ranges_in_distinct_trees_read_their_own_source() {
 
 #[test]
 fn independent_traversals_borrow_the_same_nodes_and_spellings() {
-    let source = SourceText::new("[01, 2]");
-    let mut tree = storage::Tree::default();
-    let root = storage::Expr {
-        kind: storage::ExprKind::List(vec![
-            tree.push(storage::Expr {
-                kind: storage::ExprKind::Number,
-                range: 1..3,
-            }),
-            tree.push(storage::Expr {
-                kind: storage::ExprKind::Number,
-                range: 5..6,
-            }),
-        ]),
-        range: 0..7,
-    };
-    let root = tree.push(root);
-    let ast = Ast::from_storage(&source, tree, root);
+    let ast = pair(&SourceText::new("[1, 2]"));
     let ExprKind::List(mut first) = ast.root().kind() else {
         panic!()
     };
@@ -52,4 +36,46 @@ fn independent_traversals_borrow_the_same_nodes_and_spellings() {
     assert!(std::ptr::eq(one.text(), second.next().unwrap().text()));
     assert_eq!(first.next().unwrap().text(), "2");
     assert_eq!(first.len(), 0);
+}
+
+fn pair(source: &SourceText) -> Ast {
+    let mut tree = storage::Tree::default();
+    let items = [1..2, 4..5].map(|range| {
+        tree.push(storage::Expr {
+            kind: storage::ExprKind::Number,
+            range,
+        })
+    });
+    let root = tree.push(storage::Expr {
+        kind: storage::ExprKind::List(items.into()),
+        range: 0..6,
+    });
+    Ast::from_storage(source, tree, root)
+}
+
+#[test]
+fn maps_distinguish_occurrences_and_recognize_fresh_views() {
+    let ast = pair(&SourceText::new("[1, 1]"));
+    let mut map = ast.expr_map(0);
+    let ExprKind::List(items) = ast.root().kind() else {
+        panic!()
+    };
+    for (index, item) in items.enumerate() {
+        map[item] = index + 1;
+    }
+    let ExprKind::List(items) = ast.root().kind() else {
+        panic!()
+    };
+    assert!(items.map(|expr| map[expr]).eq([1, 2]));
+    assert_eq!(map[ast.root()], 0);
+}
+
+#[test]
+#[should_panic(expected = "expression belongs to another AST")]
+fn a_map_rejects_a_matching_position_in_a_different_tree() {
+    let source = SourceText::new("[1, 1]");
+    let a = pair(&source);
+    let b = pair(&source);
+    let mut results = a.expr_map(None);
+    results[b.root()] = Some(1);
 }

@@ -10,23 +10,32 @@ use super::{Ast, BinaryOp, UnaryOp, storage};
 #[derive(Clone, Copy)]
 pub struct Expr<'a> {
     ast: &'a Ast,
-    node: &'a storage::Expr,
+    id: storage::Id,
 }
 
 impl<'a> Expr<'a> {
     pub(super) fn new(ast: &'a Ast, id: &storage::Id) -> Self {
-        Self {
-            ast,
-            node: &ast.tree[*id],
-        }
+        Self { ast, id: *id }
+    }
+
+    pub(super) fn index_in(self, ast: &Ast) -> usize {
+        assert!(
+            std::ptr::eq(self.ast, ast),
+            "expression belongs to another AST"
+        );
+        self.id.0
+    }
+
+    fn node(self) -> &'a storage::Expr {
+        &self.ast.tree[self.id]
     }
 
     pub fn range(self) -> TextRange {
-        self.node.range.clone()
+        self.node().range.clone()
     }
 
     pub(super) fn for_each_child(self, mut visit: impl FnMut(Self)) {
-        self.node
+        self.node()
             .kind
             .for_each_child(|id| visit(Expr::new(self.ast, id)));
     }
@@ -44,8 +53,9 @@ impl<'a> Expr<'a> {
 
         let ast = self.ast;
         let child = |node| Expr::new(ast, node);
-        match &self.node.kind {
-            Node::Identifier => ExprKind::Identifier(Identifier::new(ast, &self.node.range)),
+        let node = self.node();
+        match &node.kind {
+            Node::Identifier => ExprKind::Identifier(Identifier::new(ast, &node.range)),
             Node::Number => ExprKind::Number,
             Node::String(value) => ExprKind::String(Arc::clone(value)),
             Node::Boolean(value) => ExprKind::Boolean(*value),
@@ -101,7 +111,7 @@ impl<'a> Expr<'a> {
 
 impl fmt::Debug for Expr<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.node.fmt(f)
+        self.node().fmt(f)
     }
 }
 

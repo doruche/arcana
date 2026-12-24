@@ -28,6 +28,13 @@ Child expressions appear in source order.
 For example, the body of a `where` appears before its definition values.
 Declarations and field names are available on the enclosing expression.
 
+Use `ast.expr_map(initial)` to associate a value with each expression
+occurrence for the lifetime of a pass.
+Index the map with an expression view.
+Views obtained by different traversals of the same tree address the same
+slots, even when several expressions have identical spellings.
+The map rejects views from another tree.
+
 ```rust
 use arcana_syntax::ast::{Ast, ExprKind};
 
