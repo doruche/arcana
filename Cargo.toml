@@ -14,3 +14,4 @@ arcana-syntax = { path = "crates/arcana-syntax" }
 arcana-diagnostics = { path = "crates/arcana-diagnostics" }
 arcana-parser = { path = "crates/arcana-parser" }
 arcana-ir = { path = "crates/arcana-ir" }
+arcana-semantics = { path = "crates/arcana-semantics" }

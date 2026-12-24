@@ -1,0 +1,17 @@
+[package]
+name = "arcana-semantics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+arcana-diagnostics.workspace = true
+arcana-ir.workspace = true
+arcana-source.workspace = true
+arcana-syntax.workspace = true
+# Match the Unicode 17.0.0 tables used for identifier scanning.
+unicode-normalization = "=0.1.25"
+
+[dev-dependencies]
+arcana-parser.workspace = true
