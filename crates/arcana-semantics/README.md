@@ -40,8 +40,12 @@ This resolves forward references, self references and mutual recursion without
 visiting a definition at each use.
 A lambda's scope ends before the analyzer visits any arguments to a call.
 
-The analyzer uses the syntax tree's depth-first walk.
-It opens scopes on entry and builds expressions on exit.
+The first walk checks the whole tree and reserves binding IDs.
+Each lexical identifier in this tree has a distinct source range.
+A temporary table maps those ranges to the binding IDs for declarations
+and uses.
+
+After a successful check, a second walk lowers expressions on exit.
 A temporary `ExprMap` holds the IR ID for each lowered syntax occurrence.
 For example, a call reads the result of its callee and looks up each
 argument by its own syntax node.
@@ -61,9 +65,8 @@ A failed analysis returns diagnostics in source order.
 Each duplicate points back to the first occurrence in that scope or record.
 The analyzer keeps the first declaration visible while checking the remaining
 expressions, including every duplicate definition's value.
-After the first error it stops emitting IR expressions but continues to
-track scopes, resolve names and check field uniqueness throughout the unit.
-Only a successful analysis returns IR.
+An error prevents the second walk, so the analyzer never has to construct
+expressions with missing or invalid children.
 
 [Static semantics](../../reference/static-semantics.md) ·
 [Conformance examples](../../reference/conformance/README.md#static-semantics)

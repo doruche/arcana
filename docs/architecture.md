@@ -61,11 +61,15 @@ targets of source references.
 
 ### From syntax to IR
 
-`arcana-semantics` resolves names and builds an `arcana-ir::Unit` in the same
-depth-first walk.
+`arcana-semantics` checks the tree before lowering any expressions.
 Entering a lambda or `where` makes the whole set of declarations visible.
-Leaving a valid expression records its result in a temporary table keyed by
-syntax node.
+The checker reserves binding IDs and records the declaration selected by
+each lexical use.
+It collects diagnostics across the whole tree even after a failed lookup.
+
+Only a valid tree reaches lowering.
+In a second depth-first walk, leaving an expression records its IR ID
+in a temporary table keyed by syntax node.
 The parent reads these results by child identity.
 For example, a conditional reads its condition, consequent and alternative
 directly from the corresponding AST views.

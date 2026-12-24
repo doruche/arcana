@@ -2,7 +2,6 @@ use std::borrow::Cow;
 
 use arcana_diagnostics::Diagnostic;
 use arcana_ir::Name;
-use arcana_source::{SourceText, TextRange};
 use arcana_syntax::ast::Identifier;
 use unicode_normalization::UnicodeNormalization;
 
@@ -21,16 +20,13 @@ pub(super) fn name(identifier: Identifier<'_>) -> Name {
     }
 }
 
-pub(super) fn duplicate(
-    source: &SourceText,
-    role: &str,
-    repeated: Identifier<'_>,
-    first: &TextRange,
-) -> Diagnostic {
-    let original = source.slice(first.clone()).expect("valid identifier range");
+pub(super) fn duplicate(role: &str, repeated: Identifier<'_>, first: Identifier<'_>) -> Diagnostic {
     Diagnostic::error(
         format!("duplicate {role} '{}'", repeated.text()),
         repeated.range(),
     )
-    .with_note(format!("first {role} '{original}' is here"), first.clone())
+    .with_note(
+        format!("first {role} '{}' is here", first.text()),
+        first.range(),
+    )
 }
