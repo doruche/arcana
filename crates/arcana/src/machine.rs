@@ -6,10 +6,9 @@ mod equality;
 use std::sync::Arc;
 
 use arcana_ir::{BinaryOp, ExprKind, UnaryOp};
-use num_bigint::Sign;
-use num_traits::ToPrimitive;
 
 use crate::heap::{Cell, Data, Heap, Thunk};
+use crate::number::Arithmetic;
 use crate::units::{Site, Units};
 use crate::{Error, ErrorKind, List, Number, Record, Value, View};
 use equality::Comparison;
@@ -29,10 +28,13 @@ enum Frame {
     Select(Site, Arc<str>),
     Collection(Site, Thunk),
     Index(Site, List),
-    Unary(Site, UnaryOp),
+    Negate(Site),
+    Not(Site),
+    Decipher(Site),
     Binary(Site, BinaryOp, Thunk),
     Boolean(Site),
-    Numeric(Site, BinaryOp, Number),
+    Arithmetic(Site, Arithmetic, Number),
+    Order(Site, fn(&Number, &Number) -> bool, Number),
     CompareLeft(Box<Comparison>, Value),
     CompareRight(Box<Comparison>, Data),
 }
@@ -136,16 +138,19 @@ impl Machine<'_> {
                     .collect();
                 Return(Data::List(self.heap.collection_id(), List(items)))
             },
-            ExprKind::Prefix {
-                op: UnaryOp::Arcanum,
-                operand,
-            } => {
-                let payload = self.heap.delay(unit, child(*operand));
-                Return(Data::Arcanum(self.heap.arcanum(payload)))
-            },
             ExprKind::Prefix { op, operand } => {
-                self.stack.push(Frame::Unary(site, *op));
-                Eval(child(*operand))
+                let operand = child(*operand);
+                let frame = match op {
+                    UnaryOp::Arcanum => {
+                        let payload = self.heap.delay(unit, operand);
+                        return Ok(Return(Data::Arcanum(self.heap.arcanum(payload))));
+                    },
+                    UnaryOp::Negate => Frame::Negate(site),
+                    UnaryOp::Not => Frame::Not(site),
+                    UnaryOp::Decipher => Frame::Decipher(site),
+                };
+                self.stack.push(frame);
+                Eval(operand)
             },
             ExprKind::Binary { op, left, right } => {
                 self.stack.push(Frame::Binary(site, *op, child(*right)));
@@ -211,15 +216,30 @@ impl Machine<'_> {
                 Eval(index)
             },
             Frame::Index(site, list) => self.index(site, list, data)?,
-            Frame::Unary(site, op) => self.unary(site, op, data)?,
+            Frame::Negate(site) => Return(Data::Number(self.number(site, data)?.negated())),
+            Frame::Not(site) => match data {
+                Data::Boolean(value) => Return(Data::Boolean(!value)),
+                _ => return Err(self.mismatch(site, "Boolean operand", &data)),
+            },
+            Frame::Decipher(site) => match data {
+                Data::Arcanum(value) => Demand(value.payload()),
+                _ => return Err(self.mismatch(site, "Arcanum", &data)),
+            },
             Frame::Binary(site, op, right) => self.binary(site, op, data, right)?,
             Frame::Boolean(site) => match data {
                 Data::Boolean(_) => Return(data),
                 _ => return Err(self.mismatch(site, "Boolean operand", &data)),
             },
-            Frame::Numeric(site, op, left) => match data {
-                Data::Number(right) => self.numeric(site, op, left, right)?,
-                _ => return Err(self.mismatch(site, "number", &data)),
+            Frame::Arithmetic(site, op, left) => {
+                let right = self.number(site, data)?;
+                let result = left.arithmetic(op, &right).map_err(|message| {
+                    self.units.error(site, ErrorKind::DivisionByZero, message)
+                })?;
+                Return(Data::Number(result))
+            },
+            Frame::Order(site, compare, left) => {
+                let right = self.number(site, data)?;
+                Return(Data::Boolean(compare(&left, &right)))
             },
             Frame::CompareLeft(comparison, right) => {
                 self.stack.push(Frame::CompareRight(comparison, data));
@@ -271,41 +291,30 @@ impl Machine<'_> {
         )
     }
 
+    fn number(&self, site: Site, data: Data) -> Result<Number, Error> {
+        match data {
+            Data::Number(number) => Ok(number),
+            _ => Err(self.mismatch(site, "number", &data)),
+        }
+    }
+
     fn index(&self, site: Site, list: List, data: Data) -> Result<Control, Error> {
-        let Data::Number(index) = data else {
-            return Err(self.mismatch(site, "number", &data));
-        };
-        if !index.is_integer() || index.numerator().sign() == Sign::Minus {
+        let index = self.number(site, data)?;
+        if !index.is_nonnegative_integer() {
             return Err(self.units.error(
                 site,
                 ErrorKind::InvalidIndex,
                 "list index must be a nonnegative integer",
             ));
         }
-        let value = index
-            .numerator()
-            .to_usize()
-            .and_then(|i| list.get(i))
-            .ok_or_else(|| {
-                self.units.error(
-                    site,
-                    ErrorKind::IndexOutOfBounds,
-                    format!("index {index} outside list of length {}", list.len()),
-                )
-            })?;
+        let value = index.as_usize().and_then(|i| list.get(i)).ok_or_else(|| {
+            self.units.error(
+                site,
+                ErrorKind::IndexOutOfBounds,
+                format!("index {index} outside list of length {}", list.len()),
+            )
+        })?;
         Ok(Demand(value))
-    }
-
-    fn unary(&self, site: Site, op: UnaryOp, data: Data) -> Result<Control, Error> {
-        match (op, data) {
-            (UnaryOp::Negate, Data::Number(n)) => Ok(Return(Data::Number(n.negated()))),
-            (UnaryOp::Not, Data::Boolean(value)) => Ok(Return(Data::Boolean(!value))),
-            (UnaryOp::Decipher, Data::Arcanum(value)) => Ok(Demand(value.payload())),
-            (UnaryOp::Negate, other) => Err(self.mismatch(site, "number", &other)),
-            (UnaryOp::Not, other) => Err(self.mismatch(site, "Boolean operand", &other)),
-            (UnaryOp::Decipher, other) => Err(self.mismatch(site, "Arcanum", &other)),
-            (UnaryOp::Arcanum, _) => unreachable!("construction leaves its operand deferred"),
-        }
     }
 
     fn binary(
@@ -315,51 +324,31 @@ impl Machine<'_> {
         left: Data,
         right: Thunk,
     ) -> Result<Control, Error> {
+        use BinaryOp::*;
+
+        let number = |data| self.number(site, data);
         let frame = match op {
-            BinaryOp::And | BinaryOp::Or => {
+            And | Or => {
                 let Data::Boolean(value) = left else {
                     return Err(self.mismatch(site, "Boolean operand", &left));
                 };
-                if matches!((op, value), (BinaryOp::And, false) | (BinaryOp::Or, true)) {
+                if matches!((op, value), (And, false) | (Or, true)) {
                     return Ok(Return(left));
                 }
                 Frame::Boolean(site)
             },
-            BinaryOp::Equal | BinaryOp::NotEqual => {
-                Frame::CompareRight(Comparison::new(site, op == BinaryOp::NotEqual), left)
-            },
-            _ => {
-                let Data::Number(number) = left else {
-                    return Err(self.mismatch(site, "number", &left));
-                };
-                Frame::Numeric(site, op, number)
-            },
+            Equal | NotEqual => Frame::CompareRight(Comparison::new(site, op == NotEqual), left),
+            Add => Frame::Arithmetic(site, Arithmetic::Add, number(left)?),
+            Subtract => Frame::Arithmetic(site, Arithmetic::Subtract, number(left)?),
+            Multiply => Frame::Arithmetic(site, Arithmetic::Multiply, number(left)?),
+            Divide => Frame::Arithmetic(site, Arithmetic::Divide, number(left)?),
+            Remainder => Frame::Arithmetic(site, Arithmetic::Remainder, number(left)?),
+            Less => Frame::Order(site, Number::lt, number(left)?),
+            LessEqual => Frame::Order(site, Number::le, number(left)?),
+            Greater => Frame::Order(site, Number::gt, number(left)?),
+            GreaterEqual => Frame::Order(site, Number::ge, number(left)?),
         };
         self.stack.push(frame);
         Ok(Eval(right))
-    }
-
-    fn numeric(
-        &self,
-        site: Site,
-        op: BinaryOp,
-        left: Number,
-        right: Number,
-    ) -> Result<Control, Error> {
-        let result = match op {
-            BinaryOp::Less => Data::Boolean(left < right),
-            BinaryOp::LessEqual => Data::Boolean(left <= right),
-            BinaryOp::Greater => Data::Boolean(left > right),
-            BinaryOp::GreaterEqual => Data::Boolean(left >= right),
-            _ => Data::Number(left.arithmetic(op, &right).ok_or_else(|| {
-                let message = if op == BinaryOp::Remainder {
-                    "remainder by zero"
-                } else {
-                    "division by zero"
-                };
-                self.units.error(site, ErrorKind::DivisionByZero, message)
-            })?),
-        };
-        Ok(Return(result))
     }
 }
