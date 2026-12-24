@@ -66,11 +66,12 @@ Pass the source, finished tree and root ID to `Ast::from_storage`.
 The flat storage keeps formatting and destruction independent of syntax depth.
 The IDs are local to one tree and private to the construction interface.
 
-Producers must use the same source throughout construction.
-Each range must select the intended spelling at UTF-8 character boundaries.
-Child ranges must lie inside the parent, and members must retain source order
-and duplicate occurrences.
-The producer is responsible for matching node kinds and grouping to the input.
-The constructors rely on this contract.
-Reading a malformed range can panic, and an incorrect but in-bounds range
-can yield unrelated text.
+`Ast::from_storage` checks that the nodes form one tree.
+It checks that each expression and name has a nonempty UTF-8 range and that
+the parts of a node follow source order inside the parent.
+Source reference contents may be empty.
+Invalid structure is a producer error and causes a panic during construction.
+
+The producer must still use IDs from the same tree and match all nodes,
+spellings, decoded values and grouping to the supplied source.
+An in-bounds ID from another tree can select an unrelated node.

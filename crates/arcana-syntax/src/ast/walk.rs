@@ -1,4 +1,4 @@
-use super::storage::{ExprKind, Id};
+use super::storage::{Id, Part};
 use super::{Ast, Expr};
 
 /// A depth-first visit, with direct children between entry and exit.
@@ -8,66 +8,30 @@ pub enum Event<'a> {
     Exit(Expr<'a>),
 }
 
+// Store only the local ID on the stack. All views borrow the same AST.
+enum Pending {
+    Enter(Id),
+    Exit(Id),
+}
+
 impl Ast {
     /// Visit each expression on entry and exit. Siblings are in source order,
     /// including a where expression's body before its definitions.
     pub fn walk(&self) -> impl Iterator<Item = Event<'_>> {
-        let mut stack = vec![Event::Enter(self.root())];
-        std::iter::from_fn(move || {
-            let event = stack.pop()?;
-            if let Event::Enter(expr) = event {
-                stack.push(Event::Exit(expr));
+        let mut stack = vec![Pending::Enter(self.root)];
+        std::iter::from_fn(move || match stack.pop()? {
+            Pending::Enter(id) => {
+                stack.push(Pending::Exit(id));
                 let start = stack.len();
-                expr.for_each_child(|child| stack.push(Event::Enter(child)));
+                self.tree[id].kind.for_each_part(|part| {
+                    if let Part::Expr(child) = part {
+                        stack.push(Pending::Enter(child));
+                    }
+                });
                 stack[start..].reverse();
-            }
-            Some(event)
+                Some(Event::Enter(Expr::new(self, &id)))
+            },
+            Pending::Exit(id) => Some(Event::Exit(Expr::new(self, &id))),
         })
-    }
-}
-
-impl ExprKind {
-    pub(super) fn for_each_child(&self, mut visit: impl FnMut(&Id)) {
-        match self {
-            Self::Identifier
-            | Self::Number
-            | Self::String(_)
-            | Self::Boolean(_)
-            | Self::Null
-            | Self::SourceRef { .. } => {},
-            Self::Group(inner) => visit(inner),
-            Self::List(items) => items.iter().for_each(visit),
-            Self::Record(fields) => fields.iter().for_each(|field| visit(&field.value)),
-            Self::Prefix { operand, .. } => visit(operand),
-            Self::Binary { left, right, .. } => {
-                visit(left);
-                visit(right);
-            },
-            Self::Call { callee, arguments } => {
-                visit(callee);
-                arguments.iter().for_each(visit);
-            },
-            Self::FieldAccess { record, .. } => visit(record),
-            Self::Index { collection, index } => {
-                visit(collection);
-                visit(index);
-            },
-            Self::Lambda { body, .. } => visit(body),
-            Self::If {
-                condition,
-                consequent,
-                alternative,
-            } => {
-                visit(condition);
-                visit(consequent);
-                visit(alternative);
-            },
-            Self::Where { body, definitions } => {
-                visit(body);
-                definitions
-                    .iter()
-                    .for_each(|definition| visit(&definition.value));
-            },
-        }
     }
 }

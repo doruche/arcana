@@ -33,12 +33,15 @@ impl fmt::Debug for Ast {
 }
 
 impl Ast {
-    /// Takes ownership of the tree without repeating the producer's checks.
+    /// Takes ownership of one tree and checks its structure and byte ranges.
+    /// The producer is responsible for matching the syntax to the source.
     ///
-    /// The producer must supply the original source and uphold the range
-    /// and structure requirements of [`storage`]. Invalid ranges can cause
-    /// a panic when a view reads the corresponding text.
+    /// # Panics
+    ///
+    /// Panics for invalid UTF-8 ranges, out-of-order parts or nodes that
+    /// do not form one tree with children allocated before their parent.
     pub fn from_storage(source: &SourceText, tree: storage::Tree, root: storage::Id) -> Self {
+        tree.check(source, root);
         Self {
             source: source.clone(),
             tree,
