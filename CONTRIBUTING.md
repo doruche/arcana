@@ -1,5 +1,7 @@
 # Contributing to Arcana
 
+See [Testing](docs/testing.md) for workspace checks and focused test runs.
+
 ## Commits
 
 Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
@@ -19,11 +21,20 @@ Mark a breaking change with `!` immediately before the colon or with a
 
 ## Documentation
 
-Each crate has a README at its root.
-Keep documentation specific to that crate alongside it, using a crate-local
-`docs/` directory when a topic needs its own page.
-Use the repository's `docs/` directory for architecture, cross-crate behavior,
-and other project-wide topics.
+The [language reference](reference/README.md) defines observable behavior.
+When resolving an open question, update its chapter, remove the question
+and add or revise the corresponding conformance examples.
+
+Keep workspace navigation and cross-crate behavior in
+[the implementation docs](docs/README.md).
+Use each crate's README for its purpose, usage and public guarantees.
+Move implementation details into that crate's `docs/` when they need a
+separate page.
+Document individual API contracts and examples on the Rust items.
+
+Library READMEs also serve as Rustdoc crate pages.
+Keep repository-relative links in the implementation docs, since those
+paths do not exist in generated Rustdoc.
 
 ## Markdown
 

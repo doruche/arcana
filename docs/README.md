@@ -1,0 +1,36 @@
+# Arcana implementation
+
+The [Rust library](../crates/arcana/README.md) evaluates source text or
+a local file on demand.
+The [CLI](../crates/arcana-cli/README.md) checks or inspects one source
+unit without evaluating it.
+
+[Architecture](architecture.md) traces the data shared between crates.
+[Testing](testing.md) lists the workspace checks and where to add tests.
+The [language reference](../reference/README.md) defines program behavior.
+
+## Workspace
+
+| Crate | Responsibility |
+| --- | --- |
+| [`arcana-source`](../crates/arcana-source/README.md) | UTF-8 text, byte ranges and line positions |
+| [`arcana-diagnostics`](../crates/arcana-diagnostics/README.md) | Diagnostics, notes and display |
+| [`arcana-syntax`](../crates/arcana-syntax/README.md) | Tokens, operators and syntax trees |
+| [`arcana-parser`](../crates/arcana-parser/README.md) | [Scanning and grouping expressions](../crates/arcana-parser/docs/parsing.md) |
+| [`arcana-ir`](../crates/arcana-ir/README.md) | Checked expressions and bindings |
+| [`arcana-semantics`](../crates/arcana-semantics/README.md) | [Static checks and lowering to IR](../crates/arcana-semantics/docs/analysis.md) |
+| [`arcana`](../crates/arcana/README.md) | [Loading source units](../crates/arcana/docs/source-units.md) and [evaluating on demand](../crates/arcana/docs/evaluation.md) |
+| [`arcana-cli`](../crates/arcana-cli/README.md) | Command-line input, inspection and reporting |
+
+Build the library API docs with `cargo doc --workspace --locked --no-deps`.
+Open `target/doc/arcana/index.html` for the observation API.
+
+## Current limits
+
+- The CLI has no execution or interactive mode.
+  The [route example](../crates/arcana/examples/route.rs) uses the Rust API.
+- File loading uses the process's filesystem access and provides no sandbox
+  or atomic snapshot.
+- An evaluation retains units, scopes and heap cells until dropped.
+  There is no cancellation or step budget, so a demand can diverge or
+  exhaust memory.

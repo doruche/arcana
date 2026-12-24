@@ -11,10 +11,10 @@ Select exactly one mode.
 | `--emit ir` | Static analysis | Resolved expressions and bindings |
 
 ```sh
-cargo run --bin arcana -- --help
-cargo run --bin arcana -- --check example.arc
-printf '城市 <= <=猫>' | cargo run --quiet --bin arcana -- --emit tokens -
-printf 'x where { x = 1 }' | cargo run --quiet --bin arcana -- --emit ir -
+cargo run --locked --bin arcana -- --help
+printf 'x where { x = y, y = 42 }' | cargo run --quiet --locked --bin arcana -- --check -
+printf '城市 <= <=猫>' | cargo run --quiet --locked --bin arcana -- --emit tokens -
+printf 'x where { x = 1 }' | cargo run --quiet --locked --bin arcana -- --emit ir -
 ```
 
 ## Inspection
