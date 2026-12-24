@@ -249,3 +249,25 @@ fn failure_to_locate_a_path_does_not_reserve_a_canonical_target() {
         assert_eq!(read(2).unwrap_err().kind(), ErrorKind::Io);
     }
 }
+
+#[test]
+fn locating_a_deferred_field_reports_its_own_unit_and_does_not_open_its_target() {
+    let files = Files::new();
+    files.write("lib/group", "{ item: <./later> }");
+    let mut eval = files.entry("<./lib/group>");
+    let View::Record(group) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let value = group.get("item").unwrap();
+    let origin = eval.origin(value).unwrap();
+    assert_eq!(
+        origin.path().unwrap(),
+        files.path("lib/group").canonicalize().unwrap()
+    );
+    assert_eq!(
+        origin.source_text().slice(origin.range()),
+        Some("<./later>")
+    );
+    files.write("lib/later", "true");
+    assert!(matches!(eval.observe(value), Ok(View::Boolean(true))));
+}

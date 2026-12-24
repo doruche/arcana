@@ -17,11 +17,13 @@ See the [language rules](../../../reference/dynamic-semantics.md).
 | `Data` | A result whose outer kind has been established |
 | `View` | The part of that result available to a consumer |
 | `Identity` | The fresh name carried by one Arcanum construction |
+| `CollectionId` | A key for tracking a record or list through aliases |
 
 The machine returns [`Data`](../src/value.rs) to `Evaluation::observe`.
-Conversion to `View` hides a function's closure and the internal IDs used to
-compare collections.
-Member handles and Arcanum identities pass through unchanged.
+Conversion to `View` hides a function's closure.
+Member handles, Arcanum identities and collection keys pass through unchanged.
+A consumer can use collection keys to stop at back edges.
+Only Arcanum identity determines language equality directly.
 
 Two calls can evaluate the same site in the same environment and still
 produce distinct results.
@@ -151,7 +153,7 @@ depth before appending the next member.
 If comparison or a member demand fails, the comparison adds a note such as
 `while comparing .a[1]` at the equality expression.
 
-The expanded set uses private collection IDs.
+The expanded set uses collection IDs.
 These follow constructed records and lists through aliases, including the
 initial pair of operands which might have no shared cell of their own.
 Using cell locations would miss a back edge through a computation that

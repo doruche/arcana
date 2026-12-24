@@ -76,7 +76,7 @@ impl Machine<'_> {
     // An outer value can already be ready when accessing a field, element,
     // argument or payload starts a new demand in a different unit.
     fn demand_from(&mut self, site: Site, value: Value, message: &'static str) -> Control {
-        if site.unit != self.heap.unit(value) {
+        if site.unit != self.heap.site(value).unit {
             self.stack.push(Frame::Context(site, message));
         }
         Demand(value)
@@ -147,14 +147,20 @@ impl Machine<'_> {
                         (field.name.normalized.clone(), value)
                     })
                     .collect();
-                Return(Data::Record(self.heap.collection_id(), Record(fields)))
+                Return(Data::Record(Record {
+                    id: self.heap.collection_id(),
+                    fields,
+                }))
             },
             ExprKind::List(items) => {
                 let items = items
                     .iter()
                     .map(|&id| self.heap.delay(self.units, child(id)))
                     .collect();
-                Return(Data::List(self.heap.collection_id(), List(items)))
+                Return(Data::List(List {
+                    id: self.heap.collection_id(),
+                    items,
+                }))
             },
             ExprKind::Prefix { op, operand } => {
                 let operand = child(*operand);
@@ -215,7 +221,7 @@ impl Machine<'_> {
                 _ => return Err(self.mismatch(caller.site, "function", &data)),
             },
             Frame::Select(site, name) => {
-                let Data::Record(_, fields) = data else {
+                let Data::Record(fields) = data else {
                     return Err(self.mismatch(site, "record", &data));
                 };
                 let field = fields.get(&name).ok_or_else(|| {
@@ -228,7 +234,7 @@ impl Machine<'_> {
                 self.demand_from(site, field, "field selected here")
             },
             Frame::Collection(site, index) => {
-                let Data::List(_, list) = data else {
+                let Data::List(list) = data else {
                     return Err(self.mismatch(site, "list", &data));
                 };
                 self.stack.push(Frame::Index(site, list));

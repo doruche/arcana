@@ -209,3 +209,59 @@ fn values_remain_bound_to_their_original_evaluation() {
         Ok(View::Boolean(false))
     ));
 }
+
+#[test]
+fn collection_keys_track_aliases_across_computations_and_distinguish_equal_constructions() {
+    let source = "[r, if true then r else null, {}, {}, xs] where {
+        r = { back: xs }, xs = [r, xs],
+    }";
+    let keys = || {
+        let (mut eval, View::List(items)) = root(source) else {
+            panic!()
+        };
+        let [record, alias, left, right] = [0, 1, 2, 3].map(|i| {
+            let View::Record(r) = eval.observe(items.get(i).unwrap()).unwrap() else {
+                panic!()
+            };
+            r
+        });
+        let View::List(xs) = eval.observe(record.get("back").unwrap()).unwrap() else {
+            panic!()
+        };
+        let View::List(back) = eval.observe(xs.get(1).unwrap()).unwrap() else {
+            panic!()
+        };
+        assert_eq!(record.id(), alias.id());
+        assert_eq!(xs.id(), back.id());
+        [items.id(), record.id(), left.id(), right.id(), xs.id()]
+    };
+    let ids: HashSet<_> = keys().into_iter().chain(keys()).collect();
+    assert_eq!(ids.len(), 10);
+}
+
+#[test]
+fn origins_preserve_the_deferred_expression_even_after_a_failed_observation() {
+    let (mut eval, View::Record(fields)) =
+        root("\u{feff}{\r\n  城市: f(0), alias: x } where { f = |n| 1 / n, x = 42 }")
+    else {
+        panic!()
+    };
+    let value = fields.get("城市").unwrap();
+    let call = eval.origin(value).unwrap();
+    assert_eq!(call.to_string(), "<memory>:2:7");
+    assert!(call.path().is_none());
+    assert_eq!(call.source_text().slice(call.range()), Some("f(0)"));
+    assert_eq!(
+        eval.observe(value).unwrap_err().kind(),
+        ErrorKind::DivisionByZero
+    );
+    assert_eq!(eval.origin(value).unwrap().range(), call.range());
+    let alias = eval.origin(fields.get("alias").unwrap()).unwrap();
+    drop(eval);
+    assert_eq!(alias.source_text().slice(alias.range()), Some("42"));
+    let other = evaluate("false").unwrap();
+    assert_eq!(
+        other.origin(value).unwrap_err().kind(),
+        ErrorKind::ForeignValue
+    );
+}

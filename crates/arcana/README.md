@@ -48,8 +48,16 @@ failures.
 A handle from another evaluation yields `ForeignValue`.
 The route example follows a cycle using Arcanum identities.
 Run it with `cargo run --locked -p arcana --example route`.
-A record or list can itself be recursive, so tracking Arcanum identities
-alone suffices only for particular data models.
+Records and lists can also be recursive.
+Use `Record::id` and `List::id` to detect a collection already on the current
+path without conflating it with a structurally equal collection.
+A traversal that produces fresh collections can still diverge.
+
+`Evaluation::origin` gives the source range of a handle's computation without
+evaluating it.
+For a field such as `answer: f(42)` this locates the call.
+For `answer: x` it can locate the expression bound to `x` since a lexical
+reference can reuse its handle.
 
 ## Files and lifetime
 

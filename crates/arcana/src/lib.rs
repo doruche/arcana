@@ -15,8 +15,9 @@ use arcana_source::SourceText;
 
 pub use error::{Error, ErrorContext, ErrorKind};
 use heap::Heap;
-pub use heap::Value;
+pub use heap::{CollectionId, Value};
 pub use number::Number;
+pub use units::Origin;
 use units::{UnitId, Units};
 pub use value::{Arcanum, Identity, List, Record, View};
 
@@ -95,6 +96,17 @@ impl Evaluation {
     /// Returns a handle to the entry's result without evaluating it.
     pub fn root(&self) -> Value {
         self.root
+    }
+
+    /// Locates the expression associated with a handle without demanding it.
+    /// A reference can reuse its binding's handle, in which case this points
+    /// to the binding's computation. The origin survives success and failure.
+    /// A handle from another evaluation yields [`ErrorKind::ForeignValue`].
+    pub fn origin(&self, value: Value) -> Result<Origin, Error> {
+        if !self.heap.owns(value) {
+            return Err(Error::foreign_value());
+        }
+        Ok(self.units.origin(self.heap.site(value)))
     }
 
     /// Demands the outer value. Members in the returned view are handles

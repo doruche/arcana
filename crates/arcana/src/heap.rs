@@ -28,10 +28,21 @@ impl fmt::Debug for Value {
     }
 }
 
-/// Tracks a constructed collection through aliases during structural equality.
-/// This is private to the evaluator and never appears in a consumer view.
+/// Opaque key for tracking a single record or list construction during traversal.
+/// Aliases have the same key, even through different computations.
+/// Independent constructions and distinct evaluations have different keys.
+/// Arcana compares collections structurally, regardless of their keys.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct CollectionId(u64);
+pub struct CollectionId {
+    owner: Owner,
+    serial: u64,
+}
+
+impl fmt::Debug for CollectionId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CollectionId").finish_non_exhaustive()
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Env(Option<usize>);
@@ -124,7 +135,10 @@ impl Heap {
     }
 
     pub fn collection_id(&mut self) -> CollectionId {
-        let id = CollectionId(self.next_collection);
+        let id = CollectionId {
+            owner: self.owner,
+            serial: self.next_collection,
+        };
         self.next_collection = self
             .next_collection
             .checked_add(1)
@@ -144,9 +158,9 @@ impl Heap {
         }
     }
 
-    pub fn unit(&self, value: Value) -> UnitId {
+    pub fn site(&self, value: Value) -> Site {
         debug_assert!(self.owns(value));
-        self.cells[value.location].site.unit
+        self.cells[value.location].site
     }
 
     pub fn demand(&mut self, value: Value) -> Demand {

@@ -111,11 +111,11 @@ impl Machine<'_> {
             // Even (x, x) must be expanded once, since a member can fail.
             // Track the returned collections, including the initial pair.
             // A different computation can return the very same collection.
-            (Data::Record(i, a), Data::Record(j, b)) => {
-                !comparison.expanded.insert((*i, *j)) || comparison.records(a, b)
+            (Data::Record(a), Data::Record(b)) => {
+                !comparison.expanded.insert((a.id(), b.id())) || comparison.records(a, b)
             },
-            (Data::List(i, a), Data::List(j, b)) => {
-                if !comparison.expanded.insert((*i, *j)) {
+            (Data::List(a), Data::List(b)) => {
+                if !comparison.expanded.insert((a.id(), b.id())) {
                     true
                 } else if a.len() == b.len() {
                     comparison.schedule(

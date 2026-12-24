@@ -3,6 +3,7 @@
 mod files;
 
 use std::collections::HashMap;
+use std::fmt;
 use std::ops::Index;
 use std::path::Path;
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use arcana_ir::{Expr, ExprId, Unit};
 use arcana_parser::Parser;
 use arcana_resolver::Resolver;
 use arcana_semantics::analyze;
-use arcana_source::SourceText;
+use arcana_source::{SourceText, TextRange};
 
 use crate::{Error, ErrorKind};
 
@@ -24,6 +25,49 @@ pub(crate) struct UnitId(usize);
 pub(crate) struct Site {
     pub unit: UnitId,
     pub expr: ExprId,
+}
+
+/// The source of a deferred computation, retained independently of the evaluation.
+/// Display shows the file name, line and column of the expression's start.
+#[derive(Clone)]
+pub struct Origin {
+    path: Option<Arc<Path>>,
+    text: SourceText,
+    range: TextRange,
+}
+
+impl Origin {
+    /// The canonical source file, or `None` for an in-memory entry.
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// The complete source containing this expression.
+    pub fn source_text(&self) -> &SourceText {
+        &self.text
+    }
+
+    /// The expression's half-open byte range in [`Self::source_text`].
+    pub fn range(&self) -> TextRange {
+        self.range.clone()
+    }
+}
+
+impl fmt::Display for Origin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let path = self.path().unwrap_or_else(|| Path::new("<memory>"));
+        let start = self
+            .text
+            .position(self.range.start)
+            .expect("checked expression");
+        write!(f, "{}:{}:{}", path.display(), start.line, start.column)
+    }
+}
+
+impl fmt::Debug for Origin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
 }
 
 struct Source {
@@ -83,6 +127,15 @@ impl Units {
         let id = UnitId(self.loaded.len());
         self.loaded.push(Source { path, code });
         Ok(id)
+    }
+
+    pub fn origin(&self, site: Site) -> Origin {
+        let source = &self.loaded[site.unit.0];
+        Origin {
+            path: source.path.clone(),
+            text: source.code.source().clone(),
+            range: source.code[site.expr].range.clone(),
+        }
     }
 
     pub fn context(&self, error: Error, site: Site, message: impl Into<String>) -> Error {
