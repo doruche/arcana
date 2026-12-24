@@ -1,4 +1,4 @@
-use crate::Position;
+use crate::{Position, TextRange};
 
 // Limit the prefix counted per diagnostic on long lines.
 const STRIDE: usize = 1024;
@@ -43,6 +43,16 @@ impl LineIndex {
             starts,
             checkpoints,
         }
+    }
+
+    pub(super) fn range(&self, text: &str, line: usize) -> Option<TextRange> {
+        let start = *self.starts.get(line.checked_sub(1)?)?;
+        let end = match self.starts.get(line) {
+            Some(&next) if text[start..next].ends_with("\r\n") => next - 2,
+            Some(&next) => next - 1,
+            None => text.len(),
+        };
+        Some(start..end)
     }
 
     /// The caller validates the byte offset against the indexed text.

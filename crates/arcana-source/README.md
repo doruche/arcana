@@ -30,3 +30,8 @@ marks.
 A leading UTF-8 signature occupies zero columns.
 LF, CRLF, and CR each advance one line.
 Both bytes of CRLF denote the end of the preceding line.
+
+`source.line_range(line)` returns the original byte range of one line.
+It excludes the initial signature and the line terminator.
+The empty input has one empty line, and a final line terminator adds
+an empty line at EOF.

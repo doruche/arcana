@@ -87,3 +87,27 @@ fn long_lines_match_scalar_counting_at_every_byte_including_crlf() {
     }
     assert!(positions.is_empty());
 }
+
+#[test]
+fn line_ranges_address_original_bytes_without_bom_or_terminators() {
+    for (input, lines) in [
+        ("\u{feff}城市\r\n\rx\ny\r", &["城市", "", "x", "y", ""][..]),
+        ("\u{feff}", &[""]),
+        ("", &[""]),
+        ("\n\nabc", &["", "", "abc"]),
+    ] {
+        let text = SourceText::new(input);
+        for (index, &expected) in lines.iter().enumerate() {
+            let line = index + 1;
+            let range = text.line_range(line).unwrap();
+            assert_eq!(
+                text.position(range.start),
+                Some(Position { line, column: 1 })
+            );
+            assert_eq!(text.slice(range), Some(expected));
+        }
+        for missing in [0, lines.len() + 1, usize::MAX] {
+            assert!(text.line_range(missing).is_none());
+        }
+    }
+}

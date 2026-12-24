@@ -60,11 +60,20 @@ impl SourceText {
         if !text.is_char_boundary(offset) {
             return None;
         }
-        let index = self
-            .inner
+        Some(self.lines().position(text, offset))
+    }
+
+    /// The byte range of a one-based source line, excluding its terminator and
+    /// the optional initial signature. A final newline starts an empty line.
+    /// Returns `None` for line zero and for lines beyond the end of the input.
+    pub fn line_range(&self, line: usize) -> Option<TextRange> {
+        self.lines().range(self.as_str(), line)
+    }
+
+    fn lines(&self) -> &LineIndex {
+        self.inner
             .line_index
-            .get_or_init(|| LineIndex::new(text, self.content_start()));
-        Some(index.position(text, offset))
+            .get_or_init(|| LineIndex::new(self.as_str(), self.content_start()))
     }
 
     /// Byte offset of the first character after the optional UTF-8 signature.
