@@ -1,17 +1,18 @@
 #![doc = include_str!("../README.md")]
 
 mod names;
+mod scopes;
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use arcana_diagnostics::Diagnostic;
 use arcana_ir::builder::Builder;
-use arcana_ir::{BindingId, BindingKind, ExprId, ExprKind, Field, Unit};
+use arcana_ir::{BindingKind, ExprId, ExprKind, Field, Unit};
 use arcana_source::{SourceText, TextRange};
-use arcana_syntax::ast::{self, Ast, ExprKind as Syntax};
+use arcana_syntax::ast::{self, Ast, Event, ExprKind as Syntax};
 
 use names::{duplicate, name, normalize};
+use scopes::Scopes;
 
 /// Check an entire parsed unit, including all deferred expressions.
 ///
@@ -21,12 +22,33 @@ pub fn analyze<'src>(ast: &Ast<'src>) -> Result<Unit<'src>, Vec<Diagnostic>> {
     let mut analyzer = Analyzer {
         source: ast.source(),
         ir: Builder::new(ast.source()),
-        scopes: Vec::new(),
+        scopes: Scopes::default(),
         errors: Vec::new(),
     };
-    let root = analyzer.expression(ast.root());
+
+    // Entry records where this expression's child results will begin.
+    // Exit replaces those results with one ID, or None after an error.
+    let mut starts = Vec::new();
+    let mut results = Vec::new();
+    for event in ast.walk() {
+        match event {
+            Event::Enter(expr) => {
+                starts.push(results.len());
+                analyzer.enter(expr);
+            },
+            Event::Exit(expr) => {
+                let start = starts.pop().expect("matching entry");
+                let result = analyzer.lower(expr, &results[start..]);
+                results.truncate(start);
+                results.push(result);
+            },
+        }
+    }
     if analyzer.errors.is_empty() {
-        Ok(analyzer.ir.finish(root.expect("valid root")))
+        let [Some(root)] = results[..] else {
+            unreachable!("one complete expression")
+        };
+        Ok(analyzer.ir.finish(root))
     } else {
         // Declarations in a trailing where block are visited before its body.
         analyzer.errors.sort_by_key(|error| error.range.start);
@@ -34,23 +56,58 @@ pub fn analyze<'src>(ast: &Ast<'src>) -> Result<Unit<'src>, Vec<Diagnostic>> {
     }
 }
 
-type Scope = HashMap<Arc<str>, (BindingId, TextRange)>;
-
 struct Analyzer<'src> {
     source: &'src SourceText<'src>,
     ir: Builder<'src>,
-    scopes: Vec<Scope>,
+    scopes: Scopes,
     errors: Vec<Diagnostic>,
 }
 
 impl<'src> Analyzer<'src> {
-    // Missing children can only occur on paths that discard the builder.
-    // Visit all siblings before propagating a missing ID.
-    fn expression(&mut self, expr: ast::Expr<'_>) -> Option<ExprId> {
+    fn enter(&mut self, expr: ast::Expr<'_>) {
+        match expr.kind() {
+            Syntax::Lambda { parameters, .. } => self.declare(parameters, "parameter"),
+            Syntax::Where { definitions, .. } => {
+                self.declare(definitions.map(|d| d.name()), "definition");
+            },
+            _ => {},
+        }
+    }
+
+    fn declare<'a>(
+        &mut self,
+        declarations: impl ExactSizeIterator<Item = ast::Identifier<'a>>,
+        role: &str,
+    ) {
+        self.scopes.enter(declarations.len());
+        for identifier in declarations {
+            let key = name(identifier);
+            let normalized = key.normalized.clone();
+            let id = self.ir.declare(key);
+            if let Err(first) = self.scopes.insert(normalized, identifier.range(), id) {
+                self.errors
+                    .push(duplicate(self.source, role, identifier, &first));
+            }
+        }
+    }
+
+    // All direct children have been visited, even if some failed. Close
+    // lexical scopes and check field names before propagating missing IDs.
+    fn lower(&mut self, expr: ast::Expr<'_>, children: &[Option<ExprId>]) -> Option<ExprId> {
         let range = expr.range();
         let kind = match expr.kind() {
-            Syntax::Group(inner) => return self.expression(inner),
-            Syntax::Identifier(identifier) => ExprKind::Reference(self.resolve(identifier)?),
+            Syntax::Group(_) => return children[0],
+            Syntax::Identifier(identifier) => {
+                let key = normalize(identifier.text());
+                let Some(binding) = self.scopes.lookup(&key) else {
+                    self.errors.push(Diagnostic::error(
+                        format!("unbound name '{}'", identifier.text()),
+                        range,
+                    ));
+                    return None;
+                };
+                ExprKind::Reference(binding)
+            },
             Syntax::Number => ExprKind::Integer(self.text(&range)),
             Syntax::String(value) => ExprKind::String(value),
             Syntax::Boolean(value) => ExprKind::Boolean(value),
@@ -62,98 +119,62 @@ impl<'src> Analyzer<'src> {
                     content_range,
                 }
             },
-            Syntax::List(items) => ExprKind::List(self.expressions(items)),
-            Syntax::Record(fields) => ExprKind::Record(self.record(fields)),
-            Syntax::Prefix { op, operand } => ExprKind::Prefix {
+            Syntax::List(_) => ExprKind::List(children.iter().copied().collect::<Option<_>>()?),
+            Syntax::Record(fields) => ExprKind::Record(self.record(fields, children)),
+            Syntax::Prefix { op, .. } => ExprKind::Prefix {
                 op,
-                operand: self.expression(operand)?,
+                operand: children[0]?,
             },
-            Syntax::Binary { op, left, right } => {
-                let left = self.expression(left);
-                let right = self.expression(right);
-                ExprKind::Binary {
-                    op,
-                    left: left?,
-                    right: right?,
-                }
+            Syntax::Binary { op, .. } => ExprKind::Binary {
+                op,
+                left: children[0]?,
+                right: children[1]?,
             },
-            Syntax::Call { callee, arguments } => {
-                let callee = self.expression(callee);
-                let arguments = self.expressions(arguments);
-                ExprKind::Call {
-                    callee: callee?,
-                    arguments,
-                }
+            Syntax::Call { .. } => ExprKind::Call {
+                callee: children[0]?,
+                arguments: children[1..].iter().copied().collect::<Option<_>>()?,
             },
-            Syntax::FieldAccess {
-                record,
-                name: field,
-            } => ExprKind::FieldAccess {
-                record: self.expression(record)?,
+            Syntax::FieldAccess { name: field, .. } => ExprKind::FieldAccess {
+                record: children[0]?,
                 name: name(field),
             },
-            Syntax::Index { collection, index } => {
-                let collection = self.expression(collection);
-                let index = self.expression(index);
-                ExprKind::Index {
-                    collection: collection?,
-                    index: index?,
-                }
+            Syntax::Index { .. } => ExprKind::Index {
+                collection: children[0]?,
+                index: children[1]?,
             },
-            Syntax::Lambda { parameters, body } => {
-                let parameters = self.enter(parameters, "parameter");
+            Syntax::Lambda { .. } => {
+                let parameters = self.scopes.exit();
                 for &id in &parameters {
                     self.ir.bind(id, BindingKind::Parameter);
                 }
-                let body = self.expression(body);
-                self.scopes.pop();
                 ExprKind::Lambda {
                     parameters,
-                    body: body?,
+                    body: children[0]?,
                 }
             },
-            Syntax::If {
-                condition,
-                consequent,
-                alternative,
-            } => {
-                let condition = self.expression(condition);
-                let consequent = self.expression(consequent);
-                let alternative = self.expression(alternative);
-                ExprKind::If {
-                    condition: condition?,
-                    consequent: consequent?,
-                    alternative: alternative?,
-                }
+            Syntax::If { .. } => ExprKind::If {
+                condition: children[0]?,
+                consequent: children[1]?,
+                alternative: children[2]?,
             },
-            Syntax::Where { body, definitions } => {
-                // All names are visible in the body and in every right-hand side.
-                let names = definitions.clone().map(|definition| definition.name());
-                let ids = self.enter(names, "definition");
-                let body = self.expression(body);
-                for (&id, definition) in ids.iter().zip(definitions) {
-                    if let Some(value) = self.expression(definition.value()) {
-                        self.ir.bind(id, BindingKind::Definition { value });
-                    }
+            Syntax::Where { .. } => {
+                let definitions = self.scopes.exit();
+                for (&id, &child) in definitions.iter().zip(&children[1..]) {
+                    self.ir.bind(id, BindingKind::Definition { value: child? });
                 }
-                self.scopes.pop();
                 ExprKind::Where {
-                    body: body?,
-                    definitions: ids,
+                    body: children[0]?,
+                    definitions,
                 }
             },
         };
         Some(self.ir.expression(range, kind))
     }
 
-    fn expressions(&mut self, items: ast::Expressions<'_>) -> Vec<ExprId> {
-        items.filter_map(|item| self.expression(item)).collect()
-    }
-
-    fn record(&mut self, fields: ast::Fields<'_>) -> Vec<Field> {
+    fn record(&mut self, fields: ast::Fields<'_>, children: &[Option<ExprId>]) -> Vec<Field> {
         let mut seen = HashMap::with_capacity(fields.len());
         let mut result = Vec::with_capacity(fields.len());
-        for field in fields {
+        for (field, &child) in fields.zip(children) {
             let key = name(field.name());
             if let Some(first) = seen.get(&key.normalized) {
                 self.errors
@@ -161,48 +182,11 @@ impl<'src> Analyzer<'src> {
             } else {
                 seen.insert(key.normalized.clone(), key.range.clone());
             }
-            if let Some(value) = self.expression(field.value()) {
+            if let Some(value) = child {
                 result.push(Field { name: key, value });
             }
         }
         result
-    }
-
-    fn enter<'a>(
-        &mut self,
-        declarations: impl ExactSizeIterator<Item = ast::Identifier<'a>>,
-        role: &str,
-    ) -> Vec<BindingId> {
-        let mut scope = Scope::with_capacity(declarations.len());
-        let mut ids = Vec::with_capacity(declarations.len());
-        for identifier in declarations {
-            let key = name(identifier);
-            let normalized = key.normalized.clone();
-            let id = self.ir.declare(key);
-            if let Some((_, first)) = scope.get(&normalized) {
-                self.errors
-                    .push(duplicate(self.source, role, identifier, first));
-            } else {
-                scope.insert(normalized, (id, identifier.range()));
-            }
-            ids.push(id);
-        }
-        self.scopes.push(scope);
-        ids
-    }
-
-    fn resolve(&mut self, identifier: ast::Identifier<'_>) -> Option<BindingId> {
-        let key = normalize(identifier.text());
-        for scope in self.scopes.iter().rev() {
-            if let Some(&(id, _)) = scope.get(key.as_ref()) {
-                return Some(id);
-            }
-        }
-        self.errors.push(Diagnostic::error(
-            format!("unbound name '{}'", identifier.text()),
-            identifier.range(),
-        ));
-        None
     }
 
     fn text(&self, range: &TextRange) -> &'src str {

@@ -30,11 +30,19 @@ assert_eq!(unit[binding].name.range, 10..11);
 Each lambda and `where` introduces a scope.
 For a `where`, the analyzer declares every name before visiting the body or
 any right-hand side.
-A reference searches from the nearest scope outward and records the binding ID
-directly.
+The analyzer keeps the nearest binding for each name in a lookup table.
+A reference records that binding ID directly.
+On leaving the scope, the analyzer restores any shadowed bindings and
+removes the other names introduced by that scope.
 This resolves forward references, self references and mutual recursion without
 visiting a definition at each use.
 A lambda's scope ends before the analyzer visits any arguments to a call.
+
+The analyzer uses the syntax tree's depth-first walk.
+It opens scopes on entry and builds expressions on exit, when child results
+are available in source order.
+Each child occupies one slot even on an error, so the analyzer can still
+associate the remaining results with their fields or definitions.
 
 Each record has its own field uniqueness check.
 Field names and selectors use the same Unicode 17.0.0 NFC normalization as

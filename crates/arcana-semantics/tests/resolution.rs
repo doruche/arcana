@@ -196,3 +196,65 @@ fn semantic_errors_cover_all_siblings_in_source_order() {
         }
     }
 }
+
+#[test]
+fn deep_shadowing_restores_outer_bindings_for_siblings() {
+    let count = 8_000;
+    let input = format!("|x| [{}x{}, x]", "(|x| ".repeat(count), ")".repeat(count));
+    let source = SourceText::new(&input);
+    let unit = check(&source);
+    let ExprKind::Lambda { parameters, body } = &unit[unit.root()].kind else {
+        panic!()
+    };
+    let outer = parameters[0];
+    let ExprKind::List(items) = &unit[*body].kind else {
+        panic!()
+    };
+    let mut nested = items[0];
+    let mut inner = outer;
+    for _ in 0..count {
+        let ExprKind::Lambda { parameters, body } = &unit[nested].kind else {
+            panic!()
+        };
+        inner = parameters[0];
+        nested = *body;
+    }
+    assert_ne!(inner, outer);
+    assert_eq!(reference(&unit, nested), inner);
+    assert_eq!(reference(&unit, items[1]), outer);
+    assert_eq!(unit.bindings().len(), count + 1);
+}
+
+#[test]
+fn resolve_outer_names_through_deep_empty_scopes_without_recursion() {
+    let count = 10_000;
+    let input = format!("|x| {}[{}]", "|| ".repeat(count), "x,".repeat(count));
+    let source = SourceText::new(&input);
+    let unit = check(&source);
+    let (outer, _) = unit.bindings().next().unwrap();
+    let uses = unit
+        .expressions()
+        .filter(|(_, expr)| matches!(expr.kind, ExprKind::Reference(binding) if binding == outer));
+    assert_eq!(uses.count(), count);
+}
+
+#[test]
+fn a_duplicate_does_not_hide_errors_or_escape_into_adjacent_scopes() {
+    let input = "[|x, x| a, x, x where { x = b, x = c }, x, { y: d, y: e }]";
+    let actual: Vec<_> = errors(input).into_iter().map(|e| e.message).collect();
+    assert_eq!(
+        actual,
+        [
+            "duplicate parameter 'x'",
+            "unbound name 'a'",
+            "unbound name 'x'",
+            "unbound name 'b'",
+            "duplicate definition 'x'",
+            "unbound name 'c'",
+            "unbound name 'x'",
+            "unbound name 'd'",
+            "duplicate field 'y'",
+            "unbound name 'e'",
+        ]
+    );
+}
