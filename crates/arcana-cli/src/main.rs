@@ -5,7 +5,11 @@ use std::process::ExitCode;
 use clap::Parser;
 
 #[derive(Parser)]
-#[command(name = "arcana", version, about = "Inspect Arcana source code")]
+#[command(
+    name = "arcana",
+    version,
+    about = "Check or inspect an Arcana source unit"
+)]
 struct Cli {
     #[command(flatten)]
     driver: driver::DriverArgs,

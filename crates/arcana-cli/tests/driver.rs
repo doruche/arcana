@@ -14,13 +14,17 @@ fn run(args: &[&str], bytes: &[u8]) -> Output {
 }
 
 #[test]
-fn emit_is_required() {
+fn exactly_one_mode_is_required() {
     let output = Command::new(env!("CARGO_BIN_EXE_arcana"))
         .arg("-")
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8(output.stderr).unwrap().contains("--emit"));
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(message.contains("--emit") && message.contains("--check"));
+    let conflict = run(&["--emit", "ir", "--check", "-"], b"");
+    assert_eq!(conflict.status.code(), Some(2));
+    assert!(conflict.stdout.is_empty());
 }
 
 #[test]
@@ -97,5 +101,74 @@ fn multiline_errors_preserve_locations_and_suppress_incomplete_tokens() {
     assert_eq!(
         output.stderr,
         b"<stdin>:3:4: error: invalid string escape\n"
+    );
+}
+
+#[test]
+fn check_is_silent_and_does_not_load_targets_or_evaluate() {
+    for input in [
+        "{ answer: 42, other: <./missing.arc> }",
+        "x where { x = x }",
+        "if true then 42 else decipher 0",
+        "é where { e\u{301} = 42 }",
+    ] {
+        let output = run(&["--check", "-"], input.as_bytes());
+        assert!(output.status.success(), "{input}: {:?}", output.stderr);
+        assert!(output.stdout.is_empty());
+        assert!(output.stderr.is_empty());
+    }
+}
+
+#[test]
+fn syntax_inspection_skips_static_checks_and_ir_requires_them() {
+    let input = "\u{feff}{\r\n  城市: bad,\n  城市: other\r\n}".as_bytes();
+    for mode in ["tokens", "ast"] {
+        let output = run(&["-", "--emit", mode], input);
+        assert!(output.status.success());
+        assert!(!output.stdout.is_empty());
+        assert!(output.stderr.is_empty());
+    }
+
+    for args in [&["-", "--check"][..], &["--emit", "ir", "-"]] {
+        let output = run(args, input);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            "<stdin>:2:7: error: unbound name 'bad'\n\
+             <stdin>:3:3: error: duplicate field '城市'\n\
+             <stdin>:2:3: note: first field '城市' is here\n\
+             <stdin>:3:7: error: unbound name 'other'\n"
+        );
+    }
+}
+
+#[test]
+fn earlier_frontend_errors_prevent_semantic_output() {
+    for input in [&b"[unknown, 1 + ]"[..], b"[unknown, !]", b"x\xff"] {
+        let syntax = run(&["--emit", "ast", "-"], input);
+        assert_eq!(syntax.status.code(), Some(1));
+        assert!(!String::from_utf8_lossy(&syntax.stderr).contains("unbound"));
+        for args in [&["--check", "-"][..], &["--emit", "ir", "-"]] {
+            let output = run(args, input);
+            assert_eq!(output.status.code(), Some(1));
+            assert_eq!(output.stderr, syntax.stderr);
+            assert!(output.stdout.is_empty());
+        }
+    }
+}
+
+#[test]
+fn ir_output_connects_each_reference_with_its_binding() {
+    let output = run(&["--emit", "ir", "-"], b"x where { x = 1 }");
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "root e2\n\
+         b0\t10..11\t\"x\" Definition { value: e1 }\n\
+         e0\t0..1\tReference(b0)\n\
+         e1\t14..15\tInteger(\"1\")\n\
+         e2\t0..17\tWhere { body: e0, definitions: [b0] }\n"
     );
 }

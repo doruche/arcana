@@ -13,12 +13,24 @@ use arcana_source::{SourceText, TextRange};
 pub use arcana_syntax::ast::{BinaryOp, UnaryOp};
 
 /// One expression occurrence in a particular unit.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub struct ExprId(usize);
 
 /// One lexical declaration in a particular unit, across all its uses.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub struct BindingId(usize);
+
+impl fmt::Debug for ExprId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "e{}", self.0)
+    }
+}
+
+impl fmt::Debug for BindingId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "b{}", self.0)
+    }
+}
 
 /// A declaration, field name or selector with its original spelling location.
 #[derive(Debug)]

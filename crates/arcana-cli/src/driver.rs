@@ -7,17 +7,22 @@ use std::process::ExitCode;
 
 use arcana_diagnostics::Diagnostic;
 use arcana_parser::Parser;
+use arcana_semantics::analyze;
 use arcana_source::SourceText;
 
 use emit::Emit;
 
 #[derive(clap::Args)]
+#[command(group(clap::ArgGroup::new("mode").required(true).args(["check", "emit"])))]
 pub(crate) struct DriverArgs {
     /// Source file to inspect, or - for standard input.
     input: PathBuf,
-    /// Output to produce while parsing the source unit.
+    /// Check syntax and static semantics without printing a result.
+    #[arg(long)]
+    check: bool,
+    /// Inspect the unit at a specific stage of the frontend.
     #[arg(long, value_enum)]
-    emit: Emit,
+    emit: Option<Emit>,
 }
 
 pub(crate) fn run(args: DriverArgs) -> io::Result<ExitCode> {
@@ -45,38 +50,50 @@ pub(crate) fn run(args: DriverArgs) -> io::Result<ExitCode> {
     };
 
     let mut output = io::stdout().lock();
-    let parser = Parser::new(&source);
-    let result = match args.emit {
-        Emit::Tokens => {
-            let mut written = Ok(());
-            let result = parser
-                .on_token(|token| {
-                    if written.is_ok() {
-                        written = emit::token(&mut output, token);
-                    }
-                })
-                .parse();
-            written?;
-            result
-        },
-        Emit::Ast => {
-            let result = parser.parse();
-            if let Ok(ast) = &result {
-                writeln!(output, "{:#?}", ast.root())?;
-            }
-            result
-        },
-    };
+    let errors = inspect(&source, args.emit, &mut output)?;
     output.flush()?;
-    match result {
-        Ok(_) => Ok(ExitCode::SUCCESS),
-        Err(diagnostic) => {
-            writeln!(
-                io::stderr().lock(),
-                "{}",
-                diagnostic.display(&name, Some(&source))
-            )?;
-            Ok(ExitCode::FAILURE)
-        },
+    if errors.is_empty() {
+        return Ok(ExitCode::SUCCESS);
     }
+    let mut stderr = io::stderr().lock();
+    for error in errors {
+        writeln!(stderr, "{}", error.display(&name, Some(&source)))?;
+    }
+    Ok(ExitCode::FAILURE)
+}
+
+fn inspect(
+    source: &SourceText<'_>,
+    emit: Option<Emit>,
+    output: &mut impl Write,
+) -> io::Result<Vec<Diagnostic>> {
+    let parser = Parser::new(source);
+    if let Some(Emit::Tokens) = emit {
+        let mut written = Ok(());
+        let result = parser
+            .on_token(|token| {
+                if written.is_ok() {
+                    written = emit::token(output, token);
+                }
+            })
+            .parse();
+        written?;
+        return Ok(result.err().into_iter().collect());
+    }
+    let ast = match parser.parse() {
+        Ok(ast) => ast,
+        Err(error) => return Ok(vec![error]),
+    };
+    if let Some(Emit::Ast) = emit {
+        writeln!(output, "{:#?}", ast.root())?;
+    } else {
+        let unit = match analyze(&ast) {
+            Ok(unit) => unit,
+            Err(errors) => return Ok(errors),
+        };
+        if let Some(Emit::Ir) = emit {
+            emit::ir(output, &unit)?;
+        }
+    }
+    Ok(Vec::new())
 }
