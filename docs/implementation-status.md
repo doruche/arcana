@@ -23,8 +23,11 @@ and member order.
 Static analysis checks the entire unit.
 It compares names in NFC, rejects unbound names and detects duplicate
 parameters, definitions and record fields.
+Lowering starts after all static checks succeed.
 The [IR](../crates/arcana-ir/README.md) records the binding of every lexical
 reference and keeps the source locations of declarations and uses.
+The syntax tree and IR share an immutable source buffer.
+Either can outlive the caller's source handle.
 The [architecture](architecture.md#from-syntax-to-ir) explains how resolution
 and IR construction fit together.
 
@@ -53,8 +56,8 @@ decisions that remain, including numeric behavior and source unit identity.
 
 | Crate | Responsibility |
 | --- | --- |
-| [`arcana-source`](../crates/arcana-source/README.md) | UTF-8 validation, byte ranges, and line and column lookup |
-| [`arcana-syntax`](../crates/arcana-syntax/README.md) | Token and AST storage, read-only views and traversal |
+| [`arcana-source`](../crates/arcana-source/README.md) | Shared UTF-8 text, byte ranges and position lookup |
+| [`arcana-syntax`](../crates/arcana-syntax/README.md) | Tokens, operators, AST storage, views and traversal |
 | [`arcana-parser`](../crates/arcana-parser/README.md) | Lexical scanning, string decoding and parsing |
 | [`arcana-ir`](../crates/arcana-ir/README.md) | Expressions, bindings, source association and construction |
 | [`arcana-semantics`](../crates/arcana-semantics/README.md) | Static checks, name resolution and lowering to IR |
@@ -67,9 +70,20 @@ decisions that remain, including numeric behavior and source unit identity.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo test --workspace --locked --release
+RUSTDOCFLAGS='-D warnings' cargo doc --workspace --locked --no-deps
 ```
 
 Tests cover the frontend rules and static validity of the
 [conformance examples](../reference/conformance/README.md).
 The runtime examples currently test only that the frontend accepts their
 source units.
+
+The [generated resolution test](../crates/arcana-semantics/tests/generated.rs)
+combines nested scopes and uses the smallest enclosing source interval
+declaring each name as an independent check of the resolver.
+[Expression tests](../crates/arcana-semantics/tests/expressions.rs) check
+the IR roles, order and source locations of operands and declarations.
+The [syntax](../crates/arcana-syntax/tests/storage.rs) and
+[IR](../crates/arcana-ir/tests/builder.rs) construction tests also exercise
+invalid inputs to the low-level APIs.

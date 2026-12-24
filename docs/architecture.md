@@ -107,6 +107,25 @@ including branches, calls and Arcanum construction.
 The [IR contract](../crates/arcana-ir/README.md) describes the guarantees
 available to consumers.
 
+### Structural and lexical links
+
+Consider `x where { x = x }`.
+The result expression and the right-hand side are distinct children of
+the scope, each with its own source range.
+Both lexical references identify the same binding.
+Following the binding back to its value can repeat indefinitely.
+
+The syntax and IR constructors check the structure of a single tree.
+They require a child to exist before its parent and check the ordering of
+children and names against source ranges.
+The IR builder also checks declaration roles and the enclosing scope of
+each reference.
+It follows the right-hand side of a definition as a structural child and
+checks a reference as a link to a declaration.
+This lets recursive programs pass the same checks as other programs.
+Finding the nearest declaration with the right normalized name remains
+the responsibility of the resolver.
+
 ## Middle end and execution
 
 A lexical binding can give rise to many computations.
