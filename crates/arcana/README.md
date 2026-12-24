@@ -48,7 +48,8 @@ Start a fresh evaluation to reload the entry and retry failed lookups.
 
 ## Observations
 
-`root()` returns a `Value`, an opaque handle to a computation in this evaluation.
+`root()` returns a `Value`, an opaque handle to a computation in the
+evaluation.
 `observe(value)` demands its outer value and returns an owned `View`.
 A retained view and its child handles remain usable across subsequent
 observations, including ones that fail.
@@ -88,8 +89,7 @@ assert_eq!(outer.identity(), inner.identity());
 # Ok::<(), arcana::Error>(())
 ```
 
-The [route example](examples/route.rs) uses a set of identities to follow
-links around a cycle.
+The route example uses a set of identities to follow links around a cycle.
 Run it with `cargo run --locked -p arcana --example route`.
 It prints Meadow and Harbor once each.
 An arbitrary record or list can itself be recursive, so tracking Arcanum
@@ -101,10 +101,11 @@ identities alone suffices only for particular data models.
 Display includes source positions when available.
 `path`, `source_text` and `diagnostics` let a consumer render its own report.
 They remain available on the error after the evaluation is dropped.
-An I/O failure also exposes its underlying error via `std::error::Error::source`.
+An I/O failure exposes its underlying error via `std::error::Error::source`.
 
 One observation may evaluate many expressions, open files or diverge.
 The evaluator has no step budget or cancellation mechanism.
 It retains loaded units, scopes and computations until the evaluation is
 dropped.
 The consumer controls the lifetime of the evaluation and of any retained views.
+See `docs/evaluation.md` in this crate for the internal evaluation model.

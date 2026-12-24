@@ -90,8 +90,8 @@ If it exposes `|| arcanum 1`, the references share the function and each
 independently evaluated call creates a fresh identity.
 [Arcanums](semantics.md#arcanums)
 
-A dependency cycle follows the same [demand rules](semantics.md#demand-and-sharing)
-as a recursive binding.
+A dependency cycle follows the same
+[demand rules](semantics.md#demand-and-sharing) as a recursive binding.
 For example, a file `a` containing `{ self: <a> }` can expose a record whose
 field refers back to it.
 If `a` contains only `<b>` and `b` contains only `<a>`, demanding the result

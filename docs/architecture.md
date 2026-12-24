@@ -37,10 +37,26 @@ on the parser or pairing nodes with source text themselves.
 
 Both the syntax tree and the IR preserve the ranges of a source reference
 and its contents.
-The caller associates each unit with its origin so later stages can interpret
-the contents in the context of the referring unit.
-When evaluation reaches a demand for the reference, the runtime can request
-the target and trigger the same processing steps used for the entry unit.
+The [library](../crates/arcana/README.md) associates each checked unit with
+its origin.
+On demand the [loader](../crates/arcana/src/units.rs) resolves a reference
+from the referring unit and runs the same frontend used for the entry.
+
+Three associations have different roles.
+
+| Key | Result for this evaluation |
+| --- | --- |
+| Requested path spelling after joining with the origin | Canonical file path or lookup error |
+| Canonical file path | Checked unit's root site or a read, decoding or frontend error |
+| Unit ID | Shared handle to the root computation |
+
+A failed lookup has no canonical target to reserve.
+Aliases that resolve to the same canonical path share both the checked
+unit and its result.
+The heap registers the root handle before demanding it, including for the
+entry itself.
+A dependency cycle can therefore reach a completed outer value or re-enter
+an unfinished cell, just as a recursive lexical binding can.
 
 Tools can also analyze dependencies ahead of evaluation.
 The language reference defines when errors discovered during that analysis
@@ -126,48 +142,58 @@ This lets recursive programs pass the same checks as other programs.
 Finding the nearest declaration with the right normalized name remains
 the responsibility of the resolver.
 
-## Middle end and execution
+## Execution
 
-A lexical binding can give rise to many computations.
-For example, two calls to the same function share the parameter's
-`BindingId` and supply separate argument computations.
-An implementation must preserve sharing within each call and fresh identity
-across independent evaluations of an Arcanum construction.
-The execution model will guide closure layout, the representation of deferred
-computations and any further lowering.
+The `arcana` crate interprets the checked IR directly.
+It pairs each expression ID with its unit ID and uses lexical environments
+to map binding IDs to computations.
+A lambda retains its definition environment.
+Each call supplies argument computations from the caller and establishes
+fresh parameter bindings for the body.
+A reference to another unit enters its own root environment.
 
-## Evaluation and consumers
+An observation runs an explicit stack machine.
+The heap retains the result or failure of a demand across observations.
+The [evaluation model](../crates/arcana/docs/evaluation.md) describes the
+rules for delaying expressions, updating cells and comparing recursive
+collections.
 
-The runtime manages evaluation and shares results across demands on the same
-computation.
-The runtime maintains this sharing independently of any reuse of parsed or
-lowered units.
-A consumer, such as a REPL or builder, chooses what to observe and when its work
-is complete.
+Any future IR transformation must preserve dynamic sharing.
+For example, sharing a function definition permits independently evaluating
+two calls to it.
+Sharing the two results can merge two fresh Arcanum identities.
+Duplicating a shared record can also change behavior when its fields retain
+deferred constructions.
 [Demand and sharing](../reference/semantics.md#demand-and-sharing) ·
 [Source unit sharing](../reference/source-units.md#identity-and-sharing)
 
-Consider a REPL inspecting this record.
+## Evaluation and consumers
+
+The consumer chooses an entry and requests observations of existing values.
+The library provides one `Evaluation` per entry, opaque `Value` handles and
+retained one-layer `View` results.
+The language program composes computations and invokes functions.
+The consumer chooses how far to follow the returned handles and when to stop.
+
+Consider a consumer inspecting this record.
 
 ```arcana
 { answer: 42, other: x } where { x = x }
 ```
 
-The user can inspect the record and read `answer` as `42`.
-Requesting the value of `other` raises a cyclic-demand error.
-The runtime interface must let the REPL return to the same record and make each
-request independently.
-
-One possible interface gives the REPL an opaque handle to the record that it
-can retain across requests.
+Observing the root yields the two names and their associated handles.
+The consumer can request `other`, receive a cyclic-demand error and then
+use the retained record to read `answer` as `42`.
+The [route example](../crates/arcana/examples/route.rs) uses the same
+interface to follow cyclic references between Arcanums.
 
 ## Driver
 
 The driver coordinates the work needed for a requested output.
 For example, syntax inspection ends after parsing the selected unit.
 Checking and IR inspection both require successful static analysis.
-A dependency checker could follow source references explicitly, while an
-interactive session could load units as evaluation demands them.
+The library checks a complete entry before returning an evaluation.
+Later observations can request additional units through the loader.
 
 ## Shared infrastructure
 
@@ -176,10 +202,14 @@ including any leading UTF-8 signature.
 Token and expression views expose spellings borrowed from that source unit.
 [Source coordinates](../crates/arcana-source/README.md)
 
-Each stage supplies a diagnostic message and a primary byte range.
+A source diagnostic supplies a message and a primary byte range.
 Related notes can identify other locations in the same unit.
 The CLI provides the input name and available source text to the diagnostic
 formatter, then writes the result to stderr.
 The formatter uses line and column positions when available and falls back to
 byte ranges for decoding failures.
+The library retains the underlying diagnostics with their unit's path and
+source text when available.
+Its errors also distinguish file operations and foreign handles, which
+have no source range.
 [Diagnostic display](../crates/arcana-diagnostics/README.md)

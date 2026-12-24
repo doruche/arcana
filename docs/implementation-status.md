@@ -1,9 +1,14 @@
 # Implementation status
 
-The current frontend checks one source unit and produces a resolved program.
+The Rust library evaluates Arcana sources on demand.
+The CLI provides inspection and static checks for a single unit.
 
 ```text
-Input bytes → SourceText → Parser (including lexer) → Ast → analyze → IR Unit
+Input → SourceText → Parser → Ast → analyze → IR Unit
+                                                  ↓
+                                             Evaluation
+                                                  ↓
+                                           root handle → observe → View
 ```
 
 ## Frontend
@@ -43,14 +48,36 @@ identifies the first declaration or field for each duplicate.
 A failed check produces no IR.
 [Running the CLI](../crates/arcana-cli/README.md)
 
-## Remaining work
+## Runtime and Rust library
 
-The frontend leaves source reference contents uninterpreted.
-Target lookup, cross-unit sharing, execution and runtime observations are
-pending.
-The IR preserves integer digits without committing to a numeric range.
-The [open questions](../reference/open-questions.md) describe the language
-decisions that remain, including numeric behavior and source unit identity.
+The [library](../crates/arcana/README.md) accepts in-memory text or a local
+entry file.
+It returns a checked evaluation whose root and child handles can be observed
+independently.
+The evaluator distinguishes cyclic demand from productive recursion,
+preserves Arcanum identities and shares successes and failures.
+It supports all current expression forms, exact rational arithmetic,
+closures and structural comparison of recursive collections.
+Local file targets are resolved, checked and shared on demand.
+
+Run the [route example](../crates/arcana/examples/route.rs) to follow a
+cycle using just the public observation interface.
+
+```sh
+cargo run --locked -p arcana --example route
+```
+
+The observation interface gives Rust callers access to primitive values,
+members, Arcanum identities and payload handles.
+Call functions and compose new expressions in Arcana source.
+The [open questions](../reference/open-questions.md) include general
+observation operations within the language.
+
+The library retains storage for the lifetime of an evaluation.
+Diverging programs can run indefinitely or exhaust memory.
+File loading uses the process's filesystem access and provides no sandbox
+or atomic snapshot.
+The CLI has no execution or interactive mode.
 
 ## Workspace
 
@@ -62,6 +89,7 @@ decisions that remain, including numeric behavior and source unit identity.
 | [`arcana-ir`](../crates/arcana-ir/README.md) | Expressions, bindings, source association and construction |
 | [`arcana-semantics`](../crates/arcana-semantics/README.md) | Static checks, name resolution and lowering to IR |
 | [`arcana-diagnostics`](../crates/arcana-diagnostics/README.md) | Diagnostics with related locations and display |
+| [`arcana`](../crates/arcana/README.md) | Source loading, interpretation and observation through Rust |
 | [`arcana-cli`](../crates/arcana-cli/README.md) | Input, output selection and reporting |
 
 ## Verification
@@ -74,10 +102,13 @@ cargo test --workspace --locked --release
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --locked --no-deps
 ```
 
-Tests cover the frontend rules and static validity of the
+Tests cover the frontend rules and the observations in the
 [conformance examples](../reference/conformance/README.md).
-The runtime examples currently test only that the frontend accepts their
-source units.
+The [library tests](../crates/arcana/tests/) exercise the public interface
+with in-memory programs and real files.
+They check sharing across observation orders, retained failures, recursive
+comparisons, numeric precision, path aliases, cross-unit closures and
+deeply nested demands.
 
 The [generated resolution test](../crates/arcana-semantics/tests/generated.rs)
 combines nested scopes and uses the smallest enclosing source interval

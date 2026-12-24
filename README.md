@@ -3,16 +3,22 @@
 Arcana is a lazy, dynamically typed expression language for semantic modeling
 and computation.
 
-The current frontend checks one source unit and can show the resolved
-program.
+Use the [Rust library](crates/arcana/README.md) to evaluate source text or a
+local file and choose which parts of its result to observe.
+The [route example](crates/arcana/examples/route.rs) follows two linked
+Arcanums and stops when it sees the first identity again.
+
+```sh
+cargo run --quiet --locked -p arcana --example route
+```
+
+Use the CLI to check a single unit with `--check` or inspect a frontend
+representation.
 For example, inspect how a forward reference reaches its definition.
 
 ```sh
 printf 'x where { x = y, y = 42 }' | cargo run --quiet --locked --bin arcana -- --emit ir -
 ```
-
-Use `--check` for diagnostics alone.
-Evaluation and loading other units are still pending.
 
 - [Language reference](reference/README.md)
 - [Command-line tools](crates/arcana-cli/README.md)

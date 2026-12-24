@@ -44,7 +44,8 @@ The inspection formats may change as the toolchain evolves.
 The AST display uses `n` IDs for syntax nodes, including grouping nodes.
 
 All modes process just the supplied source unit.
-They leave evaluation and source reference lookup to future stages.
+The [Rust library](../arcana/README.md) provides evaluation and on-demand
+source reference lookup.
 
 ## Errors
 
