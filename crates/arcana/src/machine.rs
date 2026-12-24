@@ -111,11 +111,11 @@ impl Machine<'_> {
             ExprKind::Reference(id) => Demand(self.heap.lookup(env, *id)),
             ExprKind::SourceRef { content_range } => {
                 let target = self.units.reference(site, content_range.clone())?;
-                Demand(self.heap.root(target))
+                Demand(self.heap.root(self.units, target))
             },
             ExprKind::Lambda { .. } => Return(Data::Function(thunk)),
             ExprKind::Where { body, definitions } => {
-                let env = self.heap.recursive(unit, thunk, definitions);
+                let env = self.heap.recursive(self.units, thunk, definitions);
                 Eval(Thunk {
                     env,
                     ..child(*body)
@@ -125,7 +125,7 @@ impl Machine<'_> {
                 let fields = fields
                     .iter()
                     .map(|field| {
-                        let value = self.heap.delay(unit, child(field.value));
+                        let value = self.heap.delay(self.units, child(field.value));
                         (field.name.normalized.clone(), value)
                     })
                     .collect();
@@ -134,7 +134,7 @@ impl Machine<'_> {
             ExprKind::List(items) => {
                 let items = items
                     .iter()
-                    .map(|&id| self.heap.delay(unit, child(id)))
+                    .map(|&id| self.heap.delay(self.units, child(id)))
                     .collect();
                 Return(Data::List(self.heap.collection_id(), List(items)))
             },
@@ -142,7 +142,7 @@ impl Machine<'_> {
                 let operand = child(*operand);
                 let frame = match op {
                     UnaryOp::Arcanum => {
-                        let payload = self.heap.delay(unit, operand);
+                        let payload = self.heap.delay(self.units, operand);
                         return Ok(Return(Data::Arcanum(self.heap.arcanum(payload))));
                     },
                     UnaryOp::Negate => Frame::Negate(site),
@@ -250,12 +250,10 @@ impl Machine<'_> {
     }
 
     fn call(&mut self, caller: Thunk, closure: Thunk) -> Result<Control, Error> {
-        let from = &self.units[caller.site.unit];
-        let to = &self.units[closure.site.unit];
-        let ExprKind::Call { arguments, .. } = &from[caller.site.expr].kind else {
+        let ExprKind::Call { arguments, .. } = &self.units[caller.site].kind else {
             unreachable!("call frame points to a call")
         };
-        let ExprKind::Lambda { parameters, body } = &to[closure.site.expr].kind else {
+        let ExprKind::Lambda { parameters, body } = &self.units[closure.site].kind else {
             unreachable!("closure points to a lambda")
         };
         if arguments.len() != parameters.len() {
@@ -274,7 +272,7 @@ impl Machine<'_> {
         let bindings = parameters
             .iter()
             .zip(arguments)
-            .map(|(&id, &argument)| (id, self.heap.delay(from, caller.child(argument))))
+            .map(|(&id, &argument)| (id, self.heap.delay(self.units, caller.child(argument))))
             .collect();
         let env = self.heap.extend(closure.env, bindings);
         Ok(Eval(Thunk {

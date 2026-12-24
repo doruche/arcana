@@ -6,9 +6,9 @@ use std::ops::{Index, IndexMut};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use arcana_ir::{BindingId, BindingKind, ExprId, ExprKind, Unit};
+use arcana_ir::{BindingId, BindingKind, ExprId, ExprKind};
 
-use crate::units::{Site, UnitId};
+use crate::units::{Site, UnitId, Units};
 use crate::{Arcanum, Error, Identity, List, Number, Record, Value, View};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -156,21 +156,21 @@ impl Heap {
 
     /// Register a unit's root before its first demand. A back edge can
     /// reach the same computation while its first demand is in progress.
-    pub fn root(&mut self, site: Site) -> Value {
-        if let Some(&root) = self.roots.get(&site.unit) {
+    pub fn root(&mut self, units: &Units, unit: UnitId) -> Value {
+        if let Some(&root) = self.roots.get(&unit) {
             return root;
         }
         let root = self.suspend(Thunk {
-            site,
+            site: units.root(unit),
             env: Env(None),
         });
-        self.roots.insert(site.unit, root);
+        self.roots.insert(unit, root);
         root
     }
 
     /// All lazy children of a call, collection or Arcanum use this rule.
-    pub fn delay(&mut self, unit: &Unit, thunk: Thunk) -> Value {
-        match unit[thunk.site.expr].kind {
+    pub fn delay(&mut self, units: &Units, thunk: Thunk) -> Value {
+        match units[thunk.site].kind {
             ExprKind::Reference(binding) => self.lookup(thunk.env, binding),
             _ => self.suspend(thunk),
         }
@@ -197,14 +197,14 @@ impl Heap {
         env
     }
 
-    pub fn recursive(&mut self, unit: &Unit, block: Thunk, definitions: &[BindingId]) -> Env {
+    pub fn recursive(&mut self, units: &Units, block: Thunk, definitions: &[BindingId]) -> Env {
         // Every right-hand side captures the scope we are about to install.
         // Even a bare variable must wait until all its peers have locations.
         let env = Env(Some(self.scopes.len()));
         let bindings = definitions
             .iter()
             .map(|&id| {
-                let BindingKind::Definition { value } = unit[id].kind else {
+                let BindingKind::Definition { value } = units[block.site.unit][id].kind else {
                     unreachable!("where declares only definitions")
                 };
                 let thunk = Thunk {

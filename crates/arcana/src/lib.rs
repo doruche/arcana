@@ -15,7 +15,7 @@ use arcana_source::SourceText;
 pub use error::{Error, ErrorKind};
 use heap::Heap;
 pub use number::Number;
-use units::{Site, Units};
+use units::{UnitId, Units};
 pub use view::{Arcanum, Identity, List, Record, Value, View};
 
 /// Checks one in-memory entry and leaves its result deferred.
@@ -48,9 +48,9 @@ pub struct Evaluation {
 }
 
 impl Evaluation {
-    fn new(units: Units, entry: Site) -> Self {
+    fn new(units: Units, entry: UnitId) -> Self {
         let mut heap = Heap::new();
-        let root = heap.root(entry);
+        let root = heap.root(&units, entry);
         Self { units, heap, root }
     }
 
