@@ -30,3 +30,7 @@ The caller chooses the output destination and supplies any trailing newline.
 Use `with_note` to attach related locations in the same input.
 Each note follows the primary error on a separate line.
 Use `Note::display` to report a related location in another input.
+The display escapes control characters and line separators in names and
+messages so that each location occupies one line.
+Use `single_line` for the same escaping in custom labels.
+The original diagnostic and note strings remain unchanged.

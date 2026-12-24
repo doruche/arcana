@@ -7,7 +7,7 @@ use annotate_snippets::{
     AnnotationKind, Group, Level, Renderer, Snippet, normalize_untrusted_str, renderer::DecorStyle,
 };
 use arcana::Origin;
-use arcana_diagnostics::{Diagnostic, Note};
+use arcana_diagnostics::{Diagnostic, Note, single_line};
 use arcana_source::{SourceText, TextRange};
 
 use super::{ACCENT, BOLD, ERROR, WARNING};
@@ -50,7 +50,7 @@ impl Diagnostics {
         if path.as_os_str().is_empty() {
             return ".".into();
         }
-        normalize_untrusted_str(&path.to_string_lossy())
+        normalize_untrusted_str(&single_line(&path.to_string_lossy()))
     }
 
     pub(crate) fn command(&self, error: &(dyn Error + 'static)) -> io::Result<()> {
@@ -183,7 +183,7 @@ impl Diagnostics {
             let source = context.source_text();
             let name = self.name(context.path());
             let location = position(&name, Some(source), &note.range);
-            let message = normalize_untrusted_str(&note.message);
+            let message = normalize_untrusted_str(&single_line(&note.message));
             writeln!(out, "  {ACCENT}→{ACCENT:#} {message} at {location}")?;
         }
         if let Some(origin) = case
@@ -216,7 +216,8 @@ fn render_errors(
         if i > 0 {
             writeln!(out)?;
         }
-        let message = error.message.as_str();
+        let line = single_line(&error.message);
+        let message = line.as_ref();
         let (group, label) = if under_case {
             (Group::with_level(Level::ERROR), Some(message))
         } else {
@@ -239,7 +240,7 @@ fn annotate<'a>(
     label: Option<&'a str>,
 ) -> Group<'a> {
     let note_message = |note: &Note| {
-        let message = normalize_untrusted_str(&note.message);
+        let message = normalize_untrusted_str(&single_line(&note.message));
         let location = position(path, text, &note.range);
         Level::NOTE.message(format!("{message} at {location}"))
     };
@@ -277,7 +278,7 @@ fn annotate<'a>(
             snippet = snippet.annotation(
                 AnnotationKind::Context
                     .span(relative(&note.range))
-                    .label(normalize_untrusted_str(&note.message)),
+                    .label(normalize_untrusted_str(&single_line(&note.message))),
             );
         } else {
             messages.push(note_message(note));

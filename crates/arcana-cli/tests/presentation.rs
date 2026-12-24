@@ -168,6 +168,31 @@ fn source_control_characters_are_visible_instead_of_styling_the_terminal() {
 }
 
 #[test]
+fn explicit_errors_keep_one_label_and_do_not_change_terminal_styles() {
+    let dir = tempdir().unwrap();
+    fs::write(
+        dir.path().join("suite.arc"),
+        r#"<test/main.arc>.assert(core.error(message)) where {
+            core = <core/main.arc>,
+            message = "bad\n项\r\t\u{1b}[45m!",
+        }"#,
+    )
+    .unwrap();
+    for mode in ["never", "always"] {
+        let (_, err) = run(
+            cli(&["test", "suite.arc", "--color", mode]).current_dir(dir.path()),
+            b"",
+            1,
+        );
+        assert!(!err.contains("\x1b[45m"));
+        assert!(!err.contains(['\r', '\t']));
+        let text = plain(&err);
+        assert!(text.contains(r"bad\n项\r\t\u{1b}[45m!"), "{text}");
+        assert!(text.contains("suite.arc:1:"), "{text}");
+    }
+}
+
+#[test]
 fn command_and_manifest_errors_have_distinct_context() {
     let dir = tempdir().unwrap();
     let cwd = dir.path();

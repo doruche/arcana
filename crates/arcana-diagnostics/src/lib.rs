@@ -4,4 +4,4 @@ mod diagnostic;
 mod display;
 
 pub use diagnostic::{Diagnostic, Note};
-pub use display::DiagnosticDisplay;
+pub use display::{DiagnosticDisplay, single_line};
