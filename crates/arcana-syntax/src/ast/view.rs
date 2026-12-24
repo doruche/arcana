@@ -26,7 +26,7 @@ impl<'a> Expr<'a> {
         self.id.0
     }
 
-    fn node(self) -> &'a storage::Expr {
+    pub(super) fn node(self) -> &'a storage::Expr {
         &self.ast.tree[self.id]
     }
 
