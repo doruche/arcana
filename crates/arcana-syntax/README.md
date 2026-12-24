@@ -21,6 +21,13 @@ Lists, call arguments, fields, parameters, and definitions supply exact-size
 iterators that create views on demand in source order.
 Calling `kind()` again starts a fresh traversal.
 
+`ast.walk()` visits the entire expression depth first without recursion.
+It yields `Event::Enter(expr)` before visiting an expression's children and
+`Event::Exit(expr)` after them.
+Child expressions appear in source order.
+For example, the body of a `where` appears before its definition values.
+Declarations and field names are available on the enclosing expression.
+
 ```rust
 use arcana_syntax::ast::{Ast, ExprKind};
 

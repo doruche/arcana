@@ -291,3 +291,37 @@ fn comma_separated_forms_share_the_same_member_boundaries() {
         );
     }
 }
+
+#[test]
+fn walk_enters_and_exits_children_in_source_order() {
+    use arcana_syntax::ast::Event;
+    let input = "f(x) where { f = |a| a, x = 1 }";
+    let source = SourceText::new(input);
+    let ast = parse(&source);
+    let events: Vec<_> = ast
+        .walk()
+        .map(|event| match event {
+            Event::Enter(expr) => ('+', expr.text()),
+            Event::Exit(expr) => ('-', expr.text()),
+        })
+        .collect();
+    assert_eq!(
+        events,
+        [
+            ('+', input),
+            ('+', "f(x)"),
+            ('+', "f"),
+            ('-', "f"),
+            ('+', "x"),
+            ('-', "x"),
+            ('-', "f(x)"),
+            ('+', "|a| a"),
+            ('+', "a"),
+            ('-', "a"),
+            ('-', "|a| a"),
+            ('+', "1"),
+            ('-', "1"),
+            ('-', input),
+        ]
+    );
+}

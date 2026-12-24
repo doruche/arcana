@@ -25,6 +25,12 @@ impl<'a> Expr<'a> {
         self.node.range.clone()
     }
 
+    pub(super) fn for_each_child(self, mut visit: impl FnMut(Self)) {
+        self.node
+            .kind
+            .for_each_child(|id| visit(Expr::new(self.ast, id)));
+    }
+
     /// The full source spelling, including delimiters and internal trivia.
     pub fn text(self) -> &'a str {
         self.ast

@@ -2,6 +2,7 @@
 
 pub mod storage;
 mod view;
+mod walk;
 
 use std::fmt;
 
@@ -11,6 +12,7 @@ pub use view::{
     Definition, Definitions, Expr, ExprKind, Expressions, Field, Fields, Identifier, Parameters,
     SourceRef,
 };
+pub use walk::Event;
 
 /// The syntax of one complete expression, tied to its source unit.
 pub struct Ast<'src> {
