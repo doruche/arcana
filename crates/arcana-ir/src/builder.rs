@@ -1,0 +1,66 @@
+//! Low-level construction for IR producers.
+//!
+//! Use only IDs allocated by the same builder. The producer is responsible
+//! for source correspondence, lexical scoping and the other unit invariants.
+
+use arcana_source::{SourceText, TextRange};
+
+use super::{Binding, BindingId, BindingKind, Expr, ExprId, ExprKind, Name, Unit};
+
+/// Pending declarations stay private to construction.
+pub struct Builder<'src> {
+    source: &'src SourceText<'src>,
+    expressions: Vec<Expr<'src>>,
+    bindings: Vec<(Name, Option<BindingKind>)>,
+}
+
+impl<'src> Builder<'src> {
+    pub fn new(source: &'src SourceText<'src>) -> Self {
+        Self {
+            source,
+            expressions: Vec::new(),
+            bindings: Vec::new(),
+        }
+    }
+
+    pub fn expression(&mut self, range: TextRange, kind: ExprKind<'src>) -> ExprId {
+        let id = ExprId(self.expressions.len());
+        self.expressions.push(Expr { range, kind });
+        id
+    }
+
+    /// Reserve an ID before constructing any expressions that can refer to it.
+    pub fn declare(&mut self, name: Name) -> BindingId {
+        let id = BindingId(self.bindings.len());
+        self.bindings.push((name, None));
+        id
+    }
+
+    /// Complete a declaration exactly once.
+    pub fn bind(&mut self, id: BindingId, kind: BindingKind) {
+        let slot = &mut self.bindings[id.0].1;
+        assert!(slot.is_none(), "binding already complete");
+        *slot = Some(kind);
+    }
+
+    /// # Panics
+    ///
+    /// Panics if the root is out of bounds or a declaration is incomplete.
+    pub fn finish(self, root: ExprId) -> Unit<'src> {
+        assert!(root.0 < self.expressions.len(), "missing root expression");
+        let bindings = self
+            .bindings
+            .into_iter()
+            .map(|(name, kind)| Binding {
+                name,
+                kind: kind.expect("incomplete binding"),
+            })
+            .collect();
+        Unit {
+            source: self.source,
+            root,
+            expressions: self.expressions,
+            bindings,
+        }
+    }
+}

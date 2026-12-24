@@ -13,3 +13,4 @@ arcana-source = { path = "crates/arcana-source" }
 arcana-syntax = { path = "crates/arcana-syntax" }
 arcana-diagnostics = { path = "crates/arcana-diagnostics" }
 arcana-parser = { path = "crates/arcana-parser" }
+arcana-ir = { path = "crates/arcana-ir" }

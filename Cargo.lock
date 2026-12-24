@@ -71,6 +71,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcana-ir"
+version = "0.0.1"
+dependencies = [
+ "arcana-source",
+ "arcana-syntax",
+]
+
+[[package]]
 name = "arcana-parser"
 version = "0.0.1"
 dependencies = [
