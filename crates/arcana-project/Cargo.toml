@@ -1,0 +1,15 @@
+[package]
+name = "arcana-project"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+arcana-diagnostics.workspace = true
+arcana-resolver.workspace = true
+arcana-source.workspace = true
+toml = { version = "1.2", default-features = false, features = ["parse"] }
+
+[dev-dependencies]
+tempfile.workspace = true

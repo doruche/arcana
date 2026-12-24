@@ -1,0 +1,52 @@
+# arcana-project
+
+Use `init` to create a project or add an `arcana.toml` to an existing
+directory.
+An empty manifest defines a project with no local dependencies.
+For example, the following manifest in `app/` makes
+`<geo/cities.arc>` refer to `geography/cities.arc` next to `app/`.
+
+```toml
+[dependencies]
+geo = { path = "../geography" }
+```
+
+Dependency names are local to the declaring project.
+Each name must be an Arcana identifier, unique after NFC normalization.
+The toolchain supplies `core` and `std` even outside a project and reserves
+both names.
+The only supported declaration is a table with a nonempty string `path`.
+An absolute path identifies its own location.
+Relative paths start at the declaring manifest's directory.
+The target directory must have its own `arcana.toml`.
+
+## Finding a project
+
+`Projects` supplies local dependencies to `arcana_resolver::Resolver`.
+Use `Projects::default()` to locate the toolchain libraries or pass a
+directory containing `core/` and `std/` to `Projects::new`.
+For a declared name, discovery starts in the referring file's canonical
+directory and stops at the nearest `arcana.toml`.
+An invalid manifest or an undeclared name there ends the lookup.
+Projects can be nested, and a source reached through a symbolic link uses
+the project at its destination.
+
+```rust,no_run
+use std::path::Path;
+use arcana_project::Projects;
+use arcana_resolver::Resolver;
+
+let mut resolver = Resolver::new(Projects::default());
+let entry = resolver.file(Path::new("app/main.arc"))?;
+let target = resolver.resolve(entry.parent().unwrap(), "geo/cities.arc")?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+File references and toolchain names skip the referring project's manifest.
+Resolving a declared name checks the whole referring manifest and looks
+up only the requested target.
+Looking for the target's manifest establishes its presence.
+Its contents are read when a lookup needs that project's declarations.
+Each environment retains the first results of discovery, manifest reads
+and path lookups, including failures.
+Create a fresh environment after editing a project.

@@ -16,4 +16,5 @@ arcana-parser = { path = "crates/arcana-parser" }
 arcana-ir = { path = "crates/arcana-ir" }
 arcana-semantics = { path = "crates/arcana-semantics" }
 arcana-resolver = { path = "crates/arcana-resolver" }
+arcana-project = { path = "crates/arcana-project" }
 tempfile = "3"
