@@ -325,3 +325,37 @@ fn walk_enters_and_exits_children_in_source_order() {
         ]
     );
 }
+
+#[test]
+fn conformance_multiline_string_ignores_line_ending_conventions() {
+    let example = r#"[
+    """
+    a\nb
+      c
+
+    // d
+    """, // first element
+    "a\nb\n  c\n\n// d",
+]"#;
+    for ending in ["\n", "\r", "\r\n"] {
+        let input = example.replace('\n', ending);
+        let source = SourceText::new(&input);
+        let ast = parse(&source);
+        let ExprKind::List(items) = ast.root().kind() else {
+            panic!()
+        };
+        assert_eq!(items.len(), 2);
+        for item in items {
+            let ExprKind::String(value) = item.kind() else {
+                panic!()
+            };
+            assert_eq!(&*value, "a\nb\n  c\n\n// d");
+        }
+        for prefix in ["   ", "\t"] {
+            let bad = input.replacen("    a", &format!("{prefix}a"), 1);
+            let start = bad.find(&format!("{prefix}a")).unwrap();
+            let error = Parser::new(&SourceText::new(&bad)).parse().unwrap_err();
+            assert_eq!(error.range, start..start + prefix.len());
+        }
+    }
+}

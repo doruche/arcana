@@ -109,3 +109,27 @@ fn token_views_can_outlive_the_parser_and_its_lookahead() {
     assert_eq!(token.text(), "城市");
     assert!(std::ptr::eq(token.text(), &source.as_str()[3..9]));
 }
+
+#[test]
+fn conformance_literal_positions_are_original_byte_offsets() {
+    for (input, expected) in [
+        (
+            r#"{ 城市: "杭州", 人口: 42 }"#,
+            vec![(StringLiteral, 10..18), (NumberLiteral, 28..30)],
+        ),
+        ("-00042", vec![(Minus, 0..1), (NumberLiteral, 1..6)]),
+        ("184467440737095516160", vec![(NumberLiteral, 0..21)]),
+    ] {
+        let source = SourceText::new(input);
+        let mut actual = Vec::new();
+        Parser::new(&source)
+            .on_token(|token| {
+                if matches!(token.kind(), StringLiteral | NumberLiteral | Minus) {
+                    actual.push((token.kind(), token.range()));
+                }
+            })
+            .parse()
+            .unwrap();
+        assert_eq!(actual, expected);
+    }
+}
