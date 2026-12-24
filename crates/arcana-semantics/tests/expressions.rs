@@ -6,9 +6,37 @@ use arcana_semantics::analyze;
 use arcana_source::SourceText;
 use arcana_syntax::ast;
 
-fn check<'src>(source: &'src SourceText<'_>) -> Unit<'src> {
+fn check(source: &SourceText) -> Unit {
     let ast = Parser::new(source).parse().unwrap();
     analyze(&ast).unwrap()
+}
+
+#[test]
+fn units_retain_their_own_input_buffers_after_parsing_and_analysis() {
+    fn load(input: Vec<u8>) -> Unit {
+        let start = input.as_ptr();
+        let source = SourceText::from_bytes(input).unwrap();
+        let ast = Parser::new(&source).parse().unwrap();
+        drop(source);
+        let unit = analyze(&ast).unwrap();
+        assert_eq!(unit.source().as_str().as_ptr(), start);
+        unit
+    }
+
+    let first = load("\u{feff}[001,\r\n<猫>]".as_bytes().to_vec());
+    let second = load("\u{feff}[123,\r\n<犬>]".as_bytes().to_vec());
+    for (unit, digits, target) in [(first, "001", "猫"), (second, "123", "犬")] {
+        let ExprKind::List(items) = &unit[unit.root()].kind else {
+            panic!()
+        };
+        assert_eq!(unit.text(&unit[items[0]].range), digits);
+        let ExprKind::SourceRef { content_range } = &unit[items[1]].kind else {
+            panic!()
+        };
+        assert_eq!(unit.text(content_range), target);
+        let position = unit.source().position(content_range.start).unwrap();
+        assert_eq!((position.line, position.column), (2, 2));
+    }
 }
 
 #[test]
@@ -82,12 +110,10 @@ fn retain_arbitrary_length_decimal_digits_and_prefix_negation() {
     else {
         panic!()
     };
-    assert!(matches!(unit[operand].kind, ExprKind::Integer("00042")));
-    let ExprKind::Integer(digits) = unit[items[1]].kind else {
-        panic!()
-    };
-    assert_eq!(digits, big);
-    assert!(std::ptr::eq(digits, unit.text(&unit[items[1]].range)));
+    assert!(matches!(unit[operand].kind, ExprKind::Integer));
+    assert_eq!(unit.text(&unit[operand].range), "00042");
+    assert!(matches!(unit[items[1]].kind, ExprKind::Integer));
+    assert_eq!(unit.text(&unit[items[1]].range), big);
 }
 
 #[test]
@@ -103,15 +129,10 @@ fn grouping_is_elided_without_losing_occurrence_ranges() {
         .expressions()
         .find(|(_, expr)| matches!(expr.kind, ExprKind::SourceRef { .. }))
         .unwrap();
-    let ExprKind::SourceRef {
-        content,
-        ref content_range,
-    } = target.kind
-    else {
+    let ExprKind::SourceRef { ref content_range } = target.kind else {
         panic!()
     };
-    assert_eq!(content, " \r\n猫//a ");
-    assert_eq!(unit.text(content_range), content);
+    assert_eq!(unit.text(content_range), " \r\n猫//a ");
     assert_eq!(unit.text(&target.range), "< \r\n猫//a >");
     assert_eq!(*content_range, target.range.start + 1..target.range.end - 1);
 }
@@ -225,7 +246,8 @@ fn branching_short_circuit_and_postfix_operations_keep_their_operands() {
     let ExprKind::Index { collection, index } = unit[alternative].kind else {
         panic!()
     };
-    assert!(matches!(unit[index].kind, ExprKind::Integer("0")));
+    assert!(matches!(unit[index].kind, ExprKind::Integer));
+    assert_eq!(unit.text(&unit[index].range), "0");
     let ExprKind::FieldAccess { record, ref name } = unit[collection].kind else {
         panic!()
     };

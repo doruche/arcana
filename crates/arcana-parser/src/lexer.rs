@@ -29,7 +29,7 @@ pub(crate) struct Lexer<'src> {
 }
 
 impl<'src> Lexer<'src> {
-    pub(crate) fn new(source: &SourceText<'src>) -> Self {
+    pub(crate) fn new(source: &'src SourceText) -> Self {
         Self {
             text: source.as_str(),
             offset: source.content_start(),

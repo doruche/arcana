@@ -3,7 +3,7 @@
 `Parser::new(&source).parse()` consumes the parser and returns an
 `arcana_syntax::ast::Ast` or the first diagnostic.
 A successful parse accounts for exactly one expression and the end of input.
-The tree borrows the supplied `SourceText`.
+The tree retains a shared copy of the `SourceText` handle.
 Start at `ast.root()` to inspect nodes and their original spellings.
 
 ## Observing tokens
@@ -27,6 +27,7 @@ assert_eq!(ast.root().text(), "a <= <=foo>");
 
 The observer receives each complete token once, including lookahead that
 triggers a syntax error.
+Observed tokens borrow the caller's `SourceText` and can outlive the parser.
 The parser keeps a single lookahead slot and stops on the first error.
 
 ## Scanning and grouping

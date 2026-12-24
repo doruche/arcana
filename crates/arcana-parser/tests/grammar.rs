@@ -2,7 +2,7 @@ use arcana_parser::Parser;
 use arcana_source::SourceText;
 use arcana_syntax::ast::{Ast, BinaryOp, ExprKind, UnaryOp};
 
-fn parse<'a>(source: &'a SourceText<'_>) -> Ast<'a> {
+fn parse(source: &SourceText) -> Ast {
     Parser::new(source).parse().unwrap()
 }
 
@@ -205,7 +205,7 @@ fn errors_point_to_the_offending_token_or_original_eof() {
 fn views_borrow_original_spellings_across_nested_expressions() {
     let source = SourceText::new("\u{feff} (e\u{301} // add\n + \"\\u{41}\") // trailing");
     let ast = parse(&source);
-    assert!(std::ptr::eq(ast.source(), &source));
+    assert!(std::ptr::eq(ast.source().as_str(), source.as_str()));
     let root = ast.root();
     assert_eq!(root.text(), "(e\u{301} // add\n + \"\\u{41}\")");
     let ExprKind::Group(inner) = root.kind() else {

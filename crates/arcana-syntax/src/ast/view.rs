@@ -9,12 +9,12 @@ use super::{Ast, BinaryOp, UnaryOp, storage};
 /// An expression in its original source unit.
 #[derive(Clone, Copy)]
 pub struct Expr<'a> {
-    ast: &'a Ast<'a>,
+    ast: &'a Ast,
     node: &'a storage::Expr,
 }
 
 impl<'a> Expr<'a> {
-    pub(super) fn new(ast: &'a Ast<'a>, id: &storage::Id) -> Self {
+    pub(super) fn new(ast: &'a Ast, id: &storage::Id) -> Self {
         Self {
             ast,
             node: &ast.tree[*id],
@@ -185,12 +185,12 @@ impl<'a> SourceRef<'a> {
 /// A name in its original spelling, before normalization or resolution.
 #[derive(Clone, Copy)]
 pub struct Identifier<'a> {
-    ast: &'a Ast<'a>,
+    ast: &'a Ast,
     range: &'a TextRange,
 }
 
 impl<'a> Identifier<'a> {
-    fn new(ast: &'a Ast<'a>, range: &'a TextRange) -> Self {
+    fn new(ast: &'a Ast, range: &'a TextRange) -> Self {
         Self { ast, range }
     }
 
@@ -208,12 +208,12 @@ impl<'a> Identifier<'a> {
 
 #[derive(Clone, Copy)]
 pub struct Field<'a> {
-    ast: &'a Ast<'a>,
+    ast: &'a Ast,
     node: &'a storage::Field,
 }
 
 impl<'a> Field<'a> {
-    fn new(ast: &'a Ast<'a>, node: &'a storage::Field) -> Self {
+    fn new(ast: &'a Ast, node: &'a storage::Field) -> Self {
         Self { ast, node }
     }
 
@@ -228,12 +228,12 @@ impl<'a> Field<'a> {
 
 #[derive(Clone, Copy)]
 pub struct Definition<'a> {
-    ast: &'a Ast<'a>,
+    ast: &'a Ast,
     node: &'a storage::Definition,
 }
 
 impl<'a> Definition<'a> {
-    fn new(ast: &'a Ast<'a>, node: &'a storage::Definition) -> Self {
+    fn new(ast: &'a Ast, node: &'a storage::Definition) -> Self {
         Self { ast, node }
     }
 
@@ -251,12 +251,12 @@ macro_rules! members {
     ($iter:ident, $item:ident, $node:ty) => {
         #[derive(Clone)]
         pub struct $iter<'a> {
-            ast: &'a Ast<'a>,
+            ast: &'a Ast,
             nodes: slice::Iter<'a, $node>,
         }
 
         impl<'a> $iter<'a> {
-            fn new(ast: &'a Ast<'a>, nodes: &'a [$node]) -> Self {
+            fn new(ast: &'a Ast, nodes: &'a [$node]) -> Self {
                 Self {
                     ast,
                     nodes: nodes.iter(),

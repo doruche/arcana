@@ -6,8 +6,8 @@ complete tokens as it reads them.
 
 ## Reading syntax
 
-An `ast::Ast` owns the tree and borrows the original `SourceText`.
-Keep that source alive while using the tree.
+An `ast::Ast` owns the tree and shares the original `SourceText` buffer.
+The caller can release its source handle after parsing.
 `ast.source()` returns the whole source, including leading and trailing trivia.
 `ast.root()` returns a read-only `Expr` covering the expression itself.
 
@@ -31,7 +31,7 @@ Declarations and field names are available on the enclosing expression.
 ```rust
 use arcana_syntax::ast::{Ast, ExprKind};
 
-fn inspect(ast: &Ast<'_>) {
+fn inspect(ast: &Ast) {
     if let ExprKind::Record(fields) = ast.root().kind() {
         for field in fields {
             println!("{} = {}", field.name().text(), field.value().text());

@@ -8,7 +8,7 @@ use crate::Diagnostic;
 pub struct DiagnosticDisplay<'a> {
     diagnostic: &'a Diagnostic,
     name: &'a str,
-    source: Option<&'a SourceText<'a>>,
+    source: Option<&'a SourceText>,
 }
 
 impl Diagnostic {
@@ -17,7 +17,7 @@ impl Diagnostic {
     pub fn display<'a>(
         &'a self,
         name: &'a str,
-        source: Option<&'a SourceText<'a>>,
+        source: Option<&'a SourceText>,
     ) -> DiagnosticDisplay<'a> {
         DiagnosticDisplay {
             diagnostic: self,

@@ -15,13 +15,13 @@ pub use view::{
 pub use walk::Event;
 
 /// The syntax of one complete expression, tied to its source unit.
-pub struct Ast<'src> {
-    source: &'src SourceText<'src>,
+pub struct Ast {
+    source: SourceText,
     tree: storage::Tree,
     root: storage::Id,
 }
 
-impl fmt::Debug for Ast<'_> {
+impl fmt::Debug for Ast {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Ast")
             .field("root", &self.root)
@@ -30,22 +30,22 @@ impl fmt::Debug for Ast<'_> {
     }
 }
 
-impl<'src> Ast<'src> {
+impl Ast {
     /// Takes ownership of the tree without repeating the producer's checks.
     ///
     /// The producer must supply the original source and uphold the range
     /// and structure requirements of [`storage`]. Invalid ranges can cause
     /// a panic when a view reads the corresponding text.
-    pub fn from_storage(
-        source: &'src SourceText<'src>,
-        tree: storage::Tree,
-        root: storage::Id,
-    ) -> Self {
-        Self { source, tree, root }
+    pub fn from_storage(source: &SourceText, tree: storage::Tree, root: storage::Id) -> Self {
+        Self {
+            source: source.clone(),
+            tree,
+            root,
+        }
     }
 
-    pub fn source(&self) -> &'src SourceText<'src> {
-        self.source
+    pub fn source(&self) -> &SourceText {
+        &self.source
     }
 
     pub fn root(&self) -> Expr<'_> {

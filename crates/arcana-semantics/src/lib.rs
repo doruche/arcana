@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use arcana_diagnostics::Diagnostic;
 use arcana_ir::builder::Builder;
 use arcana_ir::{BindingKind, ExprId, ExprKind, Field, Unit};
-use arcana_source::{SourceText, TextRange};
+use arcana_source::SourceText;
 use arcana_syntax::ast::{self, Ast, Event, ExprKind as Syntax};
 
 use names::{duplicate, name, normalize};
@@ -16,9 +16,9 @@ use scopes::Scopes;
 
 /// Check an entire parsed unit, including all deferred expressions.
 ///
-/// The result borrows only the original source. On failure, errors are in
+/// The result shares the source with the AST. On failure, errors are in
 /// source order and no partial unit is returned.
-pub fn analyze<'src>(ast: &Ast<'src>) -> Result<Unit<'src>, Vec<Diagnostic>> {
+pub fn analyze(ast: &Ast) -> Result<Unit, Vec<Diagnostic>> {
     let mut analyzer = Analyzer {
         source: ast.source(),
         ir: Builder::new(ast.source()),
@@ -57,8 +57,8 @@ pub fn analyze<'src>(ast: &Ast<'src>) -> Result<Unit<'src>, Vec<Diagnostic>> {
 }
 
 struct Analyzer<'src> {
-    source: &'src SourceText<'src>,
-    ir: Builder<'src>,
+    source: &'src SourceText,
+    ir: Builder,
     scopes: Scopes,
     errors: Vec<Diagnostic>,
 }
@@ -108,16 +108,12 @@ impl<'src> Analyzer<'src> {
                 };
                 ExprKind::Reference(binding)
             },
-            Syntax::Number => ExprKind::Integer(self.text(&range)),
+            Syntax::Number => ExprKind::Integer,
             Syntax::String(value) => ExprKind::String(value),
             Syntax::Boolean(value) => ExprKind::Boolean(value),
             Syntax::Null => ExprKind::Null,
-            Syntax::SourceRef(reference) => {
-                let content_range = reference.content_range();
-                ExprKind::SourceRef {
-                    content: self.text(&content_range),
-                    content_range,
-                }
+            Syntax::SourceRef(reference) => ExprKind::SourceRef {
+                content_range: reference.content_range(),
             },
             Syntax::List(_) => ExprKind::List(children.iter().copied().collect::<Option<_>>()?),
             Syntax::Record(fields) => ExprKind::Record(self.record(fields, children)),
@@ -187,11 +183,5 @@ impl<'src> Analyzer<'src> {
             }
         }
         result
-    }
-
-    fn text(&self, range: &TextRange) -> &'src str {
-        self.source
-            .slice(range.clone())
-            .expect("valid syntax range")
     }
 }

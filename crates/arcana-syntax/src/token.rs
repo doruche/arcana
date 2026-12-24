@@ -84,7 +84,7 @@ pub mod storage {
         /// # Panics
         ///
         /// Panics if the range does not select a valid source slice.
-        pub fn view<'src>(&self, source: &SourceText<'src>) -> super::Token<'src> {
+        pub fn view<'src>(&self, source: &'src SourceText) -> super::Token<'src> {
             super::Token {
                 kind: self.kind,
                 start: self.range.start,

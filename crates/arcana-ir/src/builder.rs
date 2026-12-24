@@ -8,22 +8,22 @@ use arcana_source::{SourceText, TextRange};
 use super::{Binding, BindingId, BindingKind, Expr, ExprId, ExprKind, Name, Unit};
 
 /// Pending declarations stay private to construction.
-pub struct Builder<'src> {
-    source: &'src SourceText<'src>,
-    expressions: Vec<Expr<'src>>,
+pub struct Builder {
+    source: SourceText,
+    expressions: Vec<Expr>,
     bindings: Vec<(Name, Option<BindingKind>)>,
 }
 
-impl<'src> Builder<'src> {
-    pub fn new(source: &'src SourceText<'src>) -> Self {
+impl Builder {
+    pub fn new(source: &SourceText) -> Self {
         Self {
-            source,
+            source: source.clone(),
             expressions: Vec::new(),
             bindings: Vec::new(),
         }
     }
 
-    pub fn expression(&mut self, range: TextRange, kind: ExprKind<'src>) -> ExprId {
+    pub fn expression(&mut self, range: TextRange, kind: ExprKind) -> ExprId {
         let id = ExprId(self.expressions.len());
         self.expressions.push(Expr { range, kind });
         id
@@ -46,7 +46,7 @@ impl<'src> Builder<'src> {
     /// # Panics
     ///
     /// Panics if the root is out of bounds or a declaration is incomplete.
-    pub fn finish(self, root: ExprId) -> Unit<'src> {
+    pub fn finish(self, root: ExprId) -> Unit {
         assert!(root.0 < self.expressions.len(), "missing root expression");
         let bindings = self
             .bindings

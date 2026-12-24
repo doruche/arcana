@@ -39,7 +39,9 @@ fn invalid_and_truncated_utf8_report_original_byte_offset() {
     for suffix in [&[0xff][..], &[0xe7, 0x8c]] {
         let mut bytes = "\u{feff}城市".as_bytes().to_vec();
         bytes.extend_from_slice(suffix);
-        assert_eq!(SourceText::from_bytes(&bytes).unwrap_err().valid_up_to(), 9);
+        let error = SourceText::from_bytes(bytes).unwrap_err();
+        assert_eq!(error.utf8_error().valid_up_to(), 9);
+        assert_eq!(&error.as_bytes()[9..], suffix);
     }
 }
 

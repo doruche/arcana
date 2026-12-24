@@ -67,8 +67,10 @@ Entering a lambda or `where` makes the whole set of declarations visible.
 Leaving an expression produces its IR node using the results of its children.
 An explicit stack lets the walk process deeply nested syntax without one
 Rust call per enclosing expression.
-The unit owns its tables and borrows the source, so consumers can release the
-syntax tree after analysis.
+The unit owns its tables and shares the original source buffer and line
+index with the syntax tree.
+Consumers can release the tree and retain several analyzed units, each with
+its own source context.
 
 Consider a parameter that shadows a definition.
 

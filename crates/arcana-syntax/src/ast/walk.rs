@@ -8,7 +8,7 @@ pub enum Event<'a> {
     Exit(Expr<'a>),
 }
 
-impl Ast<'_> {
+impl Ast {
     /// Visit each expression on entry and exit. Siblings are in source order,
     /// including a where expression's body before its definitions.
     pub fn walk(&self) -> impl Iterator<Item = Event<'_>> {

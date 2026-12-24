@@ -5,7 +5,8 @@ use super::{LexError, Lexer, Scan};
 
 #[test]
 fn tokens_slice_the_original_utf8_bytes() {
-    let source = SourceText::from_bytes("\u{feff}城市 where whereabouts".as_bytes()).unwrap();
+    let source =
+        SourceText::from_bytes("\u{feff}城市 where whereabouts".as_bytes().to_vec()).unwrap();
     let mut tokens = Lexer::new(&source);
 
     for (kind, range, spelling) in [
@@ -41,8 +42,8 @@ fn identifiers_retain_original_spelling() {
 #[test]
 fn continuation_characters_cannot_start_an_identifier() {
     for ch in ['\u{301}', '🦀'] {
-        let input = format!("{ch}where");
-        let mut tokens = Lexer::new(&SourceText::new(&input));
+        let source = SourceText::new(format!("{ch}where"));
+        let mut tokens = Lexer::new(&source);
         assert_eq!(
             tokens.scan(),
             Err(LexError::UnsupportedCharacter {
@@ -73,7 +74,8 @@ fn only_one_initial_bom_is_skipped() {
 }
 
 fn assert_tokens(text: &str, expected: &[(TokenKind, &str)]) {
-    let mut tokens = Lexer::new(&SourceText::new(text));
+    let source = SourceText::new(text);
+    let mut tokens = Lexer::new(&source);
     for &(kind, spelling) in expected {
         let Scan::Token(token, _) = tokens.scan().unwrap() else {
             panic!("expected {kind:?}")
@@ -162,8 +164,8 @@ fn literals_retain_their_entire_spelling() {
 #[test]
 fn unterminated_strings_stop_at_the_line_boundary_or_eof() {
     for tail in ["", "\n42", "\r42", "\r\n42"] {
-        let text = format!("\"猫{tail}");
-        let mut lexer = Lexer::new(&SourceText::new(&text));
+        let source = SourceText::new(format!("\"猫{tail}"));
+        let mut lexer = Lexer::new(&source);
         assert_eq!(
             lexer.scan(),
             Err(LexError::UnterminatedString { range: 0..4 })

@@ -22,7 +22,7 @@ pub(super) fn name(identifier: Identifier<'_>) -> Name {
 }
 
 pub(super) fn duplicate(
-    source: &SourceText<'_>,
+    source: &SourceText,
     role: &str,
     repeated: Identifier<'_>,
     first: &TextRange,

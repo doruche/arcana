@@ -4,7 +4,7 @@ use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::SourceText;
 
-fn check<'src>(source: &'src SourceText<'_>) -> Unit<'src> {
+fn check(source: &SourceText) -> Unit {
     let ast = Parser::new(source).parse().unwrap();
     analyze(&ast).unwrap()
 }
@@ -15,14 +15,14 @@ fn errors(input: &str) -> Vec<Diagnostic> {
     analyze(&ast).unwrap_err()
 }
 
-fn reference(unit: &Unit<'_>, id: ExprId) -> BindingId {
+fn reference(unit: &Unit, id: ExprId) -> BindingId {
     let ExprKind::Reference(binding) = unit[id].kind else {
         panic!("expected a reference, got {:?}", unit[id]);
     };
     binding
 }
 
-fn value(unit: &Unit<'_>, id: BindingId) -> ExprId {
+fn value(unit: &Unit, id: BindingId) -> ExprId {
     let BindingKind::Definition { value } = unit[id].kind else {
         panic!("expected a definition, got {:?}", unit[id]);
     };
@@ -33,7 +33,7 @@ fn value(unit: &Unit<'_>, id: BindingId) -> ExprId {
 fn lambda_body_captures_outer_bindings_and_arguments_keep_the_callers_scope() {
     let source = SourceText::new("(|x| [x, y])(x) where { y = x, x = 1 }");
     let unit = check(&source);
-    assert!(std::ptr::eq(unit.source(), &source));
+    assert!(std::ptr::eq(unit.source().as_str(), source.as_str()));
     let ExprKind::Where { body, definitions } = &unit[unit.root()].kind else {
         panic!()
     };

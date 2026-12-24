@@ -1,9 +1,10 @@
 # arcana-source
 
-`SourceText::from_bytes` validates UTF-8 input.
-On failure, `Utf8Error::valid_up_to` gives the offset of the first invalid
-sequence in the original bytes.
-For text already held as a Rust string, use `SourceText::new`.
+`SourceText::from_bytes` validates a `Vec<u8>` and reuses its buffer.
+On failure, `error.utf8_error().valid_up_to()` gives the offset of the first
+invalid sequence in `error.as_bytes()`.
+`SourceText::new` takes ownership of a `String` or copies a borrowed `&str`.
+Clones share the immutable input and a single lazy line index.
 
 `SourceText::content_start` points past an optional leading UTF-8 signature.
 `TextRange` is a half-open byte range within a single source unit.

@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use arcana_ir::Unit;
+use arcana_ir::{ExprKind, Unit};
 use arcana_syntax::Token;
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -13,7 +13,7 @@ pub(super) enum Emit {
     Ir,
 }
 
-pub(super) fn ir(output: &mut impl Write, unit: &Unit<'_>) -> io::Result<()> {
+pub(super) fn ir(output: &mut impl Write, unit: &Unit) -> io::Result<()> {
     writeln!(output, "root {:?}", unit.root())?;
     for (id, binding) in unit.bindings() {
         writeln!(
@@ -23,7 +23,16 @@ pub(super) fn ir(output: &mut impl Write, unit: &Unit<'_>) -> io::Result<()> {
         )?;
     }
     for (id, expr) in unit.expressions() {
-        writeln!(output, "{id:?}\t{:?}\t{:?}", expr.range, expr.kind)?;
+        write!(output, "{id:?}\t{:?}\t", expr.range)?;
+        match &expr.kind {
+            ExprKind::Integer => writeln!(output, "Integer({:?})", unit.text(&expr.range))?,
+            ExprKind::SourceRef { content_range } => writeln!(
+                output,
+                "SourceRef {{ content: {:?}, content_range: {content_range:?} }}",
+                unit.text(content_range)
+            )?,
+            kind => writeln!(output, "{kind:?}")?,
+        }
     }
     Ok(())
 }

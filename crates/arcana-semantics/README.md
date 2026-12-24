@@ -4,19 +4,21 @@
 [IR unit](../arcana-ir/README.md).
 It resolves lexical names and checks all bindings and record fields, even in
 unselected branches and unused definitions.
-The returned unit borrows the original source and can outlive the AST.
+The returned unit keeps the original source alive independently of the AST.
 
 ```rust
-use arcana_ir::ExprKind;
+use arcana_ir::{ExprKind, Unit};
 use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::SourceText;
 
-let source = SourceText::new("x where { x = y, y = 42 }");
-let ast = Parser::new(&source).parse().unwrap();
-let unit = analyze(&ast).unwrap();
-drop(ast);
+fn check(input: &str) -> Unit {
+    let source = SourceText::new(input);
+    let ast = Parser::new(&source).parse().unwrap();
+    analyze(&ast).unwrap()
+}
 
+let unit = check("x where { x = y, y = 42 }");
 let ExprKind::Where { body, ref definitions } = unit[unit.root()].kind else {
     panic!()
 };

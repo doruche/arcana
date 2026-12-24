@@ -1,33 +1,40 @@
-use std::str::Utf8Error;
-use std::sync::OnceLock;
+use std::string::FromUtf8Error;
+use std::sync::{Arc, OnceLock};
 
 use crate::line_index::LineIndex;
 use crate::{Position, TextRange};
 
-/// A borrowed source unit in its original encoding.
+/// Clones share the original UTF-8 buffer and its lazily built line index.
+#[derive(Clone, Debug)]
+pub struct SourceText {
+    inner: Arc<Source>,
+}
+
 #[derive(Debug)]
-pub struct SourceText<'a> {
-    text: &'a str,
+struct Source {
+    text: String,
     line_index: OnceLock<LineIndex>,
 }
 
-impl<'a> SourceText<'a> {
-    pub fn new(text: &'a str) -> Self {
+impl SourceText {
+    /// Moves a string into shared storage or copies a borrowed slice once.
+    pub fn new(text: impl Into<String>) -> Self {
         Self {
-            text,
-            line_index: OnceLock::new(),
+            inner: Arc::new(Source {
+                text: text.into(),
+                line_index: OnceLock::new(),
+            }),
         }
     }
 
-    /// Validates the complete input. On failure, `Utf8Error::valid_up_to`
-    /// gives the byte offset where the first invalid sequence starts.
-    pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, Utf8Error> {
-        std::str::from_utf8(bytes).map(Self::new)
+    /// Validates the complete input and reuses the byte buffer on success.
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, FromUtf8Error> {
+        String::from_utf8(bytes).map(Self::new)
     }
 
     /// The complete original text.
-    pub fn as_str(&self) -> &'a str {
-        self.text
+    pub fn as_str(&self) -> &str {
+        &self.inner.text
     }
 
     /// Borrows the original text in a half-open byte range.
@@ -42,25 +49,27 @@ impl<'a> SourceText<'a> {
     /// assert_eq!(source.slice(4..9), None);
     /// assert_eq!(source.slice(9..9), Some(""));
     /// ```
-    pub fn slice(&self, range: TextRange) -> Option<&'a str> {
-        self.text.get(range)
+    pub fn slice(&self, range: TextRange) -> Option<&str> {
+        self.as_str().get(range)
     }
 
     /// Maps a character boundary or EOF to a position. Returns `None` for
     /// offsets outside the source or inside a UTF-8 character.
     pub fn position(&self, offset: usize) -> Option<Position> {
-        if !self.text.is_char_boundary(offset) {
+        let text = self.as_str();
+        if !text.is_char_boundary(offset) {
             return None;
         }
         let index = self
+            .inner
             .line_index
-            .get_or_init(|| LineIndex::new(self.text, self.content_start()));
-        Some(index.position(self.text, offset))
+            .get_or_init(|| LineIndex::new(text, self.content_start()));
+        Some(index.position(text, offset))
     }
 
     /// Byte offset of the first character after the optional UTF-8 signature.
     pub fn content_start(&self) -> usize {
-        if self.text.starts_with('\u{feff}') {
+        if self.as_str().starts_with('\u{feff}') {
             '\u{feff}'.len_utf8()
         } else {
             0

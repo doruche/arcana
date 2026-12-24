@@ -59,23 +59,23 @@ pub struct Field {
 }
 
 #[derive(Debug)]
-pub struct Expr<'src> {
+pub struct Expr {
     pub range: TextRange,
-    pub kind: ExprKind<'src>,
+    pub kind: ExprKind,
 }
 
 /// Children and lexical references use distinct, unit-local IDs.
 #[derive(Debug)]
-pub enum ExprKind<'src> {
-    /// All decimal digits, including leading zeros. Negation is a prefix.
-    Integer(&'src str),
+pub enum ExprKind {
+    /// The expression range selects all decimal digits, including leading zeros.
+    /// Negation is a separate prefix operation.
+    Integer,
     /// Decoded without Unicode normalization.
     String(Arc<str>),
     Boolean(bool),
     Null,
-    /// The exact text and location between the angle brackets.
+    /// The range selects the original text between the angle brackets.
     SourceRef {
-        content: &'src str,
         content_range: TextRange,
     },
     Reference(BindingId),
@@ -119,23 +119,23 @@ pub enum ExprKind<'src> {
 }
 
 /// One statically valid source unit. Index with IDs obtained from this unit.
-pub struct Unit<'src> {
-    source: &'src SourceText<'src>,
+pub struct Unit {
+    source: SourceText,
     root: ExprId,
-    expressions: Vec<Expr<'src>>,
+    expressions: Vec<Expr>,
     bindings: Vec<Binding>,
 }
 
-impl<'src> Unit<'src> {
-    pub fn source(&self) -> &'src SourceText<'src> {
-        self.source
+impl Unit {
+    pub fn source(&self) -> &SourceText {
+        &self.source
     }
 
     pub fn root(&self) -> ExprId {
         self.root
     }
 
-    pub fn expressions(&self) -> impl ExactSizeIterator<Item = (ExprId, &Expr<'src>)> {
+    pub fn expressions(&self) -> impl ExactSizeIterator<Item = (ExprId, &Expr)> {
         self.expressions
             .iter()
             .enumerate()
@@ -154,20 +154,20 @@ impl<'src> Unit<'src> {
     /// # Panics
     ///
     /// Panics if the range is outside the source or splits a UTF-8 character.
-    pub fn text(&self, range: &TextRange) -> &'src str {
+    pub fn text(&self, range: &TextRange) -> &str {
         self.source.slice(range.clone()).expect("valid IR range")
     }
 }
 
-impl<'src> Index<ExprId> for Unit<'src> {
-    type Output = Expr<'src>;
+impl Index<ExprId> for Unit {
+    type Output = Expr;
 
     fn index(&self, id: ExprId) -> &Self::Output {
         &self.expressions[id.0]
     }
 }
 
-impl Index<BindingId> for Unit<'_> {
+impl Index<BindingId> for Unit {
     type Output = Binding;
 
     fn index(&self, id: BindingId) -> &Self::Output {
@@ -175,7 +175,7 @@ impl Index<BindingId> for Unit<'_> {
     }
 }
 
-impl fmt::Debug for Unit<'_> {
+impl fmt::Debug for Unit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Unit")
             .field("root", &self.root)

@@ -1,8 +1,9 @@
 # arcana-ir
 
 A `Unit` represents one statically valid source unit.
-It owns the expression and binding tables and borrows the original `SourceText`.
-It can outlive the syntax tree.
+It owns the expression and binding tables and retains a shared handle to
+the original `SourceText`.
+It can outlive both the syntax tree and the caller's source handle.
 The two representations share their operator enums and the allocations for
 decoded strings.
 
@@ -18,7 +19,7 @@ Their iteration order has no evaluation semantics.
 ```rust
 use arcana_ir::{BindingKind, ExprId, ExprKind, Unit};
 
-fn definition_value(unit: &Unit<'_>, occurrence: ExprId) -> Option<ExprId> {
+fn definition_value(unit: &Unit, occurrence: ExprId) -> Option<ExprId> {
     let ExprKind::Reference(binding) = unit[occurrence].kind else {
         return None;
     };
@@ -50,9 +51,11 @@ fn definition_value(unit: &Unit<'_>, occurrence: ExprId) -> Option<ExprId> {
 - Lists, fields, arguments, parameters and definitions retain source order.
   Each construction and call has its own expression ID.
   Runtime sharing and Arcanum identity depend on evaluation.
-- Integer literals retain all decimal digits.
+- For `ExprKind::Integer`, `unit.text(&expr.range)` retrieves every decimal
+  digit, including leading zeros.
   Strings contain decoded scalar values.
-  Source references retain the exact uninterpreted contents and their range.
+  For `ExprKind::SourceRef`, `unit.text(&content_range)` retrieves the exact
+  uninterpreted contents between the angle brackets.
   The caller associates a unit with its origin for later target lookup.
 
 [Static semantics](../../reference/static-semantics.md) ·

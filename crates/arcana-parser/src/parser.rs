@@ -16,7 +16,7 @@ type ParseResult<T> = Result<T, Diagnostic>;
 
 /// Parses one complete expression from a source unit.
 pub struct Parser<'src, F = fn(Token<'src>)> {
-    source: &'src SourceText<'src>,
+    source: &'src SourceText,
     lexer: Lexer<'src>,
     tree: Tree,
     lookahead: Option<Scan>,
@@ -24,7 +24,7 @@ pub struct Parser<'src, F = fn(Token<'src>)> {
 }
 
 impl<'src> Parser<'src> {
-    pub fn new(source: &'src SourceText<'src>) -> Self {
+    pub fn new(source: &'src SourceText) -> Self {
         Self {
             source,
             lexer: Lexer::new(source),
@@ -49,7 +49,7 @@ impl<'src> Parser<'src> {
 
 impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
     /// Returns the syntax tree or the first lexical or syntax diagnostic.
-    pub fn parse(mut self) -> Result<Ast<'src>, Diagnostic> {
+    pub fn parse(mut self) -> Result<Ast, Diagnostic> {
         let expr = self.expression()?;
         if !matches!(self.peek()?, Scan::Eof(_)) {
             return Err(self.error("expected end of input"));
