@@ -1,5 +1,7 @@
 # Grammar
 
+[Language reference](README.md) · [Examples](conformance/grammar.md)
+
 ## Source units and delimited expressions
 
 A source unit consists of exactly one expression.

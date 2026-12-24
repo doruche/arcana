@@ -1,5 +1,7 @@
 # Dynamic semantics
 
+[Language reference](README.md) · [Examples](conformance/dynamic-semantics.md)
+
 ## Values and observations
 
 An observation can demand just part of a value.

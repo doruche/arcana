@@ -1,4 +1,4 @@
-//! Static outcomes of the examples in reference/conformance/README.md.
+//! Examples from reference/conformance/static-semantics.md.
 
 use arcana_parser::Parser;
 use arcana_semantics::analyze;

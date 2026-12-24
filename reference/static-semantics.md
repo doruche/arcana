@@ -1,5 +1,7 @@
 # Static semantics
 
+[Language reference](README.md) · [Examples](conformance/static-semantics.md)
+
 The rules in this chapter apply to the entire expression of a source unit,
 including parts that evaluation may never demand.
 All name comparisons use Unicode Normalization Form C (NFC).
@@ -40,7 +42,7 @@ An inner binding shadows any outer binding of the same name.
 In `(x where { x = x + 1 }) where { x = 1 }`, both uses of `x` refer to the
 inner definition.
 The unit is valid, but demanding its result produces a cyclic-demand error.
-[Demand and sharing](semantics.md#demand-and-sharing)
+[Demand and sharing](dynamic-semantics.md#demand-and-sharing)
 
 ## Record fields
 

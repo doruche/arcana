@@ -1,9 +1,11 @@
 # Source units
 
+[Language reference](README.md) · [Examples](conformance/source-units.md)
+
 A source unit exposes the result of one expression.
 That result can be a value of any kind, including a function.
 The requested observation determines how much of the result to evaluate.
-[Values and observations](semantics.md#values-and-observations)
+[Values and observations](dynamic-semantics.md#values-and-observations)
 
 ## Validity of a unit
 
@@ -23,7 +25,7 @@ Neither unit can supply the value of `answer`.
 In `{ answer: 42, other: decipher 0 }`, the unit is valid.
 Reading `answer` yields `42`.
 The runtime error in `other` arises only when its value is demanded.
-[Demand and sharing](semantics.md#demand-and-sharing)
+[Demand and sharing](dynamic-semantics.md#demand-and-sharing)
 
 ## Source references
 
@@ -33,7 +35,7 @@ Bindings in each unit remain local to their lexical scopes.
 A function obtained through a reference retains the lexical environment of
 its definition.
 [Reference syntax](grammar.md#source-units-and-delimited-expressions) ·
-[Bindings and functions](semantics.md#bindings-and-functions)
+[Bindings and functions](dynamic-semantics.md#bindings-and-functions)
 
 The reference itself must be well formed in the referring unit.
 The target's validity is checked independently.
@@ -53,7 +55,6 @@ Reading `answer` yields `42`.
 Reading the value of `other` fails with the target's syntax error.
 An implementation may discover that error earlier while preserving these
 outcomes.
-[Cross-unit examples](conformance/README.md#source-units)
 
 ## Local files
 
@@ -88,10 +89,10 @@ expression, including references back to the entry.
 If the unit exposes `arcanum 1`, all such references observe the same identity.
 If it exposes `|| arcanum 1`, the references share the function and each
 independently evaluated call creates a fresh identity.
-[Arcanums](semantics.md#arcanums)
+[Arcanums](dynamic-semantics.md#arcanums)
 
 A dependency cycle follows the same
-[demand rules](semantics.md#demand-and-sharing) as a recursive binding.
+[demand rules](dynamic-semantics.md#demand-and-sharing) as a recursive binding.
 For example, a file `a` containing `{ self: <a> }` can expose a record whose
 field refers back to it.
 If `a` contains only `<b>` and `b` contains only `<a>`, demanding the result

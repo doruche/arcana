@@ -1,5 +1,7 @@
 # Lexical structure
 
+[Language reference](README.md) · [Examples](conformance/lexical.md)
+
 ## Source encoding
 
 A source unit is UTF-8.
@@ -48,7 +50,7 @@ An integer literal consists of one or more ASCII digits (`0` through `9`).
 The entire run of digits forms one token, with no limit on its length.
 Leading zeros are allowed and the base is always ten.
 A preceding minus sign is a separate operator.
-[Numbers](semantics.md#numbers)
+[Numbers](dynamic-semantics.md#numbers)
 
 ### String literals
 
@@ -106,7 +108,7 @@ With no content lines, the value is the empty string.
 ```
 
 This literal has the same value as `"First\n    Second\nThird"`.
-[Literal examples](conformance/README.md#strings-and-comments)
+[Literal examples](conformance/lexical.md#strings-and-comments)
 
 ## Words and punctuation
 
@@ -128,4 +130,4 @@ Record field names, including names following a dot, use ordinary identifiers.
 Vertical bars delimit lambda parameters.
 At the beginning of an expression, `<` opens a source reference.
 After a left operand, `<` and `<=` are comparison operators.
-[Source references and delimiters](grammar.md#source-units-and-delimited-expressions)
+[Source references](grammar.md#source-units-and-delimited-expressions)

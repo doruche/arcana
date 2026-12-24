@@ -70,4 +70,4 @@ An error prevents the second walk, so the analyzer never has to construct
 expressions with missing or invalid children.
 
 [Static semantics](../../reference/static-semantics.md) ·
-[Conformance examples](../../reference/conformance/README.md#static-semantics)
+[Conformance examples](../../reference/conformance/static-semantics.md)

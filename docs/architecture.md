@@ -166,7 +166,7 @@ two calls to it.
 Sharing the two results can merge two fresh Arcanum identities.
 Duplicating a shared record can also change behavior when its fields retain
 deferred constructions.
-[Demand and sharing](../reference/semantics.md#demand-and-sharing) ·
+[Demand and sharing](../reference/dynamic-semantics.md#demand-and-sharing) ·
 [Source unit sharing](../reference/source-units.md#identity-and-sharing)
 
 ## Evaluation and consumers
