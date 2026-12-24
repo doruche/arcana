@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::io;
 use std::path::Path;
@@ -40,6 +41,9 @@ pub enum ErrorKind {
 }
 
 /// A retained failure. Several deferred computations can share one cause.
+///
+/// Display abbreviates long demand paths. Use `format!("{error:#}")` for
+/// all locations or [`Self::context`] to inspect them individually.
 #[derive(Clone)]
 pub struct Error {
     cause: Arc<Failure>,
@@ -83,11 +87,13 @@ impl Drop for ErrorContext {
     }
 }
 
+fn source_name(path: Option<&Path>) -> Cow<'_, str> {
+    path.map_or_else(|| "<memory>".into(), Path::to_string_lossy)
+}
+
 impl fmt::Display for ErrorContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = self
-            .path()
-            .map_or_else(|| "<memory>".into(), Path::to_string_lossy);
+        let name = source_name(self.path());
         write!(f, "{}", self.note.display(&name, Some(&self.text)))
     }
 }
@@ -216,7 +222,8 @@ impl std::error::Error for Error {
 // Reporting a failure should not dump the source or its line index.
 impl fmt::Debug for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?}: {self}", self.kind())
+        write!(f, "{:?}: ", self.kind())?;
+        fmt::Display::fmt(self, f)
     }
 }
 
@@ -231,9 +238,7 @@ impl fmt::Display for Error {
                 diagnostics,
                 ..
             } => {
-                let name = path
-                    .as_deref()
-                    .map_or_else(|| "<memory>".into(), Path::to_string_lossy);
+                let name = source_name(path.as_deref());
                 for (index, diagnostic) in diagnostics.iter().enumerate() {
                     if index > 0 {
                         writeln!(f)?;
@@ -243,8 +248,17 @@ impl fmt::Display for Error {
                 Ok(())
             },
         }?;
-        for entry in self.context() {
-            write!(f, "\n{entry}")?;
+        // Show both the original request and the demand closest to the cause.
+        const KEEP: usize = 4;
+        let middle = KEEP..self.context().count().saturating_sub(KEEP);
+        for (index, entry) in self.context().enumerate() {
+            if !f.alternate() && middle.len() > 1 && middle.contains(&index) {
+                if index == middle.start {
+                    write!(f, "\nnote: {} intervening locations omitted", middle.len())?;
+                }
+            } else {
+                write!(f, "\n{entry}")?;
+            }
         }
         Ok(())
     }

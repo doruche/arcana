@@ -161,5 +161,11 @@ fn long_cross_unit_failures_can_outlive_the_heap_and_be_dropped_iteratively() {
     drop(eval);
     drop(files);
     assert_eq!(error.context().count(), 10_001);
-    assert_eq!(error.to_string().lines().count(), 10_002);
+    let full = format!("{error:#}");
+    assert_eq!(full.lines().count(), 10_002);
+    let short = error.to_string();
+    assert_eq!(short.lines().count(), 10);
+    assert!(short.contains("9993 intervening locations omitted"));
+    assert!(short.lines().take(5).eq(full.lines().take(5)));
+    assert!(short.lines().rev().take(4).eq(full.lines().rev().take(4)));
 }
