@@ -2,8 +2,11 @@
 
 The [Rust library](../crates/arcana/README.md) evaluates source text or
 a local file on demand.
-The [CLI](../crates/arcana-cli/README.md) checks or inspects one source
-unit without evaluating it.
+The [CLI](../crates/arcana-cli/README.md) initializes projects, resolves
+references and checks or inspects a source unit without evaluating it.
+[Local projects](projects.md) explains how a file finds its dependencies.
+[Two paths to Earth](../examples/dependencies/README.md) exercises sharing
+across four projects.
 
 [Architecture](architecture.md) traces the data shared between crates.
 [Testing](testing.md) lists the workspace checks and where to add tests.
@@ -19,8 +22,10 @@ The [language reference](../reference/README.md) defines program behavior.
 | [`arcana-parser`](../crates/arcana-parser/README.md) | [Scanning and grouping expressions](../crates/arcana-parser/docs/parsing.md) |
 | [`arcana-ir`](../crates/arcana-ir/README.md) | Checked expressions and bindings |
 | [`arcana-semantics`](../crates/arcana-semantics/README.md) | [Static checks and lowering to IR](../crates/arcana-semantics/docs/analysis.md) |
+| [`arcana-resolver`](../crates/arcana-resolver/README.md) | File references, named dependency lookup and canonical paths |
+| [`arcana-project`](../crates/arcana-project/README.md) | Project discovery, manifests and toolchain libraries |
 | [`arcana`](../crates/arcana/README.md) | [Loading source units](../crates/arcana/docs/source-units.md) and [evaluating on demand](../crates/arcana/docs/evaluation.md) |
-| [`arcana-cli`](../crates/arcana-cli/README.md) | Command-line input, inspection and reporting |
+| [`arcana-cli`](../crates/arcana-cli/README.md) | Project initialization, lookup, inspection and reporting |
 
 Build the library API docs with `cargo doc --workspace --locked --no-deps`.
 Open `target/doc/arcana/index.html` for the observation API.

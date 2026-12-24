@@ -11,7 +11,7 @@ SourceText → Parser → Ast → analyze → IR Unit ──→ Evaluation → o
             tokens    AST          check or emit IR
 ```
 
-The CLI selects a stopping point.
+The CLI's `check` and `inspect` commands select a stopping point.
 Token inspection observes the parser as it runs, so even token output
 depends on the syntactic context.
 Checking and IR inspection both require successful static analysis.
@@ -58,10 +58,31 @@ A consumer that follows lexical links also needs to account for recursion.
 Both representations preserve the range of a source reference and its
 exact contents.
 The frontend can check the referring unit without opening the target.
-When evaluation demands the reference, the
-[loader](../crates/arcana/docs/source-units.md) resolves the path from
-the referring unit and runs the same frontend for a new target.
-An unused reference can therefore name a missing or invalid file.
+An unused reference can name a missing or invalid file.
+
+When a reference is demanded, the
+[loader](../crates/arcana/docs/source-units.md) asks the
+[resolver](../crates/arcana-resolver/README.md) for a canonical file.
+The resolver handles file paths directly.
+It consults a `Dependencies` provider for references like
+`<world/earth.arc>`.
+The provider receives the canonical directory of the file containing the
+reference and the normalized dependency name.
+
+The [project library](../crates/arcana-project/README.md) implements this
+interface using [local manifests](projects.md) and toolchain directories.
+The CLI combines this provider with the resolver for `arcana resolve`.
+Embedders can pass the same provider to `arcana::load_with` or supply
+their own.
+The runtime has no production dependency on the manifest reader.
+
+The canonical target path determines both the unit's identity and where
+it resolves its own references.
+The first request runs the shared frontend on the target.
+Other routes to that file reuse its checked unit and the same root
+computation, including a failure.
+The [example application](../examples/dependencies/app/main.arc) compares
+two references that reach one Arcanum through different projects.
 
 Expression and binding IDs are local to their unit.
 An evaluation can span several units, each with its own source and origin.

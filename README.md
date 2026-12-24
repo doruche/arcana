@@ -10,6 +10,7 @@ cargo run --quiet --locked -p arcana --example route
 ```
 
 [Language reference](reference/README.md) ·
+[Local projects](docs/projects.md) ·
 [CLI](crates/arcana-cli/README.md) ·
 [Implementation](docs/README.md) ·
 [Contributing](CONTRIBUTING.md)

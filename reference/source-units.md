@@ -107,6 +107,8 @@ A closure resolves references in its body from the file defining it.
 A deferred argument retains the file containing the call.
 These rules hold even when the files use the same name for different
 dependencies.
+The [project guide](../docs/projects.md) describes how the toolchain
+constructs the mapping from local manifests and bundled libraries.
 
 ## Identity and sharing
 

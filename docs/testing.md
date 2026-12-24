@@ -40,8 +40,10 @@ Cargo runs the Rust tests and documentation examples.
 | Name resolution and lowering | [Static semantics](../crates/arcana-semantics/tests/conformance.rs) · [Expression roles and ranges](../crates/arcana-semantics/tests/expressions.rs) |
 | Observable results and failures | [Demand order](../crates/arcana/tests/conformance.rs) · [Numbers](../crates/arcana/tests/numbers.rs) · [Equality](../crates/arcana/tests/equality.rs) |
 | Sharing and retained handles | [Observations](../crates/arcana/tests/observation.rs) · [Deep demands](../crates/arcana/tests/depth.rs) |
+| File and dependency lookup | [Resolution](../crates/arcana-resolver/tests/resolution.rs) · [Projects](../crates/arcana-project/tests/projects.rs) |
+| Shared results across projects | [Project evaluation](../crates/arcana/tests/units/projects.rs) |
 | Files and cross-unit errors | [Loading](../crates/arcana/tests/units/main.rs) · [Demand paths](../crates/arcana/tests/units/context.rs) |
-| Command output and exit status | [CLI driver](../crates/arcana-cli/tests/driver.rs) |
+| Command output and exit status | [CLI driver](../crates/arcana-cli/tests/driver.rs) · [Project commands](../crates/arcana-cli/tests/projects.rs) |
 
 For a focused run, select the package and integration test by name.
 

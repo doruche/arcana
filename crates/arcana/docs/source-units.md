@@ -18,7 +18,7 @@ of the referring file and the exact reference contents to the resolver.
 The resolver checks explicit file paths directly.
 For `<geo/cities.arc>` it asks the provider for the directory bound to
 `geo`, then checks the target file.
-Project discovery
+[Project discovery](../../../docs/projects.md#how-names-are-resolved)
 belongs to the provider.
 
 The first failure location depends on the failed operation.
