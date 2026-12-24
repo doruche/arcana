@@ -25,6 +25,7 @@ The [language reference](../reference/README.md) defines program behavior.
 | [`arcana-resolver`](../crates/arcana-resolver/README.md) | File references, named dependency lookup and canonical paths |
 | [`arcana-project`](../crates/arcana-project/README.md) | Project discovery, manifests and toolchain libraries |
 | [`arcana`](../crates/arcana/README.md) | [Loading source units](../crates/arcana/docs/source-units.md) and [evaluating on demand](../crates/arcana/docs/evaluation.md) |
+| [`arcana-test`](../crates/arcana-test/README.md) | Suite selection, case discovery and Boolean test results |
 | [`arcana-cli`](../crates/arcana-cli/README.md) | Project initialization, lookup, inspection and reporting |
 
 Build the library API docs with `cargo doc --workspace --locked --no-deps`.

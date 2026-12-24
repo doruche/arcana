@@ -9,6 +9,8 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+arcana = { path = "crates/arcana" }
+arcana-test = { path = "crates/arcana-test" }
 arcana-source = { path = "crates/arcana-source" }
 arcana-syntax = { path = "crates/arcana-syntax" }
 arcana-diagnostics = { path = "crates/arcana-diagnostics" }

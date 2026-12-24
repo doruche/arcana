@@ -155,6 +155,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcana-test"
+version = "0.0.1"
+dependencies = [
+ "arcana",
+ "arcana-project",
+ "arcana-syntax",
+ "tempfile",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
