@@ -8,6 +8,8 @@ publish.workspace = true
 [[bin]]
 name = "arcana"
 path = "src/main.rs"
+# The public library owns the arcana/ path in workspace API docs.
+doc = false
 
 [dependencies]
 arcana-diagnostics.workspace = true
