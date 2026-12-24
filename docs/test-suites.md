@@ -11,6 +11,7 @@ arcana test
 
 ```text
 PASS     answer
+
 1 passed, 0 failed
 ```
 
@@ -33,9 +34,13 @@ The failure points to the assertion and shows both values.
 
 ```text
 FAIL     answer
-  /path/to/demo/tests/main.arc:2:13
+  ╭▸ tests/main.arc:2:13
+  │
+2 │     answer: test.equal(model.answer, 42),
+  ╰╴            ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   actual    13
   expected  42
+
 0 passed, 1 failed
 ```
 
@@ -140,6 +145,14 @@ Other branches continue after any of these outcomes.
 An empty selection, a missing path and an incomplete traversal all fail the run.
 
 ## Diagnostics and limits
+
+In a terminal, `FAIL` highlights the assertion and `INVALID` labels the
+expression that violated the protocol.
+For `ERROR`, the CLI points to the failing computation and shows the locations
+that led to it, even across files.
+Long paths show the first and last few locations.
+The [color option](../crates/arcana-cli/README.md#terminal-output) also lets
+you capture the annotated presentation with `arcana test --color always`.
 
 The CLI finishes judgment before inspecting optional fields on failed cases.
 An error while reading a detail leaves the original failure intact.

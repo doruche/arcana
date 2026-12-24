@@ -70,6 +70,7 @@ Cargo runs the Rust tests and documentation examples.
 | Suite traversal and Boolean checks | [Test runner](../crates/arcana-test/tests/runner.rs) |
 | New projects and test reporting | [Templates](../crates/arcana-cli/tests/new.rs) · [Test command](../crates/arcana-cli/tests/test_command.rs) |
 | Command output and exit status | [CLI driver](../crates/arcana-cli/tests/driver.rs) · [Project commands](../crates/arcana-cli/tests/projects.rs) |
+| Terminal styling and redirected output | [CLI presentation](../crates/arcana-cli/tests/presentation.rs) |
 
 For a focused run, select the package and integration test by name.
 

@@ -14,6 +14,23 @@ For local file references, write `<./city.arc>` for a sibling and
 `<./geo/city.arc>` for a file in a subdirectory.
 The spelling `<geo/city.arc>` selects the dependency named `geo`.
 
+## Terminal output
+
+By default, Arcana checks stdout and stderr separately for terminal support.
+For example, redirecting token output to a file still lets you see annotated
+errors in the terminal.
+Pass `--color` before or after the subcommand to override automatic detection.
+
+| Option | Behavior |
+| --- | --- |
+| `--color auto` | Use terminal colors when available and respect `NO_COLOR` and `CLICOLOR_FORCE`. |
+| `--color always` | Force colors and annotated diagnostics even when piping output. |
+| `--color never` | Disable colors and keep source annotations on a terminal. |
+
+Plain redirected diagnostics use a compact location-first format.
+The data on stdout from `resolve`, `inspect` and `test --list -q` stays plain
+in all modes.
+
 ## Projects and references
 
 `arcana new <path>` creates a project with a sample model and a test.
@@ -162,8 +179,11 @@ The AST display uses `n` IDs for syntax nodes, including grouping nodes.
 Errors go to stderr.
 The exit status is 1 on a command failure and 2 for invalid command usage.
 An invalid UTF-8 sequence is reported at its original byte range.
-Lexical, syntax and static errors use `input:line:column: error: message`.
-[Source coordinates](../arcana-source/README.md#line-and-column-lookup)
+For valid text, [source coordinates](../arcana-source/README.md#line-and-column-lookup)
+count Unicode scalar values starting at one.
+The terminal highlights the corresponding display columns in the source,
+including wide characters and expanded tabs.
+Very large excerpts fall back to the location and message.
 
 Parsing stops at the first error.
 With `inspect tokens`, stdout includes all complete tokens read so far.
@@ -173,8 +193,31 @@ a comma or closing bracket.
 
 After successful parsing, `check` and `inspect ir` report static errors in
 source order, with a note on the first occurrence of each duplicate.
-For example, checking `|x, x| missing` on standard input produces the
-following diagnostics.
+Try checking a duplicate parameter and an unbound name on standard input.
+
+```sh
+printf '|x, x| missing' | target/debug/arcana check -
+```
+
+In a terminal the two declarations appear together.
+
+```text
+error: duplicate parameter 'x'
+  ╭▸ <stdin>:1:5
+  │
+1 │ |x, x| missing
+  │  ┬  ━
+  │  │
+  ╰╴ first parameter 'x' is here
+
+error: unbound name 'missing'
+  ╭▸ <stdin>:1:8
+  │
+1 │ |x, x| missing
+  ╰╴       ━━━━━━━
+```
+
+Capturing stderr without color yields one line per location.
 
 ```text
 <stdin>:1:5: error: duplicate parameter 'x'

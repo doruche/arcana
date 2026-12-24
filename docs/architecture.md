@@ -144,7 +144,11 @@ The [source library](../crates/arcana-source/README.md) maps those ranges
 to line and column positions.
 A [diagnostic](../crates/arcana-diagnostics/README.md) and its attached
 notes use that same input.
-The CLI supplies the input name and available text when reporting errors.
+The CLI pairs these diagnostics with the input name and available text.
+Its [terminal renderer](../crates/arcana-cli/README.md#terminal-output)
+uses the source line index to select a bounded excerpt around the error.
+Color, display widths and source highlighting stay in the CLI.
+Library callers can use the structured locations or the compact text display.
 
 Library errors retain the original cause and any available source text.
 A separate [demand path](../crates/arcana/docs/evaluation.md#failure-context)
