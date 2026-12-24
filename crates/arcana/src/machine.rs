@@ -64,6 +64,9 @@ impl Machine<'_> {
             match frame {
                 Frame::Update(update) => self.heap.complete(update, Err(error.clone())),
                 Frame::Context(site, message) => error = self.units.context(error, site, message),
+                Frame::CompareLeft(comparison, _) | Frame::CompareRight(comparison, _) => {
+                    error = comparison.context(self.units, error);
+                },
                 _ => {},
             }
         }

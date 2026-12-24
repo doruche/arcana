@@ -107,3 +107,57 @@ fn finite_cycles_compare_by_unfolding_pairs() {
         Err(ErrorKind::CyclicDemand)
     );
 }
+
+#[test]
+fn comparison_notes_follow_normalized_names_and_leave_finished_members() {
+    for (source, kind, path) in [
+        (
+            "{ a: [1, false] } == { a: [1, 2] }",
+            ErrorKind::TypeMismatch,
+            ".a[1]",
+        ),
+        (
+            "x != x where { x = { e\u{301}: [true, || 0], a: [{ back: x }] } }",
+            ErrorKind::FunctionComparison,
+            ".é[1]",
+        ),
+        (
+            "x == y where { x = [[x, 0], 1/0], y = [[y, true], 1/0] }",
+            ErrorKind::TypeMismatch,
+            "[0][1]",
+        ),
+    ] {
+        let mut eval = evaluate(source).unwrap();
+        let error = eval.observe(eval.root()).unwrap_err();
+        assert_eq!(error.kind(), kind, "{source}");
+        assert_eq!(error.context().count(), 1);
+        let frame = error.context().next().unwrap();
+        assert_eq!(frame.note().message, format!("while comparing {path}"));
+        assert!(frame.path().is_none());
+        assert_eq!(frame.note().range, error.diagnostics()[0].range);
+    }
+}
+
+#[test]
+fn nested_comparisons_annotate_their_own_demand_without_changing_a_shared_failure() {
+    let mut eval = evaluate(
+        "[[true] == [{a: 0} == {a: bad}], {b: bad} == {b: null}, bad] where { bad = 1 / 0 }",
+    )
+    .unwrap();
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    for (i, expected) in [
+        (0, vec!["while comparing [0]", "while comparing .a"]),
+        (1, vec!["while comparing .b"]),
+        (2, vec![]),
+    ] {
+        let error = eval.observe(items.get(i).unwrap()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::DivisionByZero);
+        let notes: Vec<_> = error
+            .context()
+            .map(|frame| frame.note().message.as_str())
+            .collect();
+        assert_eq!(notes, expected, "{error}");
+    }
+}

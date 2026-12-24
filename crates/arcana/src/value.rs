@@ -94,6 +94,13 @@ impl Record {
             .map(|(_, value)| value)
     }
 
+    /// Structural comparison has a different order from enumeration.
+    pub(crate) fn sorted_fields(&self) -> Vec<(Arc<str>, Value)> {
+        let mut fields = self.0.to_vec();
+        fields.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        fields
+    }
+
     /// Yields each normalized name with the corresponding handle.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, Value)> + DoubleEndedIterator {
         self.0.iter().map(|(name, value)| (name.as_ref(), *value))
