@@ -31,6 +31,14 @@ An invalid manifest or an undeclared name there ends the lookup.
 Projects can be nested, and a source reached through a symbolic link uses
 the project at its destination.
 
+Only files whose nearest project is the configured toolchain's canonical
+`core` directory receive the private `native` dependency.
+`Dependencies::dependency` selects the runtime's native units for this name.
+The check uses the location of the nearest manifest, leaving its declarations
+unread.
+Other projects, including nested projects inside `core`, can declare a
+regular file dependency named `native`.
+
 ```rust,no_run
 use std::path::Path;
 use arcana_project::Projects;
@@ -42,7 +50,8 @@ let target = resolver.resolve(entry.parent().unwrap(), "geo/cities.arc")?;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-File references and toolchain names skip the referring project's manifest.
+File references and the names `core`, `std` and `test` skip the referring
+project's manifest.
 Resolving a declared name checks the whole referring manifest and looks
 up only the requested target.
 Looking for the target's manifest establishes its presence.

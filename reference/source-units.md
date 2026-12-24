@@ -29,10 +29,10 @@ The runtime error in `other` arises only when its value is demanded.
 
 ## Source references
 
-A source reference is an expression that denotes the result of another
-source unit, called its target.
+A source reference is an expression that denotes the result of a target unit.
+The target can be a source unit or a [native unit](#native-units).
 Bindings in each unit remain local to their lexical scopes.
-A function obtained through a reference retains the lexical environment of
+A closure obtained through a reference retains the lexical environment of
 its definition.
 [Reference syntax](grammar.md#source-units-and-delimited-expressions) ·
 [Bindings and functions](dynamic-semantics.md#bindings-and-functions)
@@ -41,8 +41,8 @@ The reference itself must be well formed in the referring unit.
 The target's validity is checked independently.
 An undemanded reference cannot cause an observation to fail, even if the
 reference cannot be resolved or its target contains errors.
-When the reference is demanded, the target must satisfy the same whole-unit
-rules as the referring unit.
+When the reference is demanded, a target with source text must satisfy the
+same whole-unit rules as the referring unit.
 Demand then extends into the target only as far as the observation requires.
 
 For example, suppose `<./other.arc>` refers to a unit with a syntax error.
@@ -70,7 +70,7 @@ Empty content and U+0000 are invalid on demand.
 | --- | --- | --- |
 | Explicit relative path | `<./city.arc>`, `<../city.arc>` | Directory of the referring file's canonical path |
 | Absolute path | `</models/city.arc>` on Unix | The native filesystem root identified by the path |
-| Named dependency | `<geo/city.arc>` | The directory bound to `geo` for the referring file |
+| Named dependency | `<geo/city.arc>` | The dependency bound to `geo` for the referring file |
 
 Native absolute paths and native paths whose first component is `.` or
 `..` are file references.
@@ -79,7 +79,7 @@ For example, `<city.arc>` has no path after a dependency name and fails
 when demanded, even if a sibling named `city.arc` exists.
 Use `<./city.arc>` to select that sibling.
 
-A target must resolve to a regular file.
+A file target must resolve to a regular file.
 A missing, unreadable or invalid target causes an error on demand.
 
 ## Named dependencies
@@ -88,6 +88,13 @@ The first slash separates an [identifier](lexical.md#identifiers) from a
 nonempty relative path.
 Dependency names use NFC comparison and exclude keywords.
 The path retains its original spelling.
+The resolution environment supplies a mapping from names to directories or
+native units for the canonical directory of each referring file.
+An unavailable name causes an error on demand.
+A dependency name in a reference introduces no lexical binding.
+For example, `city where { city = <geo/city.arc> }` binds only `city`.
+
+For a directory dependency, the target must stay inside that directory.
 Before following symbolic links, count each ordinary path component as
 one level down and each `..` as one level up.
 The count must never go below zero.
@@ -96,12 +103,6 @@ the dependency root.
 These checks place no restriction on intermediate symbolic link targets.
 For example, `<geo/../city.arc>` and `<geo//city.arc>` are invalid.
 
-The resolution environment supplies a mapping from names to directories
-for the canonical directory of each referring file.
-An unavailable name causes an error on demand.
-A dependency name in a reference introduces no lexical binding.
-For example, `city where { city = <geo/city.arc> }` binds only `city`.
-
 The target resolves its own references using its own origin.
 A closure resolves references in its body from the file defining it.
 A deferred argument retains the file containing the call.
@@ -109,6 +110,22 @@ These rules hold even when the files use the same name for different
 dependencies.
 The [project guide](../docs/projects.md) describes how the toolchain
 constructs the mapping from local manifests and bundled libraries.
+
+## Native units
+
+A native unit exposes a single function supplied by the runtime.
+It has no source text or lexical bindings.
+When a dependency supplies native units, the path after its name must
+match a unit name exactly.
+An unknown path is an invalid reference on demand.
+File path equivalences such as removing `./` do not apply.
+
+The resolution environment determines which files can refer to these units.
+For example, the toolchain makes `<native/type>` available to its
+[core project](../docs/projects.md#native-units-in-core).
+The spelling `native` has no special meaning in the language.
+The same name can denote a directory in a different project.
+Receiving and calling a function does not require access to its unit.
 
 ## Identity and sharing
 
@@ -121,6 +138,11 @@ Separate hard-linked names with distinct canonical paths identify separate
 units, each with its own directory for relative references.
 These rules assume a stable filesystem.
 [Changes during evaluation](open-questions.md#source-units)
+
+The supplied function identifies a native unit, independently of the
+dependency name used to reach it.
+Separate calls to the function are separate computations.
+As with closures, comparing two functions is an error.
 
 One evaluation context starts from one entry and spans all observations of
 its result and all source units reached from it.

@@ -62,7 +62,7 @@ An unused reference can name a missing or invalid file.
 
 When a reference is demanded, the
 [loader](../crates/arcana/docs/source-units.md) asks the
-[resolver](../crates/arcana-resolver/README.md) for a canonical file.
+[resolver](../crates/arcana-resolver/README.md) for a target unit.
 The resolver handles file paths directly.
 It consults a `Dependencies` provider for references like
 `<world/earth.arc>`.
@@ -76,7 +76,14 @@ Embedders can pass the same provider to `arcana::load_with` or supply
 their own.
 The runtime has no production dependency on the manifest reader.
 
-The canonical target path determines both the unit's identity and where
+The provider binds a name to a directory or to the runtime's fixed set
+of [native units](projects.md#native-units-in-core).
+For a native target the interpreter returns a function directly.
+The parser, name resolver and IR need no special form for a native call.
+The interpreter checks arity and shares arguments for both kinds of
+function.
+
+For a file the canonical path determines both the unit's identity and where
 it resolves its own references.
 The first request runs the shared frontend on the target.
 Other routes to that file reuse its checked unit and the same root
@@ -86,7 +93,7 @@ two references that reach one Arcanum through different projects.
 
 Expression and binding IDs are local to their unit.
 An evaluation can span several units, each with its own source and origin.
-A function retains its definition environment while a deferred argument
+A closure retains its definition environment while a deferred argument
 retains the caller's environment and unit.
 [Source unit rules](../reference/source-units.md)
 

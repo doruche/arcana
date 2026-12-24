@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use arcana_project::{Projects, init};
-use arcana_resolver::{Dependencies, Error};
+use arcana_resolver::{Dependencies, Dependency, Error, Native, Resolver, Target};
 use tempfile::tempdir;
 
 fn project(path: PathBuf, contents: impl AsRef<[u8]>) -> PathBuf {
@@ -50,9 +50,15 @@ fn only_the_nearest_project_supplies_names_and_relative_paths() {
     fs::create_dir_all(&source).unwrap();
     let mut projects = Projects::new(temp.path());
     assert_eq!(projects.discover(&source).unwrap().unwrap().root, nested);
-    assert_eq!(projects.root(&source, "geo").unwrap(), mars);
-    assert_eq!(projects.root(&outer, "geo").unwrap(), earth);
-    let error = projects.root(&source, "outer_only").unwrap_err();
+    assert_eq!(
+        projects.dependency(&source, "geo").unwrap(),
+        Dependency::Directory(mars)
+    );
+    assert_eq!(
+        projects.dependency(&outer, "geo").unwrap(),
+        Dependency::Directory(earth)
+    );
+    let error = projects.dependency(&source, "outer_only").unwrap_err();
     assert!(matches!(error, Error::Dependency(_)));
     assert!(error.to_string().contains("outer_only"));
     assert!(
@@ -74,7 +80,10 @@ fn dependency_names_compare_in_nfc_and_paths_can_be_absolute() {
         ),
     );
     let mut projects = Projects::new(temp.path());
-    assert_eq!(projects.root(&app, "é").unwrap(), target);
+    assert_eq!(
+        projects.dependency(&app, "é").unwrap(),
+        Dependency::Directory(target)
+    );
 }
 
 #[test]
@@ -86,12 +95,90 @@ fn toolchain_roots_bypass_project_discovery() {
     for name in ["core", "std", "test"] {
         let root = project(temp.path().join(name), "");
         for dir in [&standalone, &broken] {
-            assert_eq!(projects.root(dir, name).unwrap(), root);
+            assert_eq!(
+                projects.dependency(dir, name).unwrap(),
+                Dependency::Directory(root.clone())
+            );
         }
     }
     assert!(matches!(
-        projects.root(&broken, "other"),
+        projects.dependency(&broken, "other"),
         Err(Error::Manifest { .. })
+    ));
+}
+
+#[test]
+fn only_the_configured_core_project_supplies_native_units() {
+    let temp = tempdir().unwrap();
+    let libraries = temp.path().join("lib");
+    let core = project(libraries.join("core"), "");
+    let nested = project(core.join("nested"), "");
+    let source = core.join("src");
+    fs::create_dir(&source).unwrap();
+    let mut resolver = Resolver::new(Projects::new(&libraries));
+    for directory in [&core, &source] {
+        assert_eq!(
+            resolver.resolve(directory, "native/type").unwrap(),
+            Target::Native(Native::Type)
+        );
+    }
+    for directory in [
+        nested,
+        project(libraries.join("std"), ""),
+        project(libraries.join("test"), ""),
+        project(temp.path().join("core"), ""),
+        temp.path().canonicalize().unwrap(),
+    ] {
+        assert!(matches!(
+            resolver.resolve(&directory, "native/type"),
+            Err(Error::Dependency(_))
+        ));
+    }
+}
+
+#[test]
+fn other_projects_can_bind_native_to_a_directory_even_without_a_toolchain() {
+    let temp = tempdir().unwrap();
+    let libraries = temp.path().join("lib");
+    let core = project(libraries.join("core"), "");
+    let app = project(core.join("app"), "dependencies.native.path = 'local'");
+    let local = project(app.join("local"), "");
+    fs::write(local.join("type"), "1").unwrap();
+    for root in [libraries, temp.path().join("missing")] {
+        let mut resolver = Resolver::new(Projects::new(root));
+        assert_eq!(
+            resolver.resolve(&app, "native/type").unwrap(),
+            Target::File(local.join("type").into())
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_canonical_origin_decides_native_access_through_symbolic_links() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempdir().unwrap();
+    let core = project(temp.path().join("foundation"), "");
+    let app = project(temp.path().join("app"), "");
+    symlink(&core, temp.path().join("core")).unwrap();
+    fs::write(core.join("real"), "").unwrap();
+    fs::write(app.join("real"), "").unwrap();
+    symlink(core.join("real"), app.join("inside")).unwrap();
+    symlink(app.join("real"), core.join("outside")).unwrap();
+
+    let mut resolver = Resolver::new(Projects::new(temp.path()));
+    let mut resolve = |file: PathBuf| {
+        let origin = resolver.file(&file).unwrap();
+        resolver.resolve(origin.parent().unwrap(), "native/type")
+    };
+    assert_eq!(
+        resolve(app.join("inside")).unwrap(),
+        Target::Native(Native::Type),
+    );
+    assert!(matches!(
+        resolve(core.join("outside")),
+        Err(Error::Dependency(_))
     ));
 }
 
@@ -106,21 +193,27 @@ fn the_target_must_have_its_own_manifest_but_its_dependencies_are_lazy() {
     let sub = app.join("sub");
     fs::create_dir(&sub).unwrap();
     let mut projects = Projects::new(temp.path());
-    assert_eq!(projects.root(&app, "yes").unwrap(), other);
+    assert_eq!(
+        projects.dependency(&app, "yes").unwrap(),
+        Dependency::Directory(other.clone())
+    );
     assert!(matches!(
-        projects.root(&other, "no"),
+        projects.dependency(&other, "no"),
         Err(Error::Manifest { .. })
     ));
     assert!(matches!(
-        projects.root(&app, "no"),
+        projects.dependency(&app, "no"),
         Err(Error::Dependency(_))
     ));
     init(&sub).unwrap();
     assert!(matches!(
-        projects.root(&app, "no"),
+        projects.dependency(&app, "no"),
         Err(Error::Dependency(_))
     ));
-    assert_eq!(Projects::new(temp.path()).root(&app, "no").unwrap(), sub);
+    assert_eq!(
+        Projects::new(temp.path()).dependency(&app, "no").unwrap(),
+        Dependency::Directory(sub)
+    );
 }
 
 #[test]
@@ -132,16 +225,19 @@ fn local_lookups_retain_the_first_target_and_manifest_results() {
     );
     let mut projects = Projects::new(temp.path());
     assert!(matches!(
-        projects.root(&app, "missing"),
+        projects.dependency(&app, "missing"),
         Err(Error::Io { .. })
     ));
     let late = project(app.join("late"), "");
     project(app.clone(), "invalid");
     assert!(matches!(
-        projects.root(&app, "missing"),
+        projects.dependency(&app, "missing"),
         Err(Error::Io { .. })
     ));
-    assert_eq!(projects.root(&app, "geo").unwrap(), late);
+    assert_eq!(
+        projects.dependency(&app, "geo").unwrap(),
+        Dependency::Directory(late)
+    );
     let mut retry = Projects::new(temp.path());
     assert!(matches!(retry.discover(&app), Err(Error::Manifest { .. })));
     project(app.clone(), "");
@@ -253,9 +349,12 @@ dependencies.file.path = 'world/a'",
     let world = project(app.join("world"), "");
     fs::write(world.join("a"), "42").unwrap();
     let mut projects = Projects::new(temp.path());
-    assert_eq!(projects.root(&app, "ok").unwrap(), world);
+    assert_eq!(
+        projects.dependency(&app, "ok").unwrap(),
+        Dependency::Directory(world)
+    );
     for (name, spelling) in [("bad", "world/a/.."), ("file", "world/a")] {
-        let Error::Io { path, .. } = projects.root(&app, name).unwrap_err() else {
+        let Error::Io { path, .. } = projects.dependency(&app, name).unwrap_err() else {
             panic!("expected a directory error for {name}");
         };
         assert_eq!(path.as_os_str(), app.join(spelling).as_os_str());

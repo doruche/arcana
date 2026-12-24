@@ -5,27 +5,40 @@ use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::Arc;
 
-use super::{Control, Data, Demand, Error, ErrorKind, Frame, Machine, Record, Return, Site, Value};
+use super::{
+    Control, Data, Demand, Error, ErrorKind, Frame, List, Machine, Record, Return, Site, Value,
+};
 use crate::heap::CollectionId;
 use crate::units::Units;
 
-enum Member {
-    Index(usize),
-    Field(Arc<str>),
+// Keep a cursor for each active parent. A generated list can have a
+// very large length while a difference at its first element suffices.
+enum Members {
+    Lists(List, List),
+    Records(Vec<(Arc<str>, Value)>, Vec<(Arc<str>, Value)>),
 }
 
-struct Pair {
-    depth: usize,
-    member: Member,
-    left: Value,
-    right: Value,
+struct Cursor {
+    members: Members,
+    next: usize,
+}
+
+impl Cursor {
+    fn advance(&mut self) -> Option<(Value, Value)> {
+        let i = self.next;
+        let pair = match &self.members {
+            Members::Lists(a, b) => (a.get(i)?, b.get(i)?),
+            Members::Records(a, b) => (a.get(i)?.1, b.get(i)?.1),
+        };
+        self.next += 1;
+        Some(pair)
+    }
 }
 
 pub(super) struct Comparison {
     site: Site,
     negate: bool,
-    pending: Vec<Pair>,
-    path: Vec<Member>,
+    path: Vec<Cursor>,
     expanded: HashSet<(CollectionId, CollectionId)>,
 }
 
@@ -34,30 +47,19 @@ impl Comparison {
         Box::new(Self {
             site,
             negate,
-            pending: Vec::new(),
             path: Vec::new(),
             expanded: HashSet::new(),
         })
     }
 
-    // Pending siblings share the same path prefix. Keep only its length
-    // with each pair, and render the current path only if comparison fails.
-    fn schedule(&mut self, pairs: impl DoubleEndedIterator<Item = (Member, Value, Value)>) {
-        let depth = self.path.len();
-        self.pending
-            .extend(pairs.rev().map(|(member, left, right)| Pair {
-                depth,
-                member,
-                left,
-                right,
-            }));
-    }
-
     fn next(&mut self) -> Option<(Value, Value)> {
-        let pair = self.pending.pop()?;
-        self.path.truncate(pair.depth);
-        self.path.push(pair.member);
-        Some((pair.left, pair.right))
+        while let Some(parent) = self.path.last_mut() {
+            if let Some(pair) = parent.advance() {
+                return Some(pair);
+            }
+            self.path.pop();
+        }
+        None
     }
 
     pub(super) fn context(&self, units: &Units, error: Error) -> Error {
@@ -65,10 +67,12 @@ impl Comparison {
             return error;
         }
         let mut note = String::from("while comparing ");
-        for member in &self.path {
-            match member {
-                Member::Index(index) => write!(note, "[{index}]"),
-                Member::Field(name) => write!(note, ".{name}"),
+        for cursor in &self.path {
+            // Errors occur while comparing the pair just requested.
+            let i = cursor.next - 1;
+            match &cursor.members {
+                Members::Lists(..) => write!(note, "[{i}]"),
+                Members::Records(fields, _) => write!(note, ".{}", fields[i].0),
             }
             .expect("writing to a string cannot fail");
         }
@@ -86,11 +90,10 @@ impl Comparison {
         if a.iter().zip(&b).any(|(l, r)| l.0 != r.0) {
             return false;
         }
-        self.schedule(
-            a.into_iter()
-                .zip(b)
-                .map(|((name, x), (_, y))| (Member::Field(name), x, y)),
-        );
+        self.path.push(Cursor {
+            members: Members::Records(a, b),
+            next: 0,
+        });
         true
     }
 }
@@ -118,12 +121,10 @@ impl Machine<'_> {
                 if !comparison.expanded.insert((a.id(), b.id())) {
                     true
                 } else if a.len() == b.len() {
-                    comparison.schedule(
-                        a.iter()
-                            .zip(b.iter())
-                            .enumerate()
-                            .map(|(i, (x, y))| (Member::Index(i), x, y)),
-                    );
+                    comparison.path.push(Cursor {
+                        members: Members::Lists(a.clone(), b.clone()),
+                        next: 0,
+                    });
                     true
                 } else {
                     false

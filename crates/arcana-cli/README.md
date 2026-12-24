@@ -49,12 +49,12 @@ and refuses to overwrite a manifest.
 Both commands warn when the new project is nested under another project.
 Files in the new project then use the new manifest for dependency names.
 
-`arcana resolve [--from FILE] '<name/path>'` prints one canonical file path.
+`arcana resolve [--from FILE] '<name/path>'` prints one target per line.
 Quote the reference to keep the shell from interpreting the angle brackets.
 By default, resolution begins in the current working directory.
 Pass an existing file to `--from` to use its canonical parent directory.
-The command checks that the target is a regular file and leaves its contents
-unread.
+For a file, the command checks that it is a regular file, prints its
+canonical path and leaves its contents unread.
 
 ```sh
 target/debug/arcana resolve '<./examples/dependencies/world/earth.arc>'
@@ -76,6 +76,14 @@ world = { path = "../world" }
 
 See [Two paths to Earth](../../examples/dependencies/README.md) for a
 working example.
+
+For a runtime function, `resolve` prints the exact native reference.
+For example, the following command prints `<native/type>` because the
+referring file belongs to the toolchain's core project.
+
+```sh
+target/debug/arcana resolve --from library/core/main.arc '<native/type>'
+```
 
 ## Testing a project
 

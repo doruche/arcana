@@ -10,7 +10,7 @@ The [glossary](glossary.md) defines the terms used in the chapters below.
 | [Lexical structure](lexical.md) | Source encoding, tokens and literals |
 | [Grammar](grammar.md) | Expressions, grouping and precedence |
 | [Static semantics](static-semantics.md) | Scopes, name resolution and uniqueness |
-| [Source units](source-units.md) | File and dependency references, validity and sharing across units |
+| [Source units](source-units.md) | File and dependency references, native units, validity and sharing |
 | [Dynamic semantics](dynamic-semantics.md) | Values, demand, identity, equality and runtime errors |
 
 The chapters define the language rules.

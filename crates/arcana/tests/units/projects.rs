@@ -246,17 +246,17 @@ fn test_library_constructs_cases_with_deferred_checks_and_shared_arguments() {
 
 #[test]
 fn an_embedder_can_supply_roots_without_manifest_discovery() {
-    use arcana_resolver::{Dependencies, Error};
+    use arcana_resolver::{Dependencies, Dependency, Error};
     use std::path::PathBuf;
 
     struct Mapping(PathBuf);
 
     impl Dependencies for Mapping {
-        fn root(&mut self, directory: &Path, name: &str) -> Result<PathBuf, Error> {
+        fn dependency(&mut self, directory: &Path, name: &str) -> Result<Dependency, Error> {
             // Only the demanded reference needs a mapping.
             assert_eq!(directory, self.0.join("app"));
             assert_eq!(name, "model");
-            Ok(self.0.join("data"))
+            Ok(Dependency::Directory(self.0.join("data")))
         }
     }
 

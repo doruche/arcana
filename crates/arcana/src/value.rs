@@ -4,12 +4,20 @@
 use std::fmt;
 use std::sync::Arc;
 
+use arcana_resolver::Native;
 use arcana_semantics::normalize_name;
 
 use crate::heap::{CollectionId, Owner, Thunk};
-use crate::{Number, Value};
+use crate::{List, Number, Value};
 
-/// The internal result retains a closure for calls made by Arcana code.
+/// Native unit identities are already values. They need neither a synthetic
+/// IR site nor a closure environment.
+#[derive(Clone, Copy)]
+pub(crate) enum Function {
+    Closure(Thunk),
+    Native(Native),
+}
+
 #[derive(Clone)]
 pub(crate) enum Data {
     Null,
@@ -18,7 +26,7 @@ pub(crate) enum Data {
     String(Arc<str>),
     Record(Record),
     List(List),
-    Function(Thunk),
+    Function(Function),
     Arcanum(Arcanum),
 }
 
@@ -52,7 +60,7 @@ pub enum View {
     Number(Number),
     /// Decoded text with the original sequence of Unicode scalar values.
     String(Arc<str>),
-    /// Names and handles in field declaration order.
+    /// Names and handles in field construction order.
     Record(Record),
     /// Handles in element order.
     List(List),
@@ -66,19 +74,28 @@ impl View {
     /// The name of this outer kind as used in runtime diagnostics.
     pub fn kind(&self) -> &'static str {
         match self {
-            Self::Null => "null",
             Self::Boolean(_) => "Boolean",
+            Self::Arcanum(_) => "Arcanum",
+            _ => self.type_name(),
+        }
+    }
+
+    /// The string returned by the Arcana function `core.type`.
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Self::Null => "null",
+            Self::Boolean(_) => "boolean",
             Self::Number(_) => "number",
             Self::String(_) => "string",
             Self::Record(..) => "record",
             Self::List(..) => "list",
             Self::Function => "function",
-            Self::Arcanum(_) => "Arcanum",
+            Self::Arcanum(_) => "arcanum",
         }
     }
 }
 
-/// Fields in source order. Reading the names or handles demands no field.
+/// Fields in construction order. Reading the names or handles demands no field.
 #[derive(Clone, Debug)]
 pub struct Record {
     pub(crate) id: CollectionId,
@@ -109,7 +126,7 @@ impl Record {
             .map(|(_, value)| value)
     }
 
-    /// Returns the name and handle at a zero-based position in declaration
+    /// Returns the name and handle at a zero-based position in construction
     /// order. A cursor can visit fields in constant time per step without
     /// borrowing the record across observations.
     pub fn field_at(&self, index: usize) -> Option<(&str, Value)> {
@@ -130,40 +147,6 @@ impl Record {
         self.fields
             .iter()
             .map(|(name, value)| (name.as_ref(), *value))
-    }
-}
-
-/// An ordered sequence of handles. Reading a handle demands no element.
-#[derive(Clone, Debug)]
-pub struct List {
-    pub(crate) id: CollectionId,
-    pub(crate) items: Arc<[Value]>,
-}
-
-impl List {
-    /// Returns a traversal key without demanding any member.
-    pub fn id(&self) -> CollectionId {
-        self.id
-    }
-
-    /// Returns the number of elements.
-    pub fn len(&self) -> usize {
-        self.items.len()
-    }
-
-    /// Whether the list has no elements.
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
-    }
-
-    /// Returns the handle at a zero-based index, if present.
-    pub fn get(&self, index: usize) -> Option<Value> {
-        self.items.get(index).copied()
-    }
-
-    /// Yields element handles in index order.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = Value> + DoubleEndedIterator {
-        self.items.iter().copied()
     }
 }
 

@@ -74,6 +74,7 @@ dependencies = [
  "arcana-resolver",
  "arcana-semantics",
  "arcana-source",
+ "arcana-syntax",
  "num-bigint",
  "num-rational",
  "num-traits",

@@ -1,22 +1,22 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use arcana_resolver::{Dependencies, Error, Resolver, dependency_name};
+use arcana_resolver::{Dependencies, Dependency, Error, Native, Resolver, Target, dependency_name};
 use tempfile::tempdir;
 
 // No project files. The caller chooses the name and supplies the directory.
 struct Library(PathBuf);
 
 impl Dependencies for Library {
-    fn root(&mut self, directory: &Path, name: &str) -> Result<PathBuf, Error> {
+    fn dependency(&mut self, directory: &Path, name: &str) -> Result<Dependency, Error> {
         assert!(directory.ends_with("caller"));
         assert_eq!(name, "café");
-        Ok(self.0.clone())
+        Ok(Dependency::Directory(self.0.clone()))
     }
 }
 
 #[test]
-fn native_paths_bypass_name_lookup_and_preserve_spelling() {
+fn file_paths_bypass_name_lookup_and_preserve_spelling() {
     let temp = tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
     let caller = root.join("caller");
@@ -30,7 +30,7 @@ fn native_paths_bypass_name_lookup_and_preserve_spelling() {
         (root.join("top").to_str().unwrap(), root.join("top")),
     ] {
         let path = resolver.resolve(&caller, spelling).unwrap();
-        assert_eq!(&*path, expected);
+        assert_eq!(path, Target::File(expected.into()));
     }
 }
 
@@ -51,7 +51,7 @@ fn names_follow_the_same_identifier_and_nfc_rules_as_bindings() {
     let mut resolver = Resolver::new(Library(root.clone()));
     for spelling in ["café/ spaced", "cafe\u{301}/caller/../ spaced"] {
         let target = resolver.resolve(&caller, spelling).unwrap();
-        assert_eq!(&*target, root.join(" spaced"));
+        assert_eq!(target, Target::File(root.join(" spaced").into()));
     }
 }
 
@@ -110,8 +110,65 @@ fn a_cached_file_cannot_bypass_or_poison_a_dependency_boundary() {
                 let path = resolver
                     .resolve(&caller, lib.join("link").to_str().unwrap())
                     .unwrap();
-                assert_eq!(&*path, root.join("outside"));
+                assert_eq!(path, Target::File(root.join("outside").into()));
             }
         }
     }
+}
+
+#[test]
+fn native_names_are_provider_local_and_use_the_exact_suffix() {
+    struct Runtime;
+
+    impl Dependencies for Runtime {
+        fn dependency(&mut self, _: &Path, name: &str) -> Result<Dependency, Error> {
+            match name {
+                "runtime" => Ok(Dependency::Native),
+                _ => Err(Error::Dependency(format!("unknown dependency '{name}'"))),
+            }
+        }
+    }
+
+    let directory = std::env::current_dir().unwrap().canonicalize().unwrap();
+    let mut resolver = Resolver::new(Runtime);
+    for native in [
+        Native::Type,
+        Native::Error,
+        Native::ListLength,
+        Native::ListGenerate,
+        Native::ListConcat,
+        Native::RecordEntries,
+        Native::RecordFromEntries,
+        Native::RecordHas,
+        Native::RecordGet,
+        Native::StringConcat,
+        Native::StringToCodePoints,
+        Native::StringFromCodePoints,
+    ] {
+        let reference = format!("runtime/{}", native.path());
+        assert_eq!(
+            resolver.resolve(&directory, &reference).unwrap(),
+            Target::Native(native)
+        );
+    }
+    for suffix in [
+        "type.arc",
+        "type/",
+        "./type",
+        "type\n",
+        "Type",
+        "list/../type",
+        "list//length",
+        "list/./length",
+    ] {
+        let reference = format!("runtime/{suffix}");
+        assert!(matches!(
+            resolver.resolve(&directory, &reference),
+            Err(Error::InvalidReference(message)) if message.contains(&reference)
+        ));
+    }
+    assert!(matches!(
+        resolver.resolve(&directory, "native/type"),
+        Err(Error::Dependency(_))
+    ));
 }

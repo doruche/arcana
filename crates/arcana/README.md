@@ -34,10 +34,12 @@ A `Value` is an opaque handle to a computation.
 | `Null`, `Boolean`, `String` | The complete primitive value |
 | `Number` | An exact rational, displayed as an integer or reduced fraction |
 | `List` | Length and element handles in index order |
-| `Record` | Length, NFC names and field handles in source order |
+| `Record` | Length, NFC names and field handles in construction order |
 | `Arcanum` | An opaque, hashable `Identity` and a payload handle |
-| `Function` | The function kind |
+| `Function` | The function kind, for both closures and native functions |
 
+`View::type_name` gives the lowercase name used by `core.type`.
+`View::kind` gives the spelling used in diagnostics.
 `get`, `iter` and `payload` leave member computations deferred.
 A missing field or index yields `None` in Rust and an error when selected
 in Arcana source.
@@ -58,6 +60,9 @@ evaluating it.
 For a field such as `answer: f(42)` this locates the call.
 For `answer: x` it can locate the expression bound to `x` since a lexical
 reference can reuse its handle.
+For a generated list the origin of an element is the call to the generator
+constructor.
+Concatenating lists preserves the original element handles and origins.
 
 ## Files and lifetime
 
@@ -79,6 +84,10 @@ the reference.
 `load` alone has no named dependencies.
 Both ways of reaching the same canonical file share one result in the
 evaluation.
+The toolchain's core project can also resolve private native units.
+These supply ordinary function values.
+For example, `<core/main.arc>.type([1 / 0])` yields `"list"` without
+observing the element.
 
 Use file entry points with trusted sources.
 References can name any regular file accessible to the process.
@@ -98,4 +107,8 @@ An invalid reference or unavailable name points to the reference itself.
 A manifest error identifies its own file and declaration.
 `Error::kind` identifies the failure and `Error::context` lists locations
 that led to it, from the outermost demand inward.
+`ErrorKind::ExplicitError` preserves a program's message in its first
+diagnostic.
+`ErrorKind::InvalidArgument` reports a value of the required kind that an
+operation cannot accept, such as a negative list length.
 Use `format!("{error:#}")` to display long paths in full.

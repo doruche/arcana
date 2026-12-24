@@ -85,7 +85,25 @@ The two uses of `world` resolve from different files.
 Changing the library's mapping to the application's `world/` makes the
 expression yield `true`.
 
+## Native units
+
+Suppose `rt` supplies native units to a library, including the unary function
+`type` that reports an argument's outer kind.
+An application can refer to that library as `lib` and has no dependency `rt`.
+The library file `inspect.arc` contains `<rt/type>`.
+
+| Referring file | Expression | Expected result |
+| --- | --- | --- |
+| Library | `<rt/type>(<rt/type>)` | `"function"` |
+| Library | `<rt/./type>` | Invalid reference |
+| Library | `<rt/type>(1 / 0, 0)` | Arity error |
+| Library | `<rt/type> == <rt/type>` | Function comparison error |
+| Library | `if true then 1 else <rt/missing>` | `1` |
+| Application | `<rt/type>` | Unavailable dependency |
+| Application | `<lib/inspect.arc>(arcanum (1 / 0))` | `"arcanum"` |
+
 [Validity of a unit](../source-units.md#validity-of-a-unit) ·
 [Source references](../source-units.md#source-references) ·
 [Named dependencies](../source-units.md#named-dependencies) ·
+[Native units](../source-units.md#native-units) ·
 [Identity and sharing](../source-units.md#identity-and-sharing)

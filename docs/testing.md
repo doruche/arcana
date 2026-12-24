@@ -65,6 +65,7 @@ Cargo runs the Rust tests and documentation examples.
 | Sharing and retained handles | [Observations](../crates/arcana/tests/observation.rs) · [Deep demands](../crates/arcana/tests/depth.rs) |
 | File and dependency lookup | [Resolution](../crates/arcana-resolver/tests/resolution.rs) · [Projects](../crates/arcana-project/tests/projects.rs) |
 | Shared results across projects | [Project evaluation](../crates/arcana/tests/units/projects.rs) |
+| Native calls, generated lists and interrupted scans | [Native evaluation](../crates/arcana/tests/native.rs) |
 | Files and cross-unit errors | [Loading](../crates/arcana/tests/units/main.rs) · [Demand paths](../crates/arcana/tests/units/context.rs) |
 | Optional observations and retries | [Step budgets](../crates/arcana/tests/budget.rs) |
 | Suite traversal and Boolean checks | [Test runner](../crates/arcana-test/tests/runner.rs) |

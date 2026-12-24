@@ -8,8 +8,8 @@ Two Arcanums compare equal exactly when they have the same identity.
 
 ## Argument
 
-An expression supplied in a call.
-Its computation is available to the function through a parameter.
+A computation supplied to a function in a call.
+An argument expression retains the environment of the call.
 [Bindings and functions](dynamic-semantics.md#bindings-and-functions)
 
 ## Binding
@@ -31,7 +31,8 @@ A function together with the lexical environment of its definition.
 
 ## Computation
 
-An expression in a particular environment whose evaluation may be deferred.
+A unit of evaluation that may be deferred, such as an expression in a
+particular environment or a call that produces a list element.
 Separate calls to a function can give rise to distinct computations of the
 same body expression.
 [Demand and sharing](dynamic-semantics.md#demand-and-sharing)
@@ -77,7 +78,7 @@ The process of obtaining the information required by a demand.
 
 ## Evaluation context
 
-One entry and the observations of its result, including all source units
+One entry and the observations of its result, including all units
 reached from it.
 References to the same unit share its result within that context.
 [Identity and sharing](source-units.md#identity-and-sharing)
@@ -95,8 +96,8 @@ Its name identifies the member without introducing a lexical binding.
 
 ## Function
 
-A callable value that evaluates its body with parameters bound to argument
-computations.
+A callable value with a fixed number of parameters.
+It can be a closure or a function provided by a native unit.
 [Bindings and functions](dynamic-semantics.md#bindings-and-functions)
 
 ## Identifier
@@ -120,6 +121,11 @@ An ordered sequence of elements whose values can have different kinds.
 The association of an identifier used as an expression with its lexical
 binding.
 [Name resolution](static-semantics.md#name-resolution-and-shadowing)
+
+## Native unit
+
+A unit that exposes a function supplied by the runtime without source text.
+[Native units](source-units.md#native-units)
 
 ## Number
 
@@ -169,7 +175,7 @@ The reuse of a computation's result across demands for that computation.
 
 ## Source reference
 
-An expression denoting the result exposed by a target source unit.
+An expression denoting the result exposed by a source or native unit.
 [Source references](source-units.md#source-references)
 
 ## Source unit
@@ -183,6 +189,11 @@ result.
 The rules governing bindings and field names that a source unit must satisfy
 independently of evaluation.
 [Static semantics](static-semantics.md)
+
+## Unit
+
+A source or native unit that exposes one result to its callers.
+[Source references](source-units.md#source-references)
 
 ## Value
 

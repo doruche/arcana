@@ -40,6 +40,10 @@ pub enum ErrorKind {
     DivisionByZero,
     /// An equality operation reached two functions.
     FunctionComparison,
+    /// A native operation rejected a value of the expected kind.
+    InvalidArgument,
+    /// A program explicitly reported an error through `core.error`.
+    ExplicitError,
     /// A handle came from a different evaluation.
     ForeignValue,
 }

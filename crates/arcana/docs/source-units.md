@@ -2,7 +2,7 @@
 
 An [evaluation](evaluation.md) holds a table of checked units and a heap.
 All entry points check the entire entry before returning an evaluation.
-Other units enter the table when evaluation reaches a source reference.
+Other source units enter the table when evaluation reaches a file reference.
 [Language rules](../../../reference/source-units.md)
 
 ## Resolving a file
@@ -21,13 +21,29 @@ For `<geo/cities.arc>` it asks the provider for the directory bound to
 [Project discovery](../../../docs/projects.md#how-names-are-resolved)
 belongs to the provider.
 
+## Native targets
+
+`Dependencies::dependency` returns either `Dependency::Directory` or
+`Dependency::Native`.
+An embedder forwarding requests to `Projects` must preserve both answers.
+`Resolver::resolve` returns `Target::File` or `Target::Native` accordingly.
+The latter identifies a fixed function by its exact name in the native
+namespace.
+The [machine](../src/machine.rs) returns the function directly.
+It needs no IR, source buffer, lexical scope or shared root cell.
+For example, the core library can pass `<native/type>` to other units.
+The application uses the resulting function without resolving a native
+reference itself.
+
+## Resolution failures
+
 The first failure location depends on the failed operation.
 An invalid reference or missing name points at the expression.
 Manifest diagnostics retain the manifest path, byte range and available
 source text.
 I/O errors retain the requested path.
 The loader adds a reference note to failures located outside the caller.
-Once resolution succeeds, a machine frame supplies that note for later
+Once file resolution succeeds, a machine frame supplies that note for later
 loading or evaluation errors.
 
 ## Sharing

@@ -53,7 +53,8 @@ Observing the outer collection, its size or its member names and positions
 leaves the members deferred.
 Repeated access to a member of the same collection shares its computation.
 
-Record enumeration follows source order.
+Record enumeration follows field construction order.
+For a record literal this is source order.
 Field lookup uses [NFC name comparison](lexical.md#identifiers).
 Demanding `r.name` first demands a record, then the selected field.
 A missing field produces a runtime error.
@@ -75,17 +76,20 @@ Every right-hand side and the result expression use the environment containing
 all the bindings in that block.
 [Lexical scopes](static-semantics.md#lexical-scopes)
 
-Every function is a closure over the lexical environment of its definition.
+A lambda produces a closure over the lexical environment of its definition.
+A [native unit](source-units.md#native-units) also supplies a function.
 A function can be passed as an argument, returned or stored in a collection.
 A demanded call first demands the callee and checks that it is a function.
 The number of arguments must match the number of parameters exactly.
 An arity mismatch produces a runtime error before any arguments are demanded.
 A zero-parameter lambda is a function and `f()` calls it.
 
-Each call evaluates the body in the closure's environment extended with fresh
-bindings for its parameters.
+Calling a closure evaluates its body in the captured environment extended
+with fresh bindings for its parameters.
+Calling a native function performs its operation, demanding arguments as
+required by that operation.
 Each argument retains the caller's lexical environment and source unit.
-Repeated uses of one parameter share its argument computation.
+Repeated uses of one argument share its computation in either kind of call.
 A call that returns a function can be followed by another call.
 In `f(x)(y)` each call checks its own argument count.
 
@@ -175,7 +179,7 @@ For values of the same kind, `==` follows the rules below.
 | Arcanum | Compare identities without demanding payloads. |
 | Record | Compare the sets of field names, then corresponding values. |
 | List | Compare lengths, then corresponding elements. |
-| Function | Comparing two functions produces a runtime error, even for two references to the same closure. |
+| Function | Comparing two functions produces a runtime error, even for two references to the same function. |
 
 When both values are records or both are lists, structural comparison checks
 the entire shape before demanding any members.

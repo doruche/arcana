@@ -1,25 +1,28 @@
 # arcana-resolver
 
-Resolve a source reference to the canonical path of a local regular file.
-The resolver checks the path and leaves the file's contents unread.
+Resolve a source reference to a `Target`.
+`Target::File` holds the canonical path of a regular file.
+The resolver checks that path and leaves the file's contents unread.
+`Target::Native` identifies one function supplied by the runtime.
 Use a fresh resolver for each evaluation.
 
 `Resolver::default()` supports explicit relative and absolute file paths.
 Use `Resolver::new(provider)` to add named dependencies.
-A provider implements `Dependencies` and supplies canonical directories.
+A provider implements `Dependencies::dependency` to supply a canonical
+directory or the native namespace for each requested name.
 The `arcana-project` crate provides the toolchain's implementation.
 An embedding application can supply its own without reading a manifest.
 
 ```rust,no_run
 use std::path::{Path, PathBuf};
-use arcana_resolver::{Dependencies, Error, Resolver};
+use arcana_resolver::{Dependencies, Dependency, Error, Resolver, Target};
 
 struct LocalLibrary(PathBuf);
 
 impl Dependencies for LocalLibrary {
-    fn root(&mut self, _directory: &Path, name: &str) -> Result<PathBuf, Error> {
+    fn dependency(&mut self, _directory: &Path, name: &str) -> Result<Dependency, Error> {
         match name {
-            "geo" => Ok(self.0.clone()),
+            "geo" => Ok(Dependency::Directory(self.0.clone())),
             _ => Err(Error::Dependency(format!("unknown dependency '{name}'"))),
         }
     }
@@ -29,6 +32,7 @@ let geo = Path::new("geography").canonicalize()?;
 let mut resolver = Resolver::new(LocalLibrary(geo));
 let origin = Path::new("app").canonicalize()?;
 let target = resolver.resolve(&origin, "geo/cities.arc")?;
+assert!(matches!(target, Target::File(_)));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -58,3 +62,15 @@ The resolver remembers the first lookup of each requested path spelling,
 including failures.
 Two different spellings can identify the same canonical file.
 The caller can use that path to share a single checked unit across aliases.
+
+## Native units
+
+A provider can return `Dependency::Native` for a particular name and
+referring directory.
+The resolver then matches the entire suffix against `Native::path` without
+consulting the filesystem.
+For example, the toolchain makes `native/type` available in the core library.
+An unknown suffix, extra slash or dot component fails with
+`Error::InvalidReference`.
+File-only providers can return `Dependency::Directory` for any name,
+including `native`.

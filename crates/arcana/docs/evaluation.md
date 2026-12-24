@@ -13,14 +13,14 @@ See the [language rules](../../../reference/dynamic-semantics.md).
 | `Site` | One expression in a particular IR unit |
 | `Env` | A lexical scope with a link to its parent |
 | `Thunk` | A site together with the environment in which to evaluate it |
-| `Value` | A handle identifying an evaluation and a cell in its heap |
+| `Value` | A handle identifying an evaluation and a cell or generated element |
 | `Data` | A result whose outer kind has been established |
 | `View` | The part of that result available to a consumer |
 | `Identity` | The fresh name carried by one Arcanum construction |
 | `CollectionId` | A key for tracking a record or list through aliases |
 
 The machine returns [`Data`](../src/value.rs) to `Evaluation::observe`.
-Conversion to `View` hides a function's closure.
+Conversion to `View` hides whether a function is a closure or native.
 Member handles, Arcanum identities and collection keys pass through unchanged.
 A consumer can use collection keys to stop at back edges.
 Only Arcanum identity determines language equality directly.
@@ -42,7 +42,7 @@ Ordinary handles expose no equality operation to the consumer.
 The [heap](../src/heap.rs) stores environments and cells in flat tables.
 A scope associates the current unit's binding IDs with handles.
 A lookup walks lexical parents.
-A function captures the environment at the lambda site.
+A closure captures the environment at the lambda site.
 On application, the machine checks the callee and arity, delays the
 arguments in the caller's unit and environment, then extends the captured
 environment with parameter bindings.
@@ -62,6 +62,31 @@ Constructing a record or list stores the resulting handles once.
 For example, `p.token == p.token where { p = { token: arcanum 0 } }` is true.
 Both selections reach the same stored member.
 Reconstructing the record at each selection would change the result.
+
+## Native calls and generated elements
+
+The same call frame applies a function from a source call or a generated
+element.
+After the arity check, a closure receives the delayed arguments as parameter
+bindings.
+A [native function](../src/machine/native.rs) requests arguments by handle.
+Each request suspends the operation on the machine stack.
+For a scan such as `record.from_entries`, the frame retains the current
+index and partial output while the machine demands the entry and its name.
+The new field reuses the original value handle.
+
+A [list](../src/list.rs) can store a sequence of handles, represent a
+generated range or join other lists.
+`list.generate(n, f)` creates a descriptor carrying the call site and the
+handle for `f`.
+Reading the length or forming an element handle requires no call to `f`.
+The first demand at an index allocates a cell for the call `f(index)`.
+The generator remembers that cell by index, so aliases share its result
+or failure.
+The index argument and the element use the generation site as their origin.
+The body of a callback still runs in its own source unit.
+Concatenation combines the input shapes and reuses the member handles,
+including those for indices that have never been demanded.
 
 ## Control and updates
 
@@ -91,14 +116,14 @@ Each cell retains its original site throughout the following transitions.
 
 | State at demand | Action |
 | --- | --- |
-| `Suspended(env)` | Mark the cell evaluating and return its thunk and an update token. |
+| `Suspended(task)` | Start an expression or a generated call and return an update token. |
 | `Evaluating` | Raise a cyclic-demand error at the unfinished computation's site. |
 | `Ready(Ok(data))` | Return the shared outer result. |
 | `Ready(Err(error))` | Propagate the failure with its saved context. |
 
 The heap owns the cell states.
 When the heap starts a computation, the machine saves its `Update` in a
-frame before evaluating the thunk.
+frame before evaluating the task.
 Completing or cancelling the cell consumes that token.
 On success the machine completes the cell before resuming the surrounding
 operation, and on failure it completes each pending update as it unwinds.
@@ -107,7 +132,7 @@ A completed observation leaves no cell evaluating.
 For `observe_with_budget` each control step consumes one unit of a budget
 supplied by the consumer.
 If it runs out, the machine cancels pending updates by restoring their
-cells to `Suspended` with the original environments.
+cells to `Suspended` with the original tasks.
 A retry starts those computations afresh.
 Completed cells and file lookups remain shared.
 The budget limits interpreter transitions only.
@@ -148,17 +173,18 @@ without reconstructing how the consumer reached it.
 
 ## Structural comparison
 
-One [comparison](../src/machine/equality.rs) has a stack of pending member
-pairs and a set of expanded collection pairs.
-It checks the whole shape before scheduling members in reverse order so
-the next pop follows the language's depth-first order.
+One [comparison](../src/machine/equality.rs) has a stack of cursors and a
+set of expanded collection pairs.
+It checks the whole shape before adding a cursor.
+Each cursor emits one pair of members at a time in depth-first order.
+It keeps both lists or both records' fields sorted by name.
+This lets a first difference end a comparison even when the remaining
+list elements would be too numerous to store.
 A member can demand another equality expression with its own independent
 comparison state.
 
-Each pending pair records its member name or index and the depth of its
-parent.
-When the machine moves to a sibling it trims the current path back to that
-depth before appending the next member.
+The last index or field visited by each active cursor gives the current
+path through the two collections.
 If comparison or a member demand fails, the comparison adds a note such as
 `while comparing .a[1]` at the equality expression.
 

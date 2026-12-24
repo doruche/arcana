@@ -60,7 +60,7 @@ the application and observe the string `"Earth"`.
 The names `main.arc` and `earth.arc` are choices made by the authors.
 Any source file can serve as an entry.
 A library can group values into a record or expose individual files.
-References always include the desired file name.
+File references always include the desired file name.
 
 ## How names are resolved
 
@@ -88,14 +88,14 @@ This also applies when an explicit file path crosses a project boundary.
 
 The toolchain supplies `core`, `std` and `test` even without a manifest.
 These names are reserved in dependency declarations.
-File references and toolchain names bypass the referring manifest.
-Looking up any other name validates all declarations in that manifest,
+File references and these three names bypass the referring manifest.
+Looking up a locally declared name validates all declarations in that manifest,
 then locates only the requested dependency.
 Its own manifest must exist but need only be read when a lookup needs
 its declarations.
 A missing target of an unused dependency therefore has no effect.
 
-The written path and the final canonical file of a named reference must
+The written path and the final canonical file of a named file reference must
 both stay within the dependency root.
 Intermediate symbolic links can still lead outside it.
 Explicit paths such as `<../world/earth.arc>` can still reach files
@@ -104,6 +104,20 @@ Only load trusted inputs.
 See the [source unit rules](../reference/source-units.md) and
 [Two paths to Earth](../examples/dependencies/README.md) for sharing
 across file paths and aliases.
+
+## Native units in core
+
+The toolchain gives [core](../library/core/main.arc) a private dependency
+named `native`.
+Each reference such as `<native/type>` selects a runtime function by exact
+name, with no source file to open.
+Applications access this function through `<core/main.arc>.type`.
+
+The resolver grants this dependency when the nearest manifest is in the
+configured core project's canonical directory.
+The check needs only the manifest's location.
+A nested project has its own manifest and receives no such dependency.
+Other projects can declare an ordinary local dependency named `native`.
 
 ## Toolchain layout
 
@@ -121,10 +135,12 @@ lib/arcana/test/arcana.toml
 lib/arcana/test/main.arc
 ```
 
+The layout above lists the manifests and main entries.
+Copy each library's other source files alongside them so relative references
+keep working.
+The [core](../library/core/main.arc) and [standard](../library/std/main.arc)
+libraries expose their modules through records.
 The [test library](../library/test/main.arc) provides `assert` and `equal`
 through `<test/main.arc>`.
-The layout above lists the runtime entries.
-The development tree also includes the library's own suite under `test/tests/`.
-The `core` and `std` entries currently expose empty records.
 An embedding application can select another library directory through
 [`Projects::new`](../crates/arcana-project/README.md).

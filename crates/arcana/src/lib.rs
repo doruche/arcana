@@ -2,6 +2,7 @@
 
 mod error;
 mod heap;
+mod list;
 mod machine;
 mod number;
 mod units;
@@ -16,10 +17,11 @@ use arcana_source::SourceText;
 pub use error::{Error, ErrorContext, ErrorKind};
 use heap::Heap;
 pub use heap::{CollectionId, Value};
+pub use list::List;
 pub use number::Number;
 pub use units::Origin;
 use units::{UnitId, Units};
-pub use value::{Arcanum, Identity, List, Record, View};
+pub use value::{Arcanum, Identity, Record, View};
 
 /// Checks one in-memory entry and leaves its result deferred.
 /// A demanded source reference fails with [`ErrorKind::InvalidReference`]
@@ -100,7 +102,8 @@ impl Evaluation {
 
     /// Locates the expression associated with a handle without demanding it.
     /// A reference can reuse its binding's handle, in which case this points
-    /// to the binding's computation. The origin survives success and failure.
+    /// to the binding's computation. A generated element points to the call
+    /// that generated the list. The origin survives success and failure.
     /// A handle from another evaluation yields [`ErrorKind::ForeignValue`].
     pub fn origin(&self, value: Value) -> Result<Origin, Error> {
         if !self.heap.owns(value) {

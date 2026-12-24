@@ -3,13 +3,14 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arcana_ir::{BindingId, BindingKind, ExprId, ExprKind};
 
 use crate::units::{Site, UnitId, Units};
 use crate::value::Data;
-use crate::{Arcanum, Error, Identity};
+use crate::{Arcanum, Error, Identity, List};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Owner(u64);
@@ -19,7 +20,30 @@ pub(crate) struct Owner(u64);
 #[derive(Clone, Copy)]
 pub struct Value {
     owner: Owner,
-    location: usize,
+    location: Location,
+}
+
+#[derive(Clone, Copy)]
+enum Location {
+    Cell(usize),
+    Element(NonZeroUsize, usize),
+}
+
+/// An index into the evaluation's table of deferred generators.
+/// The handle alone suffices to obtain an element without touching the heap.
+#[derive(Clone, Copy)]
+pub(crate) struct GeneratorId {
+    owner: Owner,
+    slot: NonZeroUsize,
+}
+
+impl GeneratorId {
+    pub fn element(self, index: usize) -> Value {
+        Value {
+            owner: self.owner,
+            location: Location::Element(self.slot, index),
+        }
+    }
 }
 
 impl fmt::Debug for Value {
@@ -76,18 +100,33 @@ struct Cell {
     state: State,
 }
 
+// An absent element is still suspended. Each requested index has its own
+// cell, including when its computation fails or re-enters the generator.
+struct Generator {
+    site: Site,
+    function: Value,
+    elements: HashMap<usize, usize>,
+}
+
+#[derive(Clone, Copy)]
+enum Task {
+    Expression(Env),
+    Generate(Value, usize),
+}
+
 enum State {
-    Suspended(Env),
-    Evaluating(Env),
+    Suspended(Task),
+    Evaluating(Task),
     Ready(Result<Data, Error>),
 }
 
 /// Only starting a suspended computation can produce an update.
 /// The machine must complete or cancel the update exactly once.
-pub(crate) struct Update(Value);
+pub(crate) struct Update(usize);
 
 pub(crate) enum Demand {
     Start(Thunk, Update),
+    Generate(Site, Value, usize, Update),
     Cycle(Site),
     Ready(Result<Data, Error>),
 }
@@ -95,6 +134,7 @@ pub(crate) enum Demand {
 pub(crate) struct Heap {
     owner: Owner,
     cells: Vec<Cell>,
+    generators: Vec<Generator>,
     scopes: Vec<Scope>,
     roots: HashMap<UnitId, Value>,
     next_identity: u64,
@@ -111,6 +151,7 @@ impl Heap {
         Self {
             owner: Owner(owner),
             cells: Vec::new(),
+            generators: Vec::new(),
             scopes: Vec::new(),
             roots: HashMap::new(),
             next_identity: 0,
@@ -146,54 +187,99 @@ impl Heap {
         id
     }
 
-    fn suspend(&mut self, thunk: Thunk) -> Value {
-        let location = self.cells.len();
-        self.cells.push(Cell {
-            site: thunk.site,
-            state: State::Suspended(thunk.env),
-        });
+    fn allocate(&mut self, site: Site, state: State) -> Value {
+        let location = Location::Cell(self.cells.len());
+        self.cells.push(Cell { site, state });
         Value {
             owner: self.owner,
             location,
         }
     }
 
+    fn suspend(&mut self, thunk: Thunk) -> Value {
+        self.allocate(thunk.site, State::Suspended(Task::Expression(thunk.env)))
+    }
+
+    pub fn ready(&mut self, site: Site, value: Data) -> Value {
+        self.allocate(site, State::Ready(Ok(value)))
+    }
+
+    pub fn generate(&mut self, site: Site, len: usize, function: Value) -> List {
+        self.generators.push(Generator {
+            site,
+            function,
+            elements: HashMap::new(),
+        });
+        let id = GeneratorId {
+            owner: self.owner,
+            slot: NonZeroUsize::new(self.generators.len()).unwrap(),
+        };
+        List::generated(self.collection_id(), id, len)
+    }
+
     pub fn site(&self, value: Value) -> Site {
         debug_assert!(self.owns(value));
-        self.cells[value.location].site
+        match value.location {
+            Location::Cell(i) => self.cells[i].site,
+            Location::Element(id, _) => self.generators[id.get() - 1].site,
+        }
     }
 
     pub fn demand(&mut self, value: Value) -> Demand {
         debug_assert!(self.owns(value));
-        let cell = &mut self.cells[value.location];
+        // A generated handle reserves no cell until first demand. From
+        // then on both kinds of computation share one update protocol.
+        let position = match value.location {
+            Location::Cell(i) => i,
+            Location::Element(id, index) => {
+                let source = &mut self.generators[id.get() - 1];
+                *source.elements.entry(index).or_insert_with(|| {
+                    let position = self.cells.len();
+                    self.cells.push(Cell {
+                        site: source.site,
+                        state: State::Suspended(Task::Generate(source.function, index)),
+                    });
+                    position
+                })
+            },
+        };
+        let cell = &mut self.cells[position];
         match &cell.state {
             State::Ready(result) => Demand::Ready(result.clone()),
             State::Evaluating(_) => Demand::Cycle(cell.site),
-            State::Suspended(env) => {
-                let thunk = Thunk {
-                    site: cell.site,
-                    env: *env,
-                };
-                cell.state = State::Evaluating(*env);
-                Demand::Start(thunk, Update(value))
+            State::Suspended(task) => {
+                let task = *task;
+                cell.state = State::Evaluating(task);
+                let update = Update(position);
+                match task {
+                    Task::Expression(env) => Demand::Start(
+                        Thunk {
+                            site: cell.site,
+                            env,
+                        },
+                        update,
+                    ),
+                    Task::Generate(function, index) => {
+                        Demand::Generate(cell.site, function, index, update)
+                    },
+                }
             },
         }
     }
 
-    pub fn complete(&mut self, Update(value): Update, result: Result<Data, Error>) {
-        debug_assert!(self.owns(value));
-        let cell = &mut self.cells[value.location];
+    pub fn complete(&mut self, Update(position): Update, result: Result<Data, Error>) {
+        let cell = &mut self.cells[position];
         debug_assert!(matches!(cell.state, State::Evaluating(_)));
         cell.state = State::Ready(result);
     }
 
     /// An interrupted observation establishes no result for this cell.
-    pub fn cancel(&mut self, Update(value): Update) {
-        let cell = &mut self.cells[value.location];
-        let State::Evaluating(env) = cell.state else {
+    pub fn cancel(&mut self, Update(position): Update) {
+        let cell = &mut self.cells[position];
+        let State::Evaluating(task) = cell.state else {
             unreachable!("each update corresponds to an active demand")
         };
-        cell.state = State::Suspended(env);
+        cell.state = State::Suspended(task);
     }
 
     /// Register a unit's root before its first demand. A back edge can

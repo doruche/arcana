@@ -2,15 +2,17 @@
 //! The stack is local to this request. The heap survives success and failure.
 
 mod equality;
+mod native;
 
 use std::sync::Arc;
 
-use arcana_ir::{BinaryOp, ExprKind, UnaryOp};
+use arcana_ir::{BinaryOp, ExprId, ExprKind, UnaryOp};
+use arcana_resolver::Target;
 
 use crate::heap::{self, Heap, Thunk, Update};
 use crate::number::Arithmetic;
 use crate::units::{Site, Units};
-use crate::value::Data;
+use crate::value::{Data, Function};
 use crate::{Error, ErrorKind, List, Number, Record, Value};
 use equality::Comparison;
 
@@ -22,11 +24,19 @@ enum Control {
 
 use Control::{Demand, Eval, Return};
 
+// Both syntactic calls and generated elements apply a function through
+// the same arity check, binding rules and continuation stack.
+enum Call {
+    Source(Thunk),
+    Generated(Site, usize),
+}
+
 enum Frame {
     Update(Update),
     Context(Site, &'static str),
     Branch(Site, Thunk, Thunk),
-    Call(Thunk),
+    Call(Call),
+    Native(Site, native::Step),
     Select(Site, Arc<str>),
     Collection(Site, Thunk),
     Index(Site, List),
@@ -123,6 +133,11 @@ impl Machine<'_> {
                 ErrorKind::CyclicDemand,
                 "cyclic demand for an unfinished computation",
             )),
+            heap::Demand::Generate(site, generator, index, update) => {
+                self.stack.push(Frame::Update(update));
+                self.stack.push(Frame::Call(Call::Generated(site, index)));
+                Ok(self.demand_from(site, generator, "generator demanded here"))
+            },
             heap::Demand::Start(thunk, update) => {
                 self.stack.push(Frame::Update(update));
                 Ok(Eval(thunk))
@@ -145,12 +160,16 @@ impl Machine<'_> {
                 self.demand_from(site, value, "binding demanded here")
             },
             ExprKind::SourceRef { content_range } => {
-                let path = self.units.resolve(site, content_range.clone())?;
-                self.stack.push(Frame::Context(site, "referenced here"));
-                let target = self.units.file(path)?;
-                Demand(self.heap.root(self.units, target))
+                match self.units.resolve(site, content_range.clone())? {
+                    Target::Native(id) => Return(Data::Function(Function::Native(id))),
+                    Target::File(path) => {
+                        self.stack.push(Frame::Context(site, "referenced here"));
+                        let target = self.units.file(path)?;
+                        Demand(self.heap.root(self.units, target))
+                    },
+                }
             },
-            ExprKind::Lambda { .. } => Return(Data::Function(thunk)),
+            ExprKind::Lambda { .. } => Return(Data::Function(Function::Closure(thunk))),
             ExprKind::Where { body, definitions } => {
                 let env = self.heap.recursive(self.units, thunk, definitions);
                 Eval(Thunk {
@@ -176,10 +195,7 @@ impl Machine<'_> {
                     .iter()
                     .map(|&id| self.heap.delay(self.units, child(id)))
                     .collect();
-                Return(Data::List(List {
-                    id: self.heap.collection_id(),
-                    items,
-                }))
+                Return(Data::List(List::stored(self.heap.collection_id(), items)))
             },
             ExprKind::Prefix { op, operand } => {
                 let operand = child(*operand);
@@ -200,7 +216,7 @@ impl Machine<'_> {
                 Eval(child(*left))
             },
             ExprKind::Call { callee, .. } => {
-                self.stack.push(Frame::Call(thunk));
+                self.stack.push(Frame::Call(Call::Source(thunk)));
                 Eval(child(*callee))
             },
             ExprKind::If {
@@ -235,22 +251,13 @@ impl Machine<'_> {
                 Data::Boolean(test) => Eval(if test { yes } else { no }),
                 _ => return Err(self.mismatch(site, "Boolean condition", &data)),
             },
-            Frame::Call(caller) => match data {
-                Data::Function(closure) => self.call(caller, closure)?,
-                _ => return Err(self.mismatch(caller.site, "function", &data)),
-            },
+            Frame::Call(call) => self.call(call, data)?,
+            Frame::Native(site, step) => self.native(site, step, data)?,
             Frame::Select(site, name) => {
                 let Data::Record(fields) = data else {
                     return Err(self.mismatch(site, "record", &data));
                 };
-                let field = fields.get(&name).ok_or_else(|| {
-                    self.units.error(
-                        site,
-                        ErrorKind::MissingField,
-                        format!("record has no field '{name}'"),
-                    )
-                })?;
-                self.demand_from(site, field, "field selected here")
+                self.select(site, fields, &name)?
             },
             Frame::Collection(site, index) => {
                 let Data::List(list) = data else {
@@ -295,40 +302,74 @@ impl Machine<'_> {
         })
     }
 
-    fn call(&mut self, caller: Thunk, closure: Thunk) -> Result<Control, Error> {
-        let ExprKind::Call { arguments, .. } = &self.units[caller.site].kind else {
-            unreachable!("call frame points to a call")
-        };
-        let ExprKind::Lambda { parameters, body } = &self.units[closure.site].kind else {
-            unreachable!("closure points to a lambda")
-        };
-        if arguments.len() != parameters.len() {
-            return Err(self.units.error(
-                caller.site,
-                ErrorKind::ArityMismatch,
-                format!(
-                    "argument count mismatch (expected {}, got {})",
-                    parameters.len(),
-                    arguments.len()
-                ),
-            ));
+    fn call(&mut self, call: Call, callee: Data) -> Result<Control, Error> {
+        enum Arguments<'a> {
+            Source(Thunk, &'a [ExprId]),
+            Index(usize),
         }
-        // Argument expressions belong to the caller. The bindings and
-        // function body belong to the closure's unit and lexical environment.
-        let bindings = parameters
-            .iter()
-            .zip(arguments)
-            .map(|(&id, &argument)| (id, self.heap.delay(self.units, caller.child(argument))))
-            .collect();
-        let env = self.heap.extend(closure.env, bindings);
-        if caller.site.unit != closure.site.unit {
-            self.stack
-                .push(Frame::Context(caller.site, "function called here"));
+        let units = &*self.units;
+        let (site, count, arguments) = match call {
+            Call::Source(caller) => {
+                let ExprKind::Call { arguments, .. } = &units[caller.site].kind else {
+                    unreachable!("call frame points to a call")
+                };
+                (
+                    caller.site,
+                    arguments.len(),
+                    Arguments::Source(caller, arguments),
+                )
+            },
+            Call::Generated(site, index) => (site, 1, Arguments::Index(index)),
+        };
+        let Data::Function(function) = callee else {
+            return Err(self.mismatch(site, "function", &callee));
+        };
+        let check = |expected| {
+            if count == expected {
+                Ok(())
+            } else {
+                Err(units.error(
+                    site,
+                    ErrorKind::ArityMismatch,
+                    format!("argument count mismatch (expected {expected}, got {count})"),
+                ))
+            }
+        };
+        // Delay source arguments in the caller's environment. An index
+        // exists only when its element is actually demanded.
+        let mut argument = |i: usize| match arguments {
+            Arguments::Source(caller, exprs) => self.heap.delay(units, caller.child(exprs[i])),
+            Arguments::Index(index) => self.heap.ready(site, Data::Number(Number::natural(index))),
+        };
+        match function {
+            Function::Native(id) => {
+                check(native::arity(id))?;
+                let first = argument(0);
+                let second = (count == 2).then(|| argument(1));
+                let step = native::Step::First(id, second);
+                Ok(self.native_demand(site, step, first))
+            },
+            Function::Closure(closure) => {
+                let ExprKind::Lambda { parameters, body } = &units[closure.site].kind else {
+                    unreachable!("closure points to a lambda")
+                };
+                check(parameters.len())?;
+                let bindings = parameters
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &id)| (id, argument(i)))
+                    .collect();
+                let env = self.heap.extend(closure.env, bindings);
+                if site.unit != closure.site.unit {
+                    self.stack
+                        .push(Frame::Context(site, "function called here"));
+                }
+                Ok(Eval(Thunk {
+                    env,
+                    ..closure.child(*body)
+                }))
+            },
         }
-        Ok(Eval(Thunk {
-            env,
-            ..closure.child(*body)
-        }))
     }
 
     fn mismatch(&self, site: Site, expected: &str, actual: &Data) -> Error {
@@ -344,6 +385,17 @@ impl Machine<'_> {
             Data::Number(number) => Ok(number),
             _ => Err(self.mismatch(site, "number", &data)),
         }
+    }
+
+    fn select(&mut self, site: Site, fields: Record, name: &str) -> Result<Control, Error> {
+        let field = fields.get(name).ok_or_else(|| {
+            self.units.error(
+                site,
+                ErrorKind::MissingField,
+                format!("record has no field '{name}'"),
+            )
+        })?;
+        Ok(self.demand_from(site, field, "field selected here"))
     }
 
     fn index(&mut self, site: Site, list: List, data: Data) -> Result<Control, Error> {

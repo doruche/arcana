@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use arcana_project::Projects;
-use arcana_resolver::Resolver;
+use arcana_resolver::{Resolver, Target};
 use clap::{ColorChoice, Parser, Subcommand};
 use ui::{SUCCESS, WARNING};
 
@@ -55,7 +55,7 @@ enum Command {
         /// Source file, or - for standard input.
         file: PathBuf,
     },
-    /// Print the canonical path of a source reference without evaluating it.
+    /// Print a source reference's canonical path or native name without evaluating it.
     Resolve {
         /// Resolve from this file instead of the current directory.
         #[arg(long, value_name = "FILE")]
@@ -122,7 +122,11 @@ fn resolve(from: Option<&Path>, reference: &str) -> Result<(), Box<dyn Error>> {
         },
         None => std::env::current_dir()?.canonicalize()?,
     };
-    let path = resolver.resolve(&directory, content)?;
-    writeln!(io::stdout().lock(), "{}", path.display())?;
+    let target = resolver.resolve(&directory, content)?;
+    let mut out = io::stdout().lock();
+    match target {
+        Target::File(path) => writeln!(out, "{}", path.display())?,
+        Target::Native(unit) => writeln!(out, "<native/{}>", unit.path())?,
+    }
     Ok(())
 }

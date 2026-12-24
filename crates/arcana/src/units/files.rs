@@ -1,12 +1,12 @@
-//! Resolution identifies a canonical file. Loading checks that unit once,
-//! even if several independent references or aliases reach it.
+//! Only file targets need loading. Check each canonical file once, even
+//! if several independent references or aliases reach it.
 
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
 use arcana_diagnostics::Diagnostic;
-use arcana_resolver::Error as ResolveError;
+use arcana_resolver::{Error as ResolveError, Target};
 use arcana_source::{SourceText, TextRange};
 
 use super::{Site, UnitId, Units};
@@ -22,7 +22,7 @@ impl Units {
         result
     }
 
-    pub fn resolve(&mut self, site: Site, contents: TextRange) -> Result<Arc<Path>, Error> {
+    pub fn resolve(&mut self, site: Site, contents: TextRange) -> Result<Target, Error> {
         let source = &self.loaded[site.unit.0];
         let Some(directory) = source.path.as_deref().and_then(Path::parent) else {
             return Err(self.error(

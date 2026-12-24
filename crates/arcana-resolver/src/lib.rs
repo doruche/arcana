@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod error;
+mod native;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -12,13 +13,32 @@ use std::sync::Arc;
 use arcana_syntax::identifier;
 
 pub use error::Error;
+pub use native::Native;
 
-/// The local directory exported under a dependency name.
+/// A unit identified without reading or evaluating its source.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum Target {
+    /// A regular file at its canonical path.
+    File(Arc<Path>),
+    /// A function supplied by the runtime.
+    Native(Native),
+}
+
+/// The namespace exported under a dependency name.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Dependency {
+    /// A canonical directory on the local filesystem.
+    Directory(PathBuf),
+    /// The runtime's fixed set of native units.
+    Native,
+}
+
+/// The dependencies available to each referring file.
 /// A provider should give stable answers, including failures, for its lifetime.
 pub trait Dependencies: Send + Sync {
-    /// Look up an NFC identifier in the referring file's canonical directory.
-    /// Return the canonical root of the dependency.
-    fn root(&mut self, directory: &Path, name: &str) -> Result<PathBuf, Error>;
+    /// Look up an NFC name from a canonical referring directory.
+    /// A file dependency must supply a canonical directory as its root.
+    fn dependency(&mut self, directory: &Path, name: &str) -> Result<Dependency, Error>;
 }
 
 /// Validate a dependency name and return its NFC lookup key.
@@ -27,7 +47,7 @@ pub fn dependency_name(name: &str) -> Option<Cow<'_, str>> {
     identifier::is_identifier(name).then(|| identifier::normalize(name))
 }
 
-/// Local file lookups and their results within one evaluation.
+/// Unit lookups and cached file requests within one evaluation.
 #[derive(Default)]
 pub struct Resolver {
     dependencies: Option<Box<dyn Dependencies>>,
@@ -59,8 +79,8 @@ impl Resolver {
     }
 
     /// Resolve the exact contents between the brackets from a canonical
-    /// directory. The result names a regular file. Its contents are not read.
-    pub fn resolve(&mut self, directory: &Path, content: &str) -> Result<Arc<Path>, Error> {
+    /// directory. Resolving a file leaves its contents unread.
+    pub fn resolve(&mut self, directory: &Path, content: &str) -> Result<Target, Error> {
         if content.is_empty() || content.contains(['\0', '>']) {
             return Err(Error::InvalidReference(
                 "expected a nonempty source reference without NUL or '>'".into(),
@@ -73,7 +93,7 @@ impl Resolver {
                 Some(Component::CurDir | Component::ParentDir)
             )
         {
-            return self.locate(directory.join(path));
+            return self.locate(directory.join(path)).map(Target::File);
         }
         let Some((name, suffix)) = content.split_once('/') else {
             return Err(Error::InvalidReference(format!(
@@ -82,14 +102,17 @@ impl Resolver {
         };
         let name = dependency_name(name)
             .ok_or_else(|| Error::InvalidReference(format!("invalid dependency name '{name}'")))?;
-        let suffix = Path::new(suffix);
-        validate_suffix(suffix)?;
+        validate_suffix(Path::new(suffix))?;
         let Some(dependencies) = &mut self.dependencies else {
             return Err(Error::Dependency(format!(
                 "no dependency provider for '{name}'"
             )));
         };
-        let root = dependencies.root(directory, &name)?;
+        let Dependency::Directory(root) = dependencies.dependency(directory, &name)? else {
+            return Native::lookup(suffix).map(Target::Native).ok_or_else(|| {
+                Error::InvalidReference(format!("unknown native unit '<{content}>'"))
+            });
+        };
         let target = self.locate(root.join(suffix))?;
         if !target.starts_with(&root) {
             return Err(Error::InvalidReference(format!(
@@ -97,7 +120,7 @@ impl Resolver {
                 target.display()
             )));
         }
-        Ok(target)
+        Ok(Target::File(target))
     }
 }
 

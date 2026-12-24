@@ -61,6 +61,10 @@ impl Number {
             .flatten()
     }
 
+    pub(crate) fn natural(value: usize) -> Self {
+        Self(Arc::new(BigRational::from_integer(value.into())))
+    }
+
     pub(crate) fn literal(digits: &str) -> Self {
         let integer = digits
             .parse()

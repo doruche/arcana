@@ -9,7 +9,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use arcana_resolver::{Dependencies, Error};
+use arcana_resolver::{Dependencies, Dependency, Error};
 
 pub use manifest::Project;
 pub use toolchain::library_root;
@@ -79,26 +79,30 @@ impl Projects {
             .clone()
     }
 
-    /// Find and read the nearest project starting at a canonical directory.
-    /// An invalid manifest stops the search and produces an error.
-    pub fn discover(&mut self, directory: &Path) -> Result<Option<&Project>, Error> {
+    fn nearest_root<'a>(&mut self, directory: &'a Path) -> Result<Option<&'a Path>, Error> {
         for root in directory.ancestors() {
             if self.boundary(root)? {
-                return self
-                    .loaded
-                    .entry(root.to_owned())
-                    .or_insert_with(|| Project::read(root))
-                    .as_ref()
-                    .map(Some)
-                    .map_err(Clone::clone);
+                return Ok(Some(root));
             }
         }
         Ok(None)
     }
-}
 
-impl Dependencies for Projects {
-    fn root(&mut self, directory: &Path, name: &str) -> Result<PathBuf, Error> {
+    /// Find and read the nearest project starting at a canonical directory.
+    /// An invalid manifest stops the search and produces an error.
+    pub fn discover(&mut self, directory: &Path) -> Result<Option<&Project>, Error> {
+        let Some(root) = self.nearest_root(directory)? else {
+            return Ok(None);
+        };
+        self.loaded
+            .entry(root.to_owned())
+            .or_insert_with(|| Project::read(root))
+            .as_ref()
+            .map(Some)
+            .map_err(Clone::clone)
+    }
+
+    fn directory(&mut self, directory: &Path, name: &str) -> Result<PathBuf, Error> {
         let path = if toolchain::provides(name) {
             self.libraries.join(name)
         } else {
@@ -129,6 +133,22 @@ impl Dependencies for Projects {
             )));
         }
         Ok(root)
+    }
+}
+
+impl Dependencies for Projects {
+    fn dependency(&mut self, directory: &Path, name: &str) -> Result<Dependency, Error> {
+        // A missing toolchain must not interfere with an unrelated project's
+        // own file dependency named 'native'.
+        if name == "native"
+            && let Some(root) = self.nearest_root(directory)?
+            && self
+                .directory(directory, "core")
+                .is_ok_and(|core| core == root)
+        {
+            return Ok(Dependency::Native);
+        }
+        self.directory(directory, name).map(Dependency::Directory)
     }
 }
 

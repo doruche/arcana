@@ -130,6 +130,40 @@ fn resolve_finds_toolchain_libraries_without_a_manifest() {
 }
 
 #[test]
+fn resolve_prints_native_names_only_for_the_core_project() {
+    let directory = tempdir().unwrap();
+    let app = directory.path();
+    fs::write(app.join("arcana.toml"), "").unwrap();
+    let core = arcana_project::library_root().join("core");
+    for reference in ["<native/type>", "<native/list/generate>"] {
+        let args = ["resolve", "--color=always", "--from", "main.arc", reference];
+        let output = run(&core, &args);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, format!("{reference}\n").as_bytes());
+        assert!(output.stderr.is_empty());
+        let output = run(app, &["resolve", reference]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8(output.stderr)
+                .unwrap()
+                .contains("undeclared dependency 'native'")
+        );
+    }
+    let output = run(&core, &["resolve", "<native/unknown>"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("unknown native unit '<native/unknown>'")
+    );
+    fs::write(app.join("arcana.toml"), "dependencies.native.path = '.'").unwrap();
+    fs::write(app.join("type"), "42").unwrap();
+    resolved(app, &["resolve", "<native/type>"], &app.join("type"));
+}
+
+#[test]
 fn installed_cli_locates_libraries_relative_to_the_executable() {
     let install = tempdir().unwrap();
     let caller = tempdir().unwrap();
@@ -143,7 +177,7 @@ fn installed_cli_locates_libraries_relative_to_the_executable() {
         fs::create_dir_all(&library).unwrap();
         fs::write(library.join("arcana.toml"), "").unwrap();
         let target = library.join("installed.arc");
-        fs::write(&target, "42").unwrap();
+        fs::write(&target, "<native/type>").unwrap();
         let output = Command::new(&installed)
             .env_remove("CLICOLOR_FORCE")
             .current_dir(caller.path())
@@ -151,7 +185,43 @@ fn installed_cli_locates_libraries_relative_to_the_executable() {
             .output()
             .unwrap();
         assert_resolved(output, &target);
+        let output = Command::new(&installed)
+            .env_remove("CLICOLOR_FORCE")
+            .current_dir(caller.path())
+            .args(["resolve", "--from"])
+            .arg(&target)
+            .arg("<native/type>")
+            .output()
+            .unwrap();
+        if name == "core" {
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(output.stdout, b"<native/type>\n");
+        } else {
+            assert_eq!(output.status.code(), Some(1));
+            assert!(output.stdout.is_empty());
+        }
     }
+    // The same spelling names a local file at the argument and the
+    // runtime's type function inside the installed core library.
+    fs::write(
+        caller.path().join("arcana.toml"),
+        "dependencies.native.path = '.'",
+    )
+    .unwrap();
+    fs::write(caller.path().join("type"), "42").unwrap();
+    fs::write(
+        caller.path().join("suite.arc"),
+        r#"arcanum { check: <core/installed.arc>(<native/type>) == "number" }"#,
+    )
+    .unwrap();
+    let output = Command::new(&installed)
+        .current_dir(caller.path())
+        .args(["test", "suite.arc", "--color=never", "-q"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"1 passed, 0 failed\n");
+    assert!(output.stderr.is_empty());
 }
 
 #[test]
