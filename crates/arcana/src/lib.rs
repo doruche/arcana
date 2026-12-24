@@ -1,0 +1,80 @@
+#![doc = include_str!("../README.md")]
+
+mod error;
+mod heap;
+mod machine;
+mod number;
+mod units;
+mod view;
+
+use std::fmt;
+use std::path::Path;
+
+use arcana_source::SourceText;
+
+pub use error::{Error, ErrorKind};
+use heap::Heap;
+pub use number::Number;
+use units::{Site, Units};
+pub use view::{Arcanum, Identity, List, Record, Value, View};
+
+/// Checks one in-memory entry and leaves its result deferred.
+/// A demanded source reference fails because this entry has no file origin.
+pub fn evaluate(source: impl Into<String>) -> Result<Evaluation, Error> {
+    let mut units = Units::default();
+    let entry = units.memory(SourceText::new(source))?;
+    Ok(Evaluation::new(units, entry))
+}
+
+/// Reads and checks a local entry file. References are loaded on demand.
+///
+/// A file can refer to other files accessible to the process, including
+/// absolute paths and paths outside the entry directory.
+/// The first lookup of each requested path and the first read of each
+/// canonical file are remembered, including errors. Other paths can be
+/// discovered later. Call `load` again to retry with a fresh evaluation.
+pub fn load(path: impl AsRef<Path>) -> Result<Evaluation, Error> {
+    let mut units = Units::default();
+    let entry = units.file(path.as_ref())?;
+    Ok(Evaluation::new(units, entry))
+}
+
+/// One independent entry and all computations shared across its observations.
+/// The evaluation retains its storage until dropped.
+pub struct Evaluation {
+    units: Units,
+    heap: Heap,
+    root: Value,
+}
+
+impl Evaluation {
+    fn new(units: Units, entry: Site) -> Self {
+        let mut heap = Heap::new();
+        let root = heap.root(entry);
+        Self { units, heap, root }
+    }
+
+    /// Returns a handle to the entry's result without evaluating it.
+    pub fn root(&self) -> Value {
+        self.root
+    }
+
+    /// Demands the outer value. Members in the returned view are handles
+    /// that can be observed independently and in any order.
+    ///
+    /// An observation can require arbitrarily many steps or diverge.
+    /// A failing observation leaves other handles usable. Supplying a handle
+    /// from another evaluation produces [`ErrorKind::ForeignValue`].
+    pub fn observe(&mut self, value: Value) -> Result<View, Error> {
+        if !self.heap.owns(value) {
+            return Err(Error::foreign_value());
+        }
+        machine::observe(&mut self.units, &mut self.heap, value)
+    }
+}
+
+impl fmt::Debug for Evaluation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Evaluation").finish_non_exhaustive()
+    }
+}

@@ -1,0 +1,103 @@
+use std::cmp::Ordering;
+use std::fmt;
+use std::sync::Arc;
+
+use arcana_ir::BinaryOp;
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use num_traits::{ToPrimitive, Zero};
+
+/// An exact rational. Display uses a decimal integer or a reduced fraction.
+#[derive(Clone)]
+pub struct Number(Arc<BigRational>);
+
+impl Number {
+    pub fn is_integer(&self) -> bool {
+        self.0.is_integer()
+    }
+
+    /// The signed numerator of the reduced fraction.
+    pub fn numerator(&self) -> &BigInt {
+        self.0.numer()
+    }
+
+    /// The positive denominator, one for integers.
+    pub fn denominator(&self) -> &BigInt {
+        self.0.denom()
+    }
+
+    /// Returns an integer only when the conversion is exact and in range.
+    pub fn as_i64(&self) -> Option<i64> {
+        self.is_integer()
+            .then(|| self.numerator().to_i64())
+            .flatten()
+    }
+
+    /// Returns an integer only when the conversion is exact and in range.
+    pub fn as_u64(&self) -> Option<u64> {
+        self.is_integer()
+            .then(|| self.numerator().to_u64())
+            .flatten()
+    }
+
+    pub(crate) fn literal(digits: &str) -> Self {
+        let integer = digits
+            .parse()
+            .expect("integer literals contain decimal digits");
+        Self(Arc::new(BigRational::from_integer(integer)))
+    }
+
+    pub(crate) fn negated(&self) -> Self {
+        Self(Arc::new(-&*self.0))
+    }
+
+    /// Division and remainder by zero have no result. Remainder uses the
+    /// truncated quotient, including when either operand is fractional.
+    pub(crate) fn arithmetic(&self, op: BinaryOp, other: &Self) -> Option<Self> {
+        let (a, b) = (&*self.0, &*other.0);
+        let result = match op {
+            BinaryOp::Add => a + b,
+            BinaryOp::Subtract => a - b,
+            BinaryOp::Multiply => a * b,
+            BinaryOp::Divide | BinaryOp::Remainder if b.is_zero() => return None,
+            BinaryOp::Divide => a / b,
+            BinaryOp::Remainder => a % b,
+            _ => unreachable!("expected an arithmetic operator"),
+        };
+        Some(Self(Arc::new(result)))
+    }
+}
+
+// All stored ratios are reduced with positive denominators. Comparing these
+// directly avoids Ratio's recursive comparison of continued fractions.
+impl PartialEq for Number {
+    fn eq(&self, other: &Self) -> bool {
+        self.numerator() == other.numerator() && self.denominator() == other.denominator()
+    }
+}
+
+impl Eq for Number {}
+
+impl Ord for Number {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.numerator() * other.denominator()).cmp(&(other.numerator() * self.denominator()))
+    }
+}
+
+impl PartialOrd for Number {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl fmt::Display for Number {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl fmt::Debug for Number {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
