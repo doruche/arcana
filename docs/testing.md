@@ -37,6 +37,9 @@ The [workspace suite](../tests/main.arc) exercises
 [test](../library/test/tests/main.arc) libraries.
 [Register new groups](test-suites.md#organizing-a-suite) explicitly in a suite.
 The [root project](../arcana.toml) gives the example projects local names.
+Use the workspace binary for these checks.
+An installed CLI grants the [native dependency](projects.md#native-units-in-core)
+only to the copy of core installed with it.
 
 ```sh
 cargo run --quiet --locked --bin arcana -- test --list

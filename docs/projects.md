@@ -138,6 +138,9 @@ lib/arcana/test/main.arc
 The layout above lists the manifests and main entries.
 Copy each library's other source files alongside them so relative references
 keep working.
+From the installation prefix, `bin/arcana test lib/arcana/core/tests/main.arc`
+checks that the installed core project can load its native functions.
+Use the [workspace commands](testing.md#arcana-suites) to test a checkout.
 The [core](../library/core/main.arc) and [standard](../library/std/main.arc)
 libraries expose their modules through records.
 The [test library](../library/test/main.arc) provides `assert` and `equal`

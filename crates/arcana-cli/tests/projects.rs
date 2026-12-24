@@ -163,6 +163,21 @@ fn resolve_prints_native_names_only_for_the_core_project() {
     resolved(app, &["resolve", "<native/type>"], &app.join("type"));
 }
 
+fn stage_sources(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for file in from.read_dir().unwrap() {
+        let file = file.unwrap();
+        let path = file.path();
+        let target = to.join(file.file_name());
+        if file.file_type().unwrap().is_dir() {
+            stage_sources(&path, &target);
+        } else if file.file_name() == "arcana.toml" || path.extension().is_some_and(|e| e == "arc")
+        {
+            fs::copy(path, target).unwrap();
+        }
+    }
+}
+
 #[test]
 fn installed_cli_locates_libraries_relative_to_the_executable() {
     let install = tempdir().unwrap();
@@ -172,16 +187,15 @@ fn installed_cli_locates_libraries_relative_to_the_executable() {
     fs::create_dir(&bin).unwrap();
     let installed = bin.join(binary.file_name().unwrap());
     fs::copy(binary, &installed).unwrap();
+    let libraries = install.path().join("lib/arcana");
+    let checkout = arcana_project::library_root();
+    stage_sources(&checkout, &libraries);
     for name in ["core", "std", "test"] {
-        let library = install.path().join("lib/arcana").join(name);
-        fs::create_dir_all(&library).unwrap();
-        fs::write(library.join("arcana.toml"), "").unwrap();
-        let target = library.join("installed.arc");
-        fs::write(&target, "<native/type>").unwrap();
+        let target = libraries.join(name).join("main.arc");
         let output = Command::new(&installed)
             .env_remove("CLICOLOR_FORCE")
             .current_dir(caller.path())
-            .args(["resolve", &format!("<{name}/installed.arc>")])
+            .args(["resolve", &format!("<{name}/main.arc>")])
             .output()
             .unwrap();
         assert_resolved(output, &target);
@@ -201,6 +215,16 @@ fn installed_cli_locates_libraries_relative_to_the_executable() {
             assert!(output.stdout.is_empty());
         }
     }
+    // Even an identical copy of the core project has a different origin.
+    let output = Command::new(&installed)
+        .current_dir(caller.path())
+        .args(["resolve", "--from"])
+        .arg(checkout.join("core/main.arc"))
+        .arg("<native/type>")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+
     // The same spelling names a local file at the argument and the
     // runtime's type function inside the installed core library.
     fs::write(
@@ -211,7 +235,18 @@ fn installed_cli_locates_libraries_relative_to_the_executable() {
     fs::write(caller.path().join("type"), "42").unwrap();
     fs::write(
         caller.path().join("suite.arc"),
-        r#"arcanum { check: <core/installed.arc>(<native/type>) == "number" }"#,
+        r#"{
+            kind: test.equal(<core/main.arc>.type(<native/type>), "number"),
+            graph: test.equal(
+                std.graph.reachable(root, std.references.targets),
+                [root, next],
+            ),
+        } where {
+            test = <test/main.arc>,
+            std = <std/main.arc>,
+            root = arcanum { links: [next, next] },
+            next = arcanum root,
+        }"#,
     )
     .unwrap();
     let output = Command::new(&installed)
@@ -220,7 +255,7 @@ fn installed_cli_locates_libraries_relative_to_the_executable() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(output.stdout, b"1 passed, 0 failed\n");
+    assert_eq!(output.stdout, b"2 passed, 0 failed\n");
     assert!(output.stderr.is_empty());
 }
 

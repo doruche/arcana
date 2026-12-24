@@ -16,8 +16,13 @@ where {
 }
 ```
 
-Run `arcana test library/core/tests/main.arc` from the workspace root to
-check the [library suite](tests/main.arc).
+Run the [library suite](tests/main.arc) with the CLI built from this
+checkout so its [private native dependency](../../docs/projects.md#native-units-in-core)
+belongs to this copy of core.
+
+```sh
+cargo run --quiet --locked --bin arcana -- test library/core/tests/main.arc
+```
 
 ## [Values and requirements](main.arc)
 
