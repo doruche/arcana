@@ -80,14 +80,14 @@ fn dependency_names_compare_in_nfc_and_paths_can_be_absolute() {
 #[test]
 fn toolchain_roots_bypass_project_discovery() {
     let temp = tempdir().unwrap();
-    let core = project(temp.path().join("core"), "");
-    let std = project(temp.path().join("std"), "");
     let mut projects = Projects::new(temp.path());
     let standalone = temp.path().canonicalize().unwrap();
     let broken = project(temp.path().join("broken"), "INVALID");
-    for dir in [&standalone, &broken] {
-        assert_eq!(projects.root(dir, "core").unwrap(), core);
-        assert_eq!(projects.root(dir, "std").unwrap(), std);
+    for name in ["core", "std", "test"] {
+        let root = project(temp.path().join(name), "");
+        for dir in [&standalone, &broken] {
+            assert_eq!(projects.root(dir, name).unwrap(), root);
+        }
     }
     assert!(matches!(
         projects.root(&broken, "other"),
@@ -196,6 +196,7 @@ fn schema_errors_refer_to_the_original_manifest_bytes() {
         ("dependencies.foo-bar.path = '.'", "foo-bar"),
         ("dependencies.where.path = '.'", "where"),
         ("dependencies.core.path = '.'", "core"),
+        ("dependencies.test.path = '.'", "test"),
         ("\u{feff}[dependencies]\r\nstd = {path = '.'}", "std"),
     ] {
         let Error::Manifest {

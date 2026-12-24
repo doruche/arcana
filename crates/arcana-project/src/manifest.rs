@@ -8,7 +8,7 @@ use arcana_source::SourceText;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
-use super::MANIFEST;
+use super::{MANIFEST, toolchain};
 
 /// A project with checked dependency declarations.
 /// Reading the manifest does not access any dependency's files.
@@ -96,7 +96,7 @@ fn parse(input: &str) -> Result<BTreeMap<String, PathBuf>, Diagnostic> {
         let name = dependency_name(key.get_ref()).ok_or_else(|| {
             Diagnostic::error(format!("invalid dependency name '{key}'"), key.span())
         })?;
-        if matches!(name.as_ref(), "core" | "std") {
+        if toolchain::provides(&name) {
             return Err(Diagnostic::error(
                 format!("dependency '{name}' is reserved for the toolchain"),
                 key.span(),

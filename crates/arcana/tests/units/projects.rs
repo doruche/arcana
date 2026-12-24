@@ -192,13 +192,56 @@ fn manifest_failure_points_to_its_own_text_with_the_current_demand_path() {
 #[test]
 fn standalone_files_can_use_the_toolchain_libraries() {
     let files = Files::new();
-    let mut eval = entry(&files, "[<core/main.arc>, <std/main.arc>]");
+    let mut eval = entry(&files, "[<core/main.arc>, <std/main.arc>, <test/main.arc>]");
     let View::List(items) = eval.observe(eval.root()).unwrap() else {
         panic!()
     };
     for item in items.iter() {
         assert!(matches!(eval.observe(item).unwrap(), View::Record(_)));
     }
+}
+
+#[test]
+fn test_library_constructs_cases_with_deferred_checks_and_shared_arguments() {
+    let files = Files::new();
+    let mut eval = entry(
+        &files,
+        "[
+            (decipher test.assert(true)).check,
+            (decipher test.assert(false)).check,
+            (decipher test.equal(1 / 3, 2 / 6)).check,
+            comparison.check,
+            comparison.details.actual == token,
+            comparison.details.expected == other,
+            test.assert(1 / 0),
+        ] where {
+            test = <test/main.arc>,
+            token = arcanum null,
+            other = arcanum null,
+            comparison = decipher test.equal(token, other),
+        }",
+    );
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    for (i, expected) in [true, false, true, false, true, true]
+        .into_iter()
+        .enumerate()
+    {
+        let view = eval.observe(items.get(i).unwrap()).unwrap();
+        assert!(
+            matches!(view, View::Boolean(value) if value == expected),
+            "{i}"
+        );
+    }
+    let View::Arcanum(case) = eval.observe(items.get(6).unwrap()).unwrap() else {
+        panic!()
+    };
+    let View::Record(payload) = eval.observe(case.payload()).unwrap() else {
+        panic!()
+    };
+    let error = eval.observe(payload.get("check").unwrap()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::DivisionByZero);
 }
 
 #[test]

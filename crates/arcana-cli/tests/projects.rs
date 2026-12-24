@@ -118,7 +118,7 @@ fn resolve_from_a_symlink_uses_the_target_directory_and_its_nearest_project() {
 #[test]
 fn resolve_finds_toolchain_libraries_without_a_manifest() {
     let directory = tempdir().unwrap();
-    for name in ["core", "std"] {
+    for name in ["core", "std", "test"] {
         let file = format!("{name}/main.arc");
         resolved(
             directory.path(),
@@ -137,7 +137,7 @@ fn installed_cli_locates_libraries_relative_to_the_executable() {
     fs::create_dir(&bin).unwrap();
     let installed = bin.join(binary.file_name().unwrap());
     fs::copy(binary, &installed).unwrap();
-    for name in ["core", "std"] {
+    for name in ["core", "std", "test"] {
         let library = install.path().join("lib/arcana").join(name);
         fs::create_dir_all(&library).unwrap();
         fs::write(library.join("arcana.toml"), "").unwrap();

@@ -13,8 +13,8 @@ geo = { path = "../geography" }
 
 Dependency names are local to the declaring project.
 Each name must be an Arcana identifier, unique after NFC normalization.
-The toolchain supplies `core` and `std` even outside a project and reserves
-both names.
+The toolchain supplies `core`, `std` and `test` even outside a project and
+reserves these names.
 The only supported declaration is a table with a nonempty string `path`.
 An absolute path identifies its own location.
 Relative paths start at the declaring manifest's directory.
@@ -24,7 +24,7 @@ The target directory must have its own `arcana.toml`.
 
 `Projects` supplies local dependencies to `arcana_resolver::Resolver`.
 Use `Projects::default()` to locate the toolchain libraries or pass a
-directory containing `core/` and `std/` to `Projects::new`.
+directory containing `core/`, `std/` and `test/` to `Projects::new`.
 For a declared name, discovery starts in the referring file's canonical
 directory and stops at the nearest `arcana.toml`.
 An invalid manifest or an undeclared name there ends the lookup.

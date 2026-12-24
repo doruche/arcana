@@ -1,6 +1,10 @@
 use std::env;
 use std::path::PathBuf;
 
+pub(super) fn provides(name: &str) -> bool {
+    matches!(name, "core" | "std" | "test")
+}
+
 /// Find the toolchain libraries under `lib/arcana` next to `bin`.
 /// During development use the workspace's `library` directory.
 pub fn library_root() -> PathBuf {

@@ -82,9 +82,9 @@ A missing declaration or a broken manifest ends that lookup.
 Dependencies of other projects remain local to those projects.
 This also applies when an explicit file path crosses a project boundary.
 
-The toolchain supplies `core` and `std` even without a manifest.
+The toolchain supplies `core`, `std` and `test` even without a manifest.
 These names are reserved in dependency declarations.
-File references and these two names bypass the referring manifest.
+File references and toolchain names bypass the referring manifest.
 Looking up any other name validates all declarations in that manifest,
 then locates only the requested dependency.
 Its own manifest must exist but need only be read when a lookup needs
@@ -113,9 +113,12 @@ lib/arcana/core/arcana.toml
 lib/arcana/core/main.arc
 lib/arcana/std/arcana.toml
 lib/arcana/std/main.arc
+lib/arcana/test/arcana.toml
+lib/arcana/test/main.arc
 ```
 
-The current entries expose empty records.
-They exercise toolchain lookup ahead of library development.
+The [test library](../library/test/main.arc) provides `assert` and `equal`
+through `<test/main.arc>`.
+The `core` and `std` entries currently expose empty records.
 An embedding application can select another library directory through
 [`Projects::new`](../crates/arcana-project/README.md).

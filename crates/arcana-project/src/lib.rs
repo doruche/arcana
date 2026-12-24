@@ -62,7 +62,7 @@ impl Default for Projects {
 }
 
 impl Projects {
-    /// Supply the directory containing the toolchain's `core` and `std` projects.
+    /// Supply the directory containing the `core`, `std` and `test` projects.
     pub fn new(library_root: impl Into<PathBuf>) -> Self {
         Self {
             libraries: library_root.into(),
@@ -99,23 +99,22 @@ impl Projects {
 
 impl Dependencies for Projects {
     fn root(&mut self, directory: &Path, name: &str) -> Result<PathBuf, Error> {
-        let path = match name {
-            "core" | "std" => self.libraries.join(name),
-            _ => {
-                let project = self.discover(directory)?.ok_or_else(|| {
-                    Error::Dependency(format!(
-                        "no {MANIFEST} found for dependency '{name}' from '{}'",
-                        directory.display()
-                    ))
-                })?;
-                let path = project.dependencies.get(name).ok_or_else(|| {
-                    Error::Dependency(format!(
-                        "undeclared dependency '{name}' in '{}'",
-                        project.root.join(MANIFEST).display()
-                    ))
-                })?;
-                project.root.join(path)
-            },
+        let path = if toolchain::provides(name) {
+            self.libraries.join(name)
+        } else {
+            let project = self.discover(directory)?.ok_or_else(|| {
+                Error::Dependency(format!(
+                    "no {MANIFEST} found for dependency '{name}' from '{}'",
+                    directory.display()
+                ))
+            })?;
+            let path = project.dependencies.get(name).ok_or_else(|| {
+                Error::Dependency(format!(
+                    "undeclared dependency '{name}' in '{}'",
+                    project.root.join(MANIFEST).display()
+                ))
+            })?;
+            project.root.join(path)
         };
         // Preserve the declared spelling for failures without a canonical root.
         let root = self
