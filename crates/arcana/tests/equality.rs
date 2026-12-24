@@ -1,0 +1,109 @@
+use arcana::{ErrorKind, View, evaluate};
+
+fn compare(source: &str) -> Result<bool, ErrorKind> {
+    let mut eval = evaluate(source).unwrap();
+    match eval.observe(eval.root()) {
+        Ok(View::Boolean(answer)) => Ok(answer),
+        Ok(other) => panic!("{source}: expected a Boolean, got {other:?}"),
+        Err(error) => Err(error.kind()),
+    }
+}
+
+#[test]
+fn back_edges_revisit_containers_through_any_alias_including_the_initial_pair() {
+    // Skipping the back edge must leave the inner pair's second member
+    // ahead of the outer pair's second member.
+    for expression in [
+        "x == y",
+        "[x] == [y]",
+        "[if true then x else x] == [if true then y else y]",
+    ] {
+        for (definitions, expected) in [
+            (
+                "x = [[x,true],decipher null], y = [[y,false],decipher null]",
+                Ok(false),
+            ),
+            (
+                "x = [s,1], y = [t,2], s = [x,f], t = [y,f], f = || null",
+                Err(ErrorKind::FunctionComparison),
+            ),
+            (
+                "x = {a: {a:x,b:1}, b:1/0}, y = {a: {a:y,b:2}, b:1/0}",
+                Ok(false),
+            ),
+        ] {
+            let source = format!("{expression} where {{ {definitions} }}");
+            assert_eq!(compare(&source), expected, "{source}");
+        }
+    }
+}
+
+#[test]
+fn equality_checks_the_shape_before_members_and_stops_at_a_difference() {
+    for (source, expected) in [
+        ("[1, true] == [1, true]", true),
+        ("[1, true] != [1, true]", false),
+        ("{ x: 1 } == { x: 2 }", false),
+        ("[1 / 0] == []", false),
+        ("{ a: 1 / 0, b: 2 } != { a: 1, c: 2 }", true),
+        ("[[1, || 0], 1 / 0] == [[2, || 0], false]", false),
+        ("{ z: || 0, a: 1 } == { z: || 0, a: 2 }", false),
+        ("{ z: || 0, a: 1 } == { a: 2, z: || 0 }", false),
+        ("{ é: 0, b: null } == { b: null, e\u{301}: -0 }", true),
+        (r#""é" == "e\u{301}""#, false),
+        ("[a,a] == [a,a] where { a = arcanum (1 / 0) }", true),
+        ("{ x: arcanum null } != { x: arcanum null }", true),
+        ("[[1] == [1], 2] == [true, 2]", true),
+    ] {
+        assert_eq!(compare(source), Ok(expected), "{source}");
+    }
+}
+
+#[test]
+fn comparison_reports_incompatible_members_even_behind_shared_handles() {
+    for source in [
+        "1 == true",
+        "[1] != [true]",
+        "{a: [null]} == {a: [0]}",
+        "null == || 0",
+    ] {
+        assert_eq!(compare(source), Err(ErrorKind::TypeMismatch), "{source}");
+    }
+    for source in [
+        "f == f where { f = |x| x }",
+        "[f] == [f] where { f = |x| x }",
+        "x != x where { x = { f: || null } }",
+        "r == r where { r = [r, || 0] }",
+        "{ z: 1, a: || 1 } == { z: 2, a: || 1 }",
+    ] {
+        assert_eq!(
+            compare(source),
+            Err(ErrorKind::FunctionComparison),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn finite_cycles_compare_by_unfolding_pairs() {
+    for (source, expected) in [
+        ("x == y where { x = [x], y = [[y]] }", true),
+        ("x == y where { x = [x, 1], y = [[y, 2], 1] }", false),
+        ("x == y where { x = { next: x }, y = { next: y } }", true),
+        (
+            "x == y where { x = [x, a], y = [y, a], a = arcanum x }",
+            true,
+        ),
+        (
+            "x == y where { x = [x, arcanum x], y = [y, arcanum y] }",
+            false,
+        ),
+    ] {
+        assert_eq!(compare(source), Ok(expected), "{source}");
+    }
+    // A recursive computation of equality has not produced the element yet.
+    assert_eq!(
+        compare("x == x where { x = [x == x] }"),
+        Err(ErrorKind::CyclicDemand)
+    );
+}
