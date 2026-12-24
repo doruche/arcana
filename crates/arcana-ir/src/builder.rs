@@ -24,7 +24,7 @@ impl Builder {
     }
 
     pub fn expression(&mut self, range: TextRange, kind: ExprKind) -> ExprId {
-        let id = ExprId(self.expressions.len());
+        let id = ExprId::new(self.expressions.len());
         self.expressions.push(Expr { range, kind });
         id
     }
@@ -47,7 +47,10 @@ impl Builder {
     ///
     /// Panics if the root is out of bounds or a declaration is incomplete.
     pub fn finish(self, root: ExprId) -> Unit {
-        assert!(root.0 < self.expressions.len(), "missing root expression");
+        assert!(
+            root.index() < self.expressions.len(),
+            "missing root expression"
+        );
         let bindings = self
             .bindings
             .into_iter()

@@ -3,6 +3,7 @@
 pub mod builder;
 
 use std::fmt;
+use std::num::NonZeroUsize;
 use std::ops::Index;
 use std::sync::Arc;
 
@@ -14,7 +15,18 @@ pub use arcana_syntax::ast::{BinaryOp, UnaryOp};
 
 /// One expression occurrence in a particular unit.
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
-pub struct ExprId(usize);
+pub struct ExprId(NonZeroUsize);
+
+impl ExprId {
+    // Reserve zero so a pass can store an optional result in one word.
+    fn new(index: usize) -> Self {
+        Self(NonZeroUsize::new(index + 1).expect("expression index fits a vector"))
+    }
+
+    fn index(self) -> usize {
+        self.0.get() - 1
+    }
+}
 
 /// One lexical declaration in a particular unit, across all its uses.
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
@@ -22,7 +34,7 @@ pub struct BindingId(usize);
 
 impl fmt::Debug for ExprId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "e{}", self.0)
+        write!(f, "e{}", self.index())
     }
 }
 
@@ -139,7 +151,7 @@ impl Unit {
         self.expressions
             .iter()
             .enumerate()
-            .map(|(i, expr)| (ExprId(i), expr))
+            .map(|(i, expr)| (ExprId::new(i), expr))
     }
 
     pub fn bindings(&self) -> impl ExactSizeIterator<Item = (BindingId, &Binding)> {
@@ -163,7 +175,7 @@ impl Index<ExprId> for Unit {
     type Output = Expr;
 
     fn index(&self, id: ExprId) -> &Self::Output {
-        &self.expressions[id.0]
+        &self.expressions[id.index()]
     }
 }
 
