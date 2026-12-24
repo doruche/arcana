@@ -60,8 +60,8 @@ evaluating it.
 For a field such as `answer: f(42)` this locates the call.
 For `answer: x` it can locate the expression bound to `x` since a lexical
 reference can reuse its handle.
-For a generated list the origin of an element is the call to the generator
-constructor.
+For a generated list the origin of an element is the call that generated
+the list, such as `list.generate` or `record.entries`.
 Concatenating lists preserves the original element handles and origins.
 
 ## Files and lifetime

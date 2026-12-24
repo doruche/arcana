@@ -310,6 +310,49 @@ fn record_round_trips_use_identifier_rules_and_do_not_rebuild_values() {
 }
 
 #[test]
+fn projected_elements_share_their_construction_and_keep_field_origins() {
+    let mut eval = entry(
+        r#"[entries, <rt/list/concat>([entries, entries]), <rt/string/to_code_points>("猫🌍")]
+        where { entries = <rt/record/entries>({ token: arcanum null, bad: 1 / 0 }) }"#,
+    );
+    let View::List(root) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let [entries, aliases, points] = [0, 1, 2].map(|i| {
+        let View::List(list) = eval.observe(root.get(i).unwrap()).unwrap() else {
+            panic!()
+        };
+        list
+    });
+    let last = points.get(1).unwrap();
+    let origin = eval.origin(last).unwrap();
+    assert_eq!(
+        origin.source_text().slice(origin.range()),
+        Some(r#"<rt/string/to_code_points>("猫🌍")"#)
+    );
+    assert!(matches!(eval.observe(last), Ok(View::Number(n)) if n.as_u64() == Some(127757)));
+    let [bad, same, token] = [aliases.get(3), entries.get(1), entries.get(0)].map(|handle| {
+        let View::Record(entry) = eval.observe(handle.unwrap()).unwrap() else {
+            panic!()
+        };
+        entry
+    });
+    assert_eq!(bad.id(), same.id());
+    assert_ne!(bad.id(), token.id());
+    let value = bad.get("value").unwrap();
+    let origin = eval.origin(value).unwrap();
+    assert_eq!(origin.source_text().slice(origin.range()), Some("1 / 0"));
+    assert_eq!(
+        eval.observe(value).unwrap_err().kind(),
+        ErrorKind::DivisionByZero
+    );
+    assert!(matches!(
+        eval.observe(same.get("name").unwrap()),
+        Ok(View::String(s)) if &*s == "bad"
+    ));
+}
+
+#[test]
 fn code_points_are_unicode_scalars_without_replacement_or_normalization() {
     check(
         r#"<rt/string/to_code_points>("\0e\u{301}猫🦀\u{10ffff}") == [0, 101, 769, 29483, 129408, 1114111]"#,

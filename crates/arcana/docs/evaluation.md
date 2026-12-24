@@ -85,6 +85,13 @@ The generator remembers that cell by index, so aliases share its result
 or failure.
 The index argument and the element use the generation site as their origin.
 The body of a callback still runs in its own source unit.
+
+`record.entries` and `string.to_code_points` use the same per-index storage.
+They retain the original record or a buffer of Unicode scalars.
+Demanding an element creates just its entry record or exact number.
+The entry's `value` field still points at the original computation, with
+its original source location.
+
 Concatenation combines the input shapes and reuses the member handles,
 including those for indices that have never been demanded.
 Joined lists form immutable height-balanced trees over nonempty pieces.

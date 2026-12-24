@@ -4,13 +4,14 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arcana_ir::{BindingId, BindingKind, ExprId, ExprKind};
 
 use crate::units::{Site, UnitId, Units};
 use crate::value::Data;
-use crate::{Arcanum, Error, Identity, List};
+use crate::{Arcanum, Error, Identity, List, Number, Record};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Owner(u64);
@@ -100,11 +101,19 @@ struct Cell {
     state: State,
 }
 
+/// Enough information to produce a list element at any index. Inspecting
+/// a list shape alone never builds entry records or rational numbers.
+pub(crate) enum Generator {
+    Calls { len: usize, function: Value },
+    Entries(Record),
+    CodePoints(Box<[char]>),
+}
+
 // An absent element is still suspended. Each requested index has its own
 // cell, including when its computation fails or re-enters the generator.
-struct Generator {
+struct Generated {
     site: Site,
-    function: Value,
+    source: Generator,
     elements: HashMap<usize, usize>,
 }
 
@@ -134,7 +143,7 @@ pub(crate) enum Demand {
 pub(crate) struct Heap {
     owner: Owner,
     cells: Vec<Cell>,
-    generators: Vec<Generator>,
+    generators: Vec<Generated>,
     scopes: Vec<Scope>,
     roots: HashMap<UnitId, Value>,
     next_identity: u64,
@@ -204,10 +213,15 @@ impl Heap {
         self.allocate(site, State::Ready(Ok(value)))
     }
 
-    pub fn generate(&mut self, site: Site, len: usize, function: Value) -> List {
-        self.generators.push(Generator {
+    pub fn generate(&mut self, site: Site, source: Generator) -> List {
+        let len = match &source {
+            Generator::Calls { len, .. } => *len,
+            Generator::Entries(record) => record.len(),
+            Generator::CodePoints(points) => points.len(),
+        };
+        self.generators.push(Generated {
             site,
-            function,
+            source,
             elements: HashMap::new(),
         });
         let id = GeneratorId {
@@ -215,6 +229,34 @@ impl Heap {
             slot: NonZeroUsize::new(self.generators.len()).unwrap(),
         };
         List::generated(self.collection_id(), id, len)
+    }
+
+    fn element(&mut self, slot: NonZeroUsize, index: usize) -> usize {
+        let generator = &self.generators[slot.get() - 1];
+        if let Some(&position) = generator.elements.get(&index) {
+            return position;
+        }
+        let site = generator.site;
+        let state = match &generator.source {
+            Generator::Calls { function, .. } => State::Suspended(Task::Generate(*function, index)),
+            Generator::CodePoints(points) => {
+                State::Ready(Ok(Data::Number(Number::natural(points[index] as usize))))
+            },
+            Generator::Entries(record) => {
+                let (key, value) = record.fields[index].clone();
+                let name = self.ready(site, Data::String(key));
+                State::Ready(Ok(Data::Record(Record {
+                    id: self.collection_id(),
+                    fields: Arc::from([("name".into(), name), ("value".into(), value)]),
+                })))
+            },
+        };
+        let position = self.cells.len();
+        self.cells.push(Cell { site, state });
+        self.generators[slot.get() - 1]
+            .elements
+            .insert(index, position);
+        position
     }
 
     pub fn site(&self, value: Value) -> Site {
@@ -231,17 +273,7 @@ impl Heap {
         // then on both kinds of computation share one update protocol.
         let position = match value.location {
             Location::Cell(i) => i,
-            Location::Element(id, index) => {
-                let source = &mut self.generators[id.get() - 1];
-                *source.elements.entry(index).or_insert_with(|| {
-                    let position = self.cells.len();
-                    self.cells.push(Cell {
-                        site: source.site,
-                        state: State::Suspended(Task::Generate(source.function, index)),
-                    });
-                    position
-                })
-            },
+            Location::Element(id, index) => self.element(id, index),
         };
         let cell = &mut self.cells[position];
         match &cell.state {

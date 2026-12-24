@@ -10,6 +10,7 @@ use arcana_syntax::identifier;
 use super::{
     Control, Data, Error, ErrorKind, Frame, List, Machine, Number, Record, Return, Site, Value,
 };
+use crate::heap::Generator;
 use crate::list::Parts;
 
 pub(super) fn arity(id: Native) -> usize {
@@ -126,10 +127,11 @@ impl Machine<'_> {
                         "list length must be a nonnegative integer that fits the platform",
                     )
                 })?;
-                Data::List(
-                    self.heap
-                        .generate(site, n, other.expect("binary native call")),
-                )
+                let calls = Generator::Calls {
+                    len: n,
+                    function: other.expect("binary native call"),
+                };
+                Data::List(self.heap.generate(site, calls))
             },
             Native::RecordGet | Native::RecordHas => {
                 let Data::Record(record) = data else {
@@ -145,34 +147,14 @@ impl Machine<'_> {
                 let Data::Record(record) = data else {
                     return Err(self.mismatch(site, "record", &data));
                 };
-                let name: Arc<str> = "name".into();
-                let value: Arc<str> = "value".into();
-                let entries = record
-                    .fields
-                    .iter()
-                    .map(|(key, member)| {
-                        let key = self.heap.ready(site, Data::String(key.clone()));
-                        let entry = Record {
-                            id: self.heap.collection_id(),
-                            fields: Arc::from([(name.clone(), key), (value.clone(), *member)]),
-                        };
-                        self.heap.ready(site, Data::Record(entry))
-                    })
-                    .collect();
-                Data::List(List::stored(self.heap.collection_id(), entries))
+                Data::List(self.heap.generate(site, Generator::Entries(record)))
             },
             Native::StringToCodePoints => {
                 let Data::String(s) = data else {
                     return Err(self.mismatch(site, "string", &data));
                 };
-                let points = s
-                    .chars()
-                    .map(|ch| {
-                        self.heap
-                            .ready(site, Data::Number(Number::natural(ch as usize)))
-                    })
-                    .collect();
-                Data::List(List::stored(self.heap.collection_id(), points))
+                let points = Generator::CodePoints(s.chars().collect());
+                Data::List(self.heap.generate(site, points))
             },
             Native::ListConcat
             | Native::RecordFromEntries
