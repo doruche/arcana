@@ -8,7 +8,8 @@ pub struct Diagnostic {
     pub notes: Vec<Note>,
 }
 
-/// A related location in the same source unit as the primary error.
+/// One related location. Notes attached to a diagnostic share its source unit.
+/// Standalone notes can be displayed with a different input.
 #[derive(Debug, Eq, PartialEq)]
 pub struct Note {
     pub message: String,

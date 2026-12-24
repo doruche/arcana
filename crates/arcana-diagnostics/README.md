@@ -43,4 +43,19 @@ assert_eq!(
 );
 ```
 
+Use `Note::display` to report a related location in another input.
+For example, a source reference can explain why a different file was read.
+
+```rust
+use arcana_diagnostics::Note;
+use arcana_source::SourceText;
+
+let source = SourceText::new("  <target>");
+let note = Note { message: "referenced here".into(), range: 2..10 };
+assert_eq!(
+    note.display("entry.arc", Some(&source)).to_string(),
+    "entry.arc:1:3: note: referenced here"
+);
+```
+
 [Source coordinates](../arcana-source/README.md)
