@@ -107,6 +107,8 @@ or case (`INVALID`), a missing path or an empty selection returns status 1.
 The runner also stops excessively deep or large traversals.
 The CLI reports that limit with status 1 and omits the partial results.
 A malformed filter is a usage error and returns status 2.
+See [Writing Arcana tests](../../docs/test-suites.md) for custom cases,
+failure diagnostics and examples.
 Only run trusted suites.
 A test can read files accessible to the process and can diverge.
 

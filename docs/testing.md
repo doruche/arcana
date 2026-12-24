@@ -32,7 +32,7 @@ The [workspace suite](../tests/main.arc) exercises
 [the route model](../examples/route/tests/main.arc),
 [dependencies](../examples/dependencies/app/tests/main.arc) and
 [the test library](../library/test/tests/main.arc).
-Register new groups explicitly in a suite.
+[Register new groups](test-suites.md#organizing-a-suite) explicitly in a suite.
 The [root project](../arcana.toml) gives the example projects local names.
 
 ```sh

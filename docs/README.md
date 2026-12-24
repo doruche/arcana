@@ -5,6 +5,7 @@ a local file on demand.
 The [CLI](../crates/arcana-cli/README.md) creates projects, resolves
 references and runs tests.
 Its `check` and `inspect` commands stop before evaluation.
+[Writing Arcana tests](test-suites.md) covers suites, assertions and results.
 [Local projects](projects.md) explains how a file finds its dependencies.
 [Two paths to Earth](../examples/dependencies/README.md) exercises sharing
 across four projects.

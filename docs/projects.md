@@ -8,6 +8,10 @@ A source file can also stand alone.
 
 ## Start a project
 
+Use `arcana new demo` to create a fresh directory with a model and
+[its first test](test-suites.md).
+Use `arcana init` to add only the manifest.
+
 With the [CLI](../crates/arcana-cli/README.md) on your path, create two
 neighboring projects from the same directory.
 
@@ -119,6 +123,8 @@ lib/arcana/test/main.arc
 
 The [test library](../library/test/main.arc) provides `assert` and `equal`
 through `<test/main.arc>`.
+The layout above lists the runtime entries.
+The development tree also includes the library's own suite under `test/tests/`.
 The `core` and `std` entries currently expose empty records.
 An embedding application can select another library directory through
 [`Projects::new`](../crates/arcana-project/README.md).

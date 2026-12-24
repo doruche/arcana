@@ -112,6 +112,31 @@ Reusing the call result would merge those identities.
 Duplicating a shared record can also change the identity of an Arcanum
 constructed in one of its deferred fields.
 
+## Test consumer
+
+The [test library](../library/test/main.arc) uses ordinary Arcana functions
+to construct cases with deferred Boolean checks.
+The [suite protocol](test-suites.md#case-protocol) assigns meaning to
+records, Arcanums and fields in this particular consumer.
+The language and runtime have no test-specific operations.
+
+The CLI selects one file and supplies a project environment to
+`arcana::load_with`.
+The [runner](../crates/arcana-test/README.md) accepts an existing
+`Evaluation` and a selection.
+It visits fields in declaration order and uses collection keys to detect
+back edges along the current path.
+It returns a report with the source origin of each visited case or problem.
+The origin identifies the deferred computation, which can be a shared
+binding or a call site in a suite.
+The cause of a runtime error can belong to a different file.
+
+Only after the runner returns does the CLI request optional information
+about failed checks.
+These extra observations share a step budget per failure.
+[Interrupted demands](../crates/arcana/docs/evaluation.md#control-and-updates)
+leave pending cells retryable, preserving other observations.
+
 ## Source locations and failures
 
 Every source range refers to the original bytes of one input.
