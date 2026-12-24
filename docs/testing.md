@@ -30,7 +30,8 @@ If you use a custom Cargo target directory, pass its `doc` directory.
 The [workspace suite](../tests/main.arc) exercises
 [computations](../tests/computation.arc),
 [the route model](../examples/route/tests/main.arc),
-[dependencies](../examples/dependencies/app/tests/main.arc) and
+[dependencies](../examples/dependencies/app/tests/main.arc),
+[core](../library/core/tests/main.arc) and
 [the test library](../library/test/tests/main.arc).
 [Register new groups](test-suites.md#organizing-a-suite) explicitly in a suite.
 The [root project](../arcana.toml) gives the example projects local names.
@@ -38,6 +39,7 @@ The [root project](../arcana.toml) gives the example projects local names.
 ```sh
 cargo run --quiet --locked --bin arcana -- test --list
 cargo run --quiet --locked --bin arcana -- test --filter route.harbor
+cargo run --quiet --locked --bin arcana -- test --filter core.record
 cargo run --quiet --locked --bin arcana -- test library/test/tests/main.arc
 ```
 
@@ -66,6 +68,7 @@ Cargo runs the Rust tests and documentation examples.
 | File and dependency lookup | [Resolution](../crates/arcana-resolver/tests/resolution.rs) · [Projects](../crates/arcana-project/tests/projects.rs) |
 | Shared results across projects | [Project evaluation](../crates/arcana/tests/units/projects.rs) |
 | Native calls, generated lists and interrupted scans | [Native evaluation](../crates/arcana/tests/native.rs) |
+| Library errors and callback origins | [Toolchain libraries](../crates/arcana/tests/units/libraries.rs) |
 | Files and cross-unit errors | [Loading](../crates/arcana/tests/units/main.rs) · [Demand paths](../crates/arcana/tests/units/context.rs) |
 | Optional observations and retries | [Step budgets](../crates/arcana/tests/budget.rs) |
 | Suite traversal and Boolean checks | [Test runner](../crates/arcana-test/tests/runner.rs) |

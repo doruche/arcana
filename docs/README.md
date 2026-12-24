@@ -7,6 +7,8 @@ references and runs tests.
 Its `check` and `inspect` commands stop before evaluation.
 [Writing Arcana tests](test-suites.md) covers suites, assertions and results.
 [Local projects](projects.md) explains how a file finds its dependencies.
+[Core](../library/core/README.md) provides value inspection, requirements,
+functions and operations on collections, numbers and text.
 [Two paths to Earth](../examples/dependencies/README.md) exercises sharing
 across four projects.
 
@@ -24,7 +26,7 @@ The [language reference](../reference/README.md) defines program behavior.
 | [`arcana-parser`](../crates/arcana-parser/README.md) | [Scanning and grouping expressions](../crates/arcana-parser/docs/parsing.md) |
 | [`arcana-ir`](../crates/arcana-ir/README.md) | Checked expressions and bindings |
 | [`arcana-semantics`](../crates/arcana-semantics/README.md) | [Static checks and lowering to IR](../crates/arcana-semantics/docs/analysis.md) |
-| [`arcana-resolver`](../crates/arcana-resolver/README.md) | File references, named dependency lookup and canonical paths |
+| [`arcana-resolver`](../crates/arcana-resolver/README.md) | File and native targets, named dependency lookup and canonical paths |
 | [`arcana-project`](../crates/arcana-project/README.md) | Project discovery, manifests and toolchain libraries |
 | [`arcana`](../crates/arcana/README.md) | [Loading source units](../crates/arcana/docs/source-units.md) and [evaluating on demand](../crates/arcana/docs/evaluation.md) |
 | [`arcana-test`](../crates/arcana-test/README.md) | Suite selection, case discovery and Boolean test results |

@@ -21,6 +21,25 @@ its literal.
 No Unicode normalization applies to string values.
 [String literals](lexical.md#string-literals)
 
+## Observations in Arcana
+
+The toolchain supplies these operations as functions in the
+[core library](../library/core/README.md).
+Here `core` denotes `<core/main.arc>`, an ordinary record obtained through
+a [named dependency](source-units.md#named-dependencies).
+
+`core.type(x)` demands only the outer value of `x`.
+It returns one of `"null"`, `"boolean"`, `"number"`, `"string"`, `"list"`,
+`"record"`, `"function"` or `"arcanum"`.
+It leaves members, function bodies and Arcanum payloads deferred.
+An error establishing the outer value still propagates.
+
+`core.error(message)` demands a string and raises a runtime error carrying
+that message.
+The error follows the usual [demand rules](#demand-and-sharing).
+For example, `core.require(condition, message, value)` behaves as
+`if condition then value else core.error(message)`.
+
 ## Numbers
 
 There is one numeric kind.
@@ -66,6 +85,28 @@ element.
 The index must be a nonnegative integer smaller than the length of the list.
 The first index is zero.
 An invalid index or one outside the list produces a runtime error.
+
+`core.list.length(xs)` demands the list and returns its length.
+`core.list.generate(n, f)` first requires a nonnegative integer length
+representable on the host.
+Constructing the list leaves `f` deferred.
+Each element is a separate shared computation of `f(i)` at its index `i`.
+`core.list.concat(xss)` demands each input list in order to establish the
+combined length, which must also be representable.
+The result shares the elements of its inputs.
+
+`core.record.entries(r)` returns a list of records with fields `name`
+and `value` in enumeration order.
+Each name is an NFC string and each value shares the corresponding field.
+`core.record.from_entries(xs)` demands the entries in list order.
+Each must be a record containing both fields.
+Its name must be a string spelling an identifier, unique after NFC
+normalization.
+The result shares each entry's `value` without demanding it.
+`core.record.has(r, name)` and `core.record.get(r, name)` demand a record
+and a string in that order and use the same field comparison as `r.name`.
+The first returns a Boolean without reading the field.
+The second demands the field or reports a missing field.
 
 ## Bindings and functions
 
@@ -148,9 +189,8 @@ The resulting cyclic-demand error leaves the outer identity observable.
 
 A consumer can recognize an Arcanum by its outer kind and obtain a reference
 to the payload without demanding it.
-The corresponding general-purpose observation operations available to
-Arcana programs remain open.
-[Value observation](open-questions.md#value-observation)
+Arcana programs can recognize the same value with `core.is_arcanum(x)`
+and use `decipher` when they need the payload.
 
 An Arcanum occurring directly in another Arcanum's payload or within its nested
 records and lists constitutes a directed reference from the enclosing Arcanum.

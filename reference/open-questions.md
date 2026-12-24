@@ -4,8 +4,6 @@ These questions concern rules the reference leaves open.
 
 ## Value observation
 
-- Which operations in Arcana source let a program inspect an arbitrary
-  value's kind, recognize an Arcanum or enumerate a collection?
 - How are separate occurrences of references to one Arcanum identified when
   their positions in a payload matter?
 

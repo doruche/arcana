@@ -50,6 +50,40 @@ are needed.
 [Numbers](../dynamic-semantics.md#numbers) ·
 [Collections](../dynamic-semantics.md#collections)
 
+## Core observations
+
+Evaluate each expression with `core = <core/main.arc>`, `list = core.list`
+and `record = core.record` in a `where` block.
+
+| Expression | Expected result |
+| --- | --- |
+| `core.type(arcanum (1 / 0))` | `"arcanum"` |
+| `core.type(core.type)` | `"function"` |
+| `core.type(core.error("missing"))` | Runtime error with message `missing` |
+| `core.require(false, "bad age", 1 / 0)` | Runtime error with message `bad age` |
+| `core.require(true, 1 / 0, null)` | `null` |
+| `list.length(list.generate(3, 1 / 0))` | `3` |
+| `list.generate(1, \|\| 0)[0]` | Arity error |
+| `list.concat([[1 / 0], [42]])[1]` | `42` |
+| `record.entries({ z: 1 / 0, a: 1 })[0].name` | `"z"` |
+| `record.has({ é: 1 / 0 }, "e\u{301}")` | `true` |
+| `record.from_entries([{ name: "if", value: 1 / 0 }])` | Invalid field name |
+
+The following expression yields `true`.
+Concatenation reuses both elements of the generated list each time it
+occurs, while generation creates a separate identity at each index.
+
+```arcana
+ys[0] == ys[2] and ys[0] != ys[1] where {
+    list = <core/list.arc>,
+    xs = list.generate(2, |i| arcanum i),
+    ys = list.concat([xs, xs]),
+}
+```
+
+[Observations in Arcana](../dynamic-semantics.md#observations-in-arcana) ·
+[Collections](../dynamic-semantics.md#collections)
+
 ## Arcanum identity
 
 Observe the three Boolean elements of this list in order.

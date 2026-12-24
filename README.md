@@ -12,6 +12,19 @@ cargo run --quiet --locked --bin arcana -- test --filter route.harbor
 cargo run --quiet --locked -p arcana --example route
 ```
 
+The [core library](library/core/README.md) supplies functions for inspecting
+values, composing functions and working with lists, records, numbers and
+strings.
+Import the entry record or a single module without declaring a dependency.
+
+```arcana
+core.list.map([null, arcanum (1 / 0), { x: 42 }], core.type)
+where { core = <core/main.arc> }
+```
+
+This expression yields `["null", "arcanum", "record"]`.
+Reading the outer kinds leaves the Arcanum's payload deferred.
+
 [Language reference](reference/README.md) ·
 [Local projects](docs/projects.md) ·
 [CLI](crates/arcana-cli/README.md) ·
