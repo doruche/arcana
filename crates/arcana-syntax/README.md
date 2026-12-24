@@ -6,6 +6,10 @@ This crate defines the syntax of a single source unit.
 The parser decides grouping and distinguishes prefix negation from binary
 subtraction even though both use the same token.
 
+The `identifier` module exposes word classification, identifier validation
+and NFC normalization for the lexer, name resolution and dependency lookup.
+Reading a syntax tree still yields the original spellings.
+
 ## Reading syntax
 
 An `ast::Ast` owns the tree and shares the original `SourceText` buffer.

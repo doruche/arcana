@@ -3,9 +3,8 @@ mod string;
 use std::sync::Arc;
 
 use arcana_source::SourceText;
-use arcana_syntax::TokenKind;
 use arcana_syntax::token::storage::Token;
-use unicode_ident::{is_xid_continue, is_xid_start};
+use arcana_syntax::{TokenKind, identifier};
 
 use crate::error::LexError;
 
@@ -39,25 +38,11 @@ impl<'src> Lexer<'src> {
     fn word(&mut self, start: usize) -> TokenKind {
         for ch in self.text[self.offset..]
             .chars()
-            .take_while(|&ch| is_xid_continue(ch))
+            .take_while(|&ch| identifier::is_continue(ch))
         {
             self.offset += ch.len_utf8();
         }
-        match &self.text[start..self.offset] {
-            "where" => TokenKind::Where,
-            "if" => TokenKind::If,
-            "then" => TokenKind::Then,
-            "else" => TokenKind::Else,
-            "arcanum" => TokenKind::Arcanum,
-            "decipher" => TokenKind::Decipher,
-            "not" => TokenKind::Not,
-            "and" => TokenKind::And,
-            "or" => TokenKind::Or,
-            "true" => TokenKind::True,
-            "false" => TokenKind::False,
-            "null" => TokenKind::Null,
-            _ => TokenKind::Identifier,
-        }
+        identifier::word_kind(&self.text[start..self.offset])
     }
 
     fn number(&mut self) -> TokenKind {
@@ -150,8 +135,7 @@ impl<'src> Lexer<'src> {
                 string = Some(Arc::from(value));
                 TokenKind::StringLiteral
             },
-            '_' => self.word(start),
-            ch if is_xid_start(ch) => self.word(start),
+            ch if identifier::is_start(ch) => self.word(start),
             character => {
                 return Err(LexError::UnsupportedCharacter {
                     character,

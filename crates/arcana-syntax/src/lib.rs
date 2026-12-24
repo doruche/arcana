@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod ast;
+pub mod identifier;
 pub mod token;
 
 pub use token::{Token, TokenKind};

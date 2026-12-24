@@ -1,19 +1,7 @@
-use std::borrow::Cow;
-
 use arcana_diagnostics::Diagnostic;
 use arcana_ir::Name;
 use arcana_syntax::ast::Identifier;
-use unicode_normalization::UnicodeNormalization;
-
-/// Produces the NFC key used for identifier and field name comparisons.
-/// This does not check whether the input is a valid identifier.
-pub fn normalize(text: &str) -> Cow<'_, str> {
-    if text.is_ascii() {
-        Cow::Borrowed(text)
-    } else {
-        Cow::Owned(text.nfc().collect())
-    }
-}
+pub use arcana_syntax::identifier::normalize;
 
 pub(super) fn name(identifier: Identifier<'_>) -> Name {
     Name {

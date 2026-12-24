@@ -7,3 +7,7 @@ publish.workspace = true
 
 [dependencies]
 arcana-source.workspace = true
+# Unicode 17.0.0 XID tables, as specified in the language reference.
+unicode-ident = "=1.0.24"
+# Match the Unicode 17.0.0 tables used for identifier scanning.
+unicode-normalization = "=0.1.25"

@@ -101,7 +101,6 @@ dependencies = [
  "arcana-diagnostics",
  "arcana-source",
  "arcana-syntax",
- "unicode-ident",
 ]
 
 [[package]]
@@ -113,7 +112,6 @@ dependencies = [
  "arcana-parser",
  "arcana-source",
  "arcana-syntax",
- "unicode-normalization",
 ]
 
 [[package]]
@@ -125,6 +123,8 @@ name = "arcana-syntax"
 version = "0.0.1"
 dependencies = [
  "arcana-source",
+ "unicode-ident",
+ "unicode-normalization",
 ]
 
 [[package]]
