@@ -59,6 +59,8 @@ preserves Arcanum identities and shares successes and failures.
 It supports all current expression forms, exact rational arithmetic,
 closures and structural comparison of recursive collections.
 Local file targets are resolved, checked and shared on demand.
+Errors retain the original cause and can report cross-unit demand sites
+and the member path of a failed structural comparison.
 
 Run the [route example](../crates/arcana/examples/route.rs) to follow a
 cycle using just the public observation interface.
@@ -94,6 +96,11 @@ The CLI has no execution or interactive mode.
 
 ## Verification
 
+On pushes and pull requests, [CI](../.github/workflows/ci.yml) runs the
+workspace tests on Linux and macOS.
+The Linux job runs all the checks below and verifies the output of the
+route example.
+
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -109,6 +116,11 @@ with in-memory programs and real files.
 They check sharing across observation orders, retained failures, recursive
 comparisons, numeric precision, path aliases, cross-unit closures and
 deeply nested demands.
+The [generated runtime tests](../crates/arcana/tests/generated.rs) vary
+cycle lengths and marker positions to predict the first observable result
+of a comparison.
+They also check which Arcanum identities a closure shares across calls as
+the consumer changes its observation order.
 
 The [generated resolution test](../crates/arcana-semantics/tests/generated.rs)
 combines nested scopes and uses the smallest enclosing source interval

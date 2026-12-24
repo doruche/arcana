@@ -8,14 +8,20 @@ The language rules are in the [reference](../../../reference/semantics.md).
 
 ## Code, computations and results
 
-| Internal type | Meaning |
+| Type | Meaning |
 | --- | --- |
 | `Site` | One expression in a particular IR unit |
 | `Env` | A lexical scope with a link to its parent |
 | `Thunk` | A site together with the environment in which to evaluate it |
 | `Value` | A handle identifying an evaluation and a cell in its heap |
 | `Data` | A result whose outer kind has been established |
+| `View` | The part of that result available to a consumer |
 | `Identity` | The fresh name carried by one Arcanum construction |
+
+The machine returns [`Data`](../src/value.rs) to `Evaluation::observe`.
+Conversion to `View` hides a function's closure and the internal IDs used to
+compare collections.
+Member handles and Arcanum identities pass through unchanged.
 
 Two calls can evaluate the same site in the same environment and still
 produce distinct results.
@@ -42,6 +48,8 @@ An argument handle can refer to a computation in a different unit.
 
 A shared `delay` operation handles arguments, collection members and
 Arcanum payloads.
+The heap looks up the IR expression using the thunk's own unit and
+expression IDs.
 A lexical reference can reuse the existing binding's handle.
 Any other expression gets a fresh suspended cell.
 A `where` block gives each definition its own cell with the same extended
@@ -70,18 +78,28 @@ It then demands the selected element directly.
 A branch evaluates the selected expression without leaving a pending
 operation for the unselected branch.
 
+After the left operand returns, the machine matches every binary operator
+explicitly.
+For example, `false and (1 / 0)` returns immediately and `false + (1 / 0)`
+fails the numeric check before scheduling the division.
+Only the five arithmetic operations can enter an arithmetic frame.
+Adding an operator requires deciding how to demand its operands.
+
+Each cell retains its original site throughout the following transitions.
+
 | State at demand | Action |
 | --- | --- |
-| `Suspended(thunk)` | Mark the cell evaluating, push its update frame and evaluate the thunk. |
-| `Evaluating(site)` | Raise a cyclic-demand error at the unfinished computation. |
+| `Suspended(env)` | Mark the cell evaluating and return its thunk and an update token. |
+| `Evaluating` | Raise a cyclic-demand error at the unfinished computation's site. |
 | `Ready(Ok(data))` | Return the shared outer result. |
-| `Ready(Err(error))` | Propagate the shared cause. |
+| `Ready(Err(error))` | Propagate the failure with its saved context. |
 
-Every evaluating cell has one pending update frame.
-On success that frame stores the result before resuming the surrounding
-operation.
-On error the machine records the failure in the cell of each remaining
-update frame.
+The heap owns the cell states.
+When the heap starts a computation, the machine saves its `Update` in a
+frame before evaluating the thunk.
+Completing the cell consumes that token.
+On success the machine completes the cell before resuming the surrounding
+operation, and on failure it completes each pending update as it unwinds.
 A completed observation leaves no cell evaluating.
 
 For example, consider `b where { b = arcanum (decipher b) }`.
@@ -92,6 +110,31 @@ For example, consider `b where { b = arcanum (decipher b) }`.
 3. Re-entry fails and only the unfinished payload receives the error.
    The consumer can still observe `b` and its original identity.
 
+## Failure context
+
+An [error](../src/error.rs) shares its cause and retains a path of notes.
+The machine pushes a context frame when a source reference requests a file.
+It also records calls and demands that cross unit boundaries, such as a
+function body reading a delayed argument from its caller.
+A successful return discards the frame.
+On failure each context frame prepends a note as the machine unwinds.
+Each update saves the path accumulated so far, before any outer request
+adds its own location.
+
+Suppose the entry has two fields `{ a: <a>, b: <b> }`.
+Files `a` and `b` both contain `<shared>`, and `shared` contains `<bad>`.
+If `bad` contains `1 / 0`, observing `a` first raises a division by zero.
+The root of `bad` saves that cause, and the root of `shared` saves it with
+the location of `<bad>`.
+Observing `b` now reuses this suffix and adds the locations in `b` and the
+entry.
+The resulting path contains no reference from `a`.
+[Cross-unit examples](../tests/units/context.rs)
+
+Once an observation returns a view, its stack is gone.
+Observing a field handle later can recover the failure saved for that field
+without reconstructing how the consumer reached it.
+
 ## Structural comparison
 
 One [comparison](../src/machine/equality.rs) has a stack of pending member
@@ -100,6 +143,13 @@ It checks the whole shape before scheduling members in reverse order so
 the next pop follows the language's depth-first order.
 A member can demand another equality expression with its own independent
 comparison state.
+
+Each pending pair records its member name or index and the depth of its
+parent.
+When the machine moves to a sibling it trims the current path back to that
+depth before appending the next member.
+If comparison or a member demand fails, the comparison adds a note such as
+`while comparing .a[1]` at the equality expression.
 
 The expanded set uses private collection IDs.
 These follow constructed records and lists through aliases, including the
@@ -116,6 +166,8 @@ a member can be a function or fail on demand.
 The stack grows with pending work, independently of the Rust call stack.
 Dropping a table releases its entries without recursively following lexical
 or member links.
+Errors can outlive the table and share tails of the same path.
+Dropping a path releases its unshared prefix iteratively.
 The evaluation retains all allocated cells, scopes and units until dropped,
 including intermediate work no longer reachable from an observed value.
 An external view can keep its own primitive data and member handles alive.

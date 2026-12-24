@@ -142,9 +142,9 @@ impl Error {
     }
 
     /// Locations leading to the cause, from the outermost demand inward.
-    /// A retained view starts a new observation, so earlier consumer navigation
-    /// is absent. The original cause is available through [`Self::diagnostics`]
-    /// or the underlying I/O error.
+    /// Observing a retained handle starts a new demand. This path excludes
+    /// earlier consumer navigation. See [`Self::diagnostics`] for the original
+    /// source diagnostics.
     pub fn context(&self) -> impl Iterator<Item = &ErrorContext> {
         std::iter::successors(self.context.as_deref(), |item| item.next.as_deref())
     }

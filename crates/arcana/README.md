@@ -98,10 +98,37 @@ identities alone suffices only for particular data models.
 ## Failures and lifetime
 
 `Error::kind` distinguishes file, frontend, evaluation and handle failures.
-Display includes source positions when available.
-`path`, `source_text` and `diagnostics` let a consumer render its own report.
-They remain available on the error after the evaluation is dropped.
+`path`, `source_text` and `diagnostics` describe the original failure.
 An I/O failure exposes its underlying error via `std::error::Error::source`.
+
+`Error::context` explains what led to the failure, from the outermost
+demand inward.
+For example, a missing file can have a note pointing to the `<…>` that
+requested it, and a comparison can name the member that failed.
+Each note's range belongs to its own source text.
+
+```rust
+use arcana::{ErrorKind, evaluate};
+
+let source = "{ a: [1, false] } == { a: [1, 2] }";
+let mut eval = evaluate(source)?;
+let error = eval.observe(eval.root()).unwrap_err();
+drop(eval);
+
+assert_eq!(error.kind(), ErrorKind::TypeMismatch);
+let location = error.context().next().unwrap();
+assert_eq!(location.note().message, "while comparing .a[1]");
+let range = location.note().range.clone();
+assert_eq!(location.source_text().slice(range), Some(source));
+# Ok::<(), arcana::Error>(())
+```
+
+The error retains the cause and its context after the evaluation is dropped.
+Display includes source positions when available and abbreviates long paths.
+Use `format!("{error:#}")` to include every location.
+Observing a retained handle starts a new demand.
+Consumers that need a record of earlier navigation can track the field names
+and indices they follow.
 
 One observation may evaluate many expressions, open files or diverge.
 The evaluator has no step budget or cancellation mechanism.

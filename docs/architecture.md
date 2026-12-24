@@ -39,15 +39,17 @@ Both the syntax tree and the IR preserve the ranges of a source reference
 and its contents.
 The [library](../crates/arcana/README.md) associates each checked unit with
 its origin.
-On demand the [loader](../crates/arcana/src/units.rs) resolves a reference
-from the referring unit and runs the same frontend used for the entry.
+On demand the [file loader](../crates/arcana/src/units/files.rs) resolves a
+reference relative to the referring unit.
+The [unit table](../crates/arcana/src/units.rs) checks each new source with
+the same frontend used for the entry and assigns it a unit ID on success.
 
 Three associations have different roles.
 
 | Key | Result for this evaluation |
 | --- | --- |
 | Requested path spelling after joining with the origin | Canonical file path or lookup error |
-| Canonical file path | Checked unit's root site or a read, decoding or frontend error |
+| Canonical file path | Checked unit ID or a read, decoding or frontend error |
 | Unit ID | Shared handle to the root computation |
 
 A failed lookup has no canonical target to reserve.
@@ -212,4 +214,9 @@ The library retains the underlying diagnostics with their unit's path and
 source text when available.
 Its errors also distinguish file operations and foreign handles, which
 have no source range.
+The library keeps
+[demand context](../crates/arcana/docs/evaluation.md#failure-context)
+separate from the original failure.
+For example, two references to a missing file share the same I/O error and
+each has a note at its own reference site.
 [Diagnostic display](../crates/arcana-diagnostics/README.md)
