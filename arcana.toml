@@ -1,0 +1,3 @@
+[dependencies]
+earth = { path = "examples/dependencies/app" }
+route = { path = "examples/route" }

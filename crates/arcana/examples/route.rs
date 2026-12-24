@@ -5,15 +5,7 @@ use std::collections::HashSet;
 use arcana::{View, evaluate};
 
 fn main() -> Result<(), arcana::Error> {
-    let mut route = evaluate(
-        r#"
-        meadow where {
-            stop = |name, next| arcanum { name: name, next: next },
-            meadow = stop("Meadow", harbor),
-            harbor = stop("Harbor", meadow),
-        }
-        "#,
-    )?;
+    let mut route = evaluate(include_str!("../../../examples/route/main.arc"))?;
 
     let mut current = route.root();
     let mut visited = HashSet::new();

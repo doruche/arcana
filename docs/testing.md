@@ -7,6 +7,7 @@ Run the workspace checks from the repository root with the
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo run --quiet --locked --bin arcana -- test
 cargo test --workspace --locked --release
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --locked --no-deps
 python3 scripts/check-rustdoc.py target/doc
@@ -16,13 +17,35 @@ cargo run --quiet --locked -p arcana --example route
 The [route example](../crates/arcana/examples/route.rs) prints `Meadow`
 and `Harbor` once each, on separate lines.
 [CI](../.github/workflows/ci.yml) runs these checks on Linux for pushes
-and pull requests and runs the debug tests on macOS as well.
+and pull requests and runs the debug tests and Arcana suites on macOS as well.
 
 The [link check](../scripts/check-rustdoc.py) uses the Python 3.9+ standard
 library.
 It checks local files and anchors in generated crate pages without making
 network requests.
 If you use a custom Cargo target directory, pass its `doc` directory.
+
+## Arcana suites
+
+The [workspace suite](../tests/main.arc) exercises
+[computations](../tests/computation.arc),
+[the route model](../examples/route/tests/main.arc),
+[dependencies](../examples/dependencies/app/tests/main.arc) and
+[the test library](../library/test/tests/main.arc).
+Register new groups explicitly in a suite.
+The [root project](../arcana.toml) gives the example projects local names.
+
+```sh
+cargo run --quiet --locked --bin arcana -- test --list
+cargo run --quiet --locked --bin arcana -- test --filter route.harbor
+cargo run --quiet --locked --bin arcana -- test library/test/tests/main.arc
+```
+
+Use Arcana for model properties and library behavior.
+Keep independent Rust checks for the protocol and runner, expected language
+errors and details of the public Rust API.
+The Rust [route example](../crates/arcana/examples/route.rs) embeds the same
+[model](../examples/route/main.arc) that the Arcana suite tests.
 
 ## Choosing a test
 
@@ -43,6 +66,9 @@ Cargo runs the Rust tests and documentation examples.
 | File and dependency lookup | [Resolution](../crates/arcana-resolver/tests/resolution.rs) · [Projects](../crates/arcana-project/tests/projects.rs) |
 | Shared results across projects | [Project evaluation](../crates/arcana/tests/units/projects.rs) |
 | Files and cross-unit errors | [Loading](../crates/arcana/tests/units/main.rs) · [Demand paths](../crates/arcana/tests/units/context.rs) |
+| Optional observations and retries | [Step budgets](../crates/arcana/tests/budget.rs) |
+| Suite traversal and Boolean checks | [Test runner](../crates/arcana-test/tests/runner.rs) |
+| New projects and test reporting | [Templates](../crates/arcana-cli/tests/new.rs) · [Test command](../crates/arcana-cli/tests/test_command.rs) |
 | Command output and exit status | [CLI driver](../crates/arcana-cli/tests/driver.rs) · [Project commands](../crates/arcana-cli/tests/projects.rs) |
 
 For a focused run, select the package and integration test by name.

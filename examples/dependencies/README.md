@@ -21,7 +21,15 @@ cargo run --quiet --locked --bin arcana -- resolve \
 
 During one evaluation the libraries share the Arcanum constructed by
 `earth.arc`, so the comparison returns `true`.
-The following test evaluates the application and checks that result.
+Run the application's [Arcana suite](app/tests/main.arc) from the workspace
+root to check that result, read the planet's name and compare it with a
+separate construction.
+
+```sh
+cargo run --quiet --locked --bin arcana -- test examples/dependencies/app/tests/main.arc
+```
+
+The following Rust test checks the same application independently.
 
 ```sh
 cargo test --locked -p arcana --test units project_diamond
