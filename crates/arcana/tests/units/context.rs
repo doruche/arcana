@@ -77,6 +77,39 @@ fn cached_failures_retain_only_their_own_portion_of_each_reference_chain() {
 }
 
 #[test]
+fn a_shared_cycle_tracks_reentry_independently_of_the_enclosing_comparison() {
+    let files = Files::new();
+    files.write("a", "<b>");
+    files.write("b", "<a>");
+    for (first, other) in [("a", "b"), ("b", "a")] {
+        let to_first: &str = &format!("<{first}>");
+        let to_other: &str = &format!("<{other}>");
+        let comparison = format!("[{to_first}] == [0]");
+        let mut eval = files.entry(&format!("[{comparison}, {to_other}]"));
+        let View::List(items) = eval.observe(eval.root()).unwrap() else {
+            panic!()
+        };
+        let mut failure = |i| eval.observe(items.get(i).unwrap()).unwrap_err();
+        let error = failure(0);
+        assert_eq!(error.kind(), ErrorKind::CyclicDemand);
+        assert!(error.path().unwrap().ends_with(first));
+        assert_eq!(
+            sites(&error),
+            [
+                ("main.arc", comparison.as_str()),
+                ("main.arc", to_first),
+                (first, to_other),
+                (other, to_first)
+            ]
+        );
+        let direct = failure(1);
+        assert_eq!(direct.path(), error.path());
+        assert_eq!(sites(&direct), [("main.arc", to_other), (other, to_first)]);
+        assert_eq!(sites(&failure(0)), sites(&error));
+    }
+}
+
+#[test]
 fn repeated_missing_paths_report_the_current_spelling_and_source_position() {
     let files = Files::new();
     let mut eval = files.entry("\u{feff}[<missing>,\r\n  <missing>, \"unrelated\"]");

@@ -25,6 +25,7 @@ fn the_last_pair_before_a_back_edge_determines_which_member_is_demanded_first() 
     // (p - 1, q - 1). Count backwards from there without simulating a walk.
     for p in 1..=5 {
         for q in 1..=5 {
+            let period = (1..=p * q).find(|n| n % p == 0 && n % q == 0).unwrap();
             for left in 0..p {
                 for right in 0..q {
                     let mut source = String::from("x0 == y0 where { id = |v| v");
@@ -34,9 +35,12 @@ fn the_last_pair_before_a_back_edge_determines_which_member_is_demanded_first() 
                     let mut eval = evaluate(&source).unwrap();
                     let outcome = eval.observe(eval.root());
                     if left <= right {
+                        let error = outcome.unwrap_err();
+                        assert_eq!(error.kind(), ErrorKind::DivisionByZero, "{source}");
+                        let prefix = ".a".repeat(period - 1 - left);
                         assert_eq!(
-                            outcome.unwrap_err().kind(),
-                            ErrorKind::DivisionByZero,
+                            error.context().next().unwrap().note().message,
+                            format!("while comparing {prefix}.z"),
                             "{source}"
                         );
                     } else {
