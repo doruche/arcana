@@ -9,8 +9,12 @@ fn the_same_ranges_in_distinct_trees_read_their_own_source() {
     };
     let first = SourceText::new("01");
     let second = SourceText::new("42");
-    let a = Ast::from_storage(&first, number.clone());
-    let b = Ast::from_storage(&second, number);
+    let mut first_tree = storage::Tree::default();
+    let mut second_tree = storage::Tree::default();
+    let first_root = first_tree.push(number.clone());
+    let second_root = second_tree.push(number);
+    let a = Ast::from_storage(&first, first_tree, first_root);
+    let b = Ast::from_storage(&second, second_tree, second_root);
     assert_eq!(a.root().range(), b.root().range());
     assert_eq!(a.root().text(), "01");
     assert_eq!(b.root().text(), "42");
@@ -19,20 +23,22 @@ fn the_same_ranges_in_distinct_trees_read_their_own_source() {
 #[test]
 fn independent_traversals_borrow_the_same_nodes_and_spellings() {
     let source = SourceText::new("[01, 2]");
+    let mut tree = storage::Tree::default();
     let root = storage::Expr {
         kind: storage::ExprKind::List(vec![
-            storage::Expr {
+            tree.push(storage::Expr {
                 kind: storage::ExprKind::Number,
                 range: 1..3,
-            },
-            storage::Expr {
+            }),
+            tree.push(storage::Expr {
                 kind: storage::ExprKind::Number,
                 range: 5..6,
-            },
+            }),
         ]),
         range: 0..7,
     };
-    let ast = Ast::from_storage(&source, root);
+    let root = tree.push(root);
+    let ast = Ast::from_storage(&source, tree, root);
     let ExprKind::List(mut first) = ast.root().kind() else {
         panic!()
     };

@@ -1,7 +1,7 @@
 use arcana_diagnostics::Diagnostic;
 use arcana_source::TextRange;
 use arcana_syntax::ast::UnaryOp;
-use arcana_syntax::ast::storage::{Expr, ExprKind};
+use arcana_syntax::ast::storage::{Expr, ExprKind, Id};
 use arcana_syntax::{Token, TokenKind};
 
 use super::{ParseResult, Parser, operator};
@@ -21,11 +21,11 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
         }
     }
 
-    pub(super) fn expression(&mut self, minimum: u8) -> ParseResult<Expr> {
+    pub(super) fn expression(&mut self, minimum: u8) -> ParseResult<Id> {
         let mut left = self.primary()?;
         let mut last_binary = None;
         while let Some(kind) = self.peek_operator()? {
-            let start = left.range.start;
+            let start = self.tree[left].range.start;
             match kind {
                 TokenKind::LParen | TokenKind::Dot | TokenKind::LBracket
                     if operator::POSTFIX >= minimum =>
@@ -39,13 +39,13 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
                     last_binary = None;
                     let (definitions, end) =
                         self.members(TokenKind::RBrace, "'}'", Self::definition)?;
-                    left = Expr {
+                    left = self.tree.push(Expr {
                         kind: ExprKind::Where {
-                            body: Box::new(left),
+                            body: left,
                             definitions,
                         },
                         range: start..end,
-                    };
+                    });
                 },
                 _ => {
                     let Some((op, power)) = operator::binary(kind) else {
@@ -63,14 +63,10 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
                     }
                     self.bump();
                     let right = self.expression(power + 1)?;
-                    left = Expr {
-                        range: start..right.range.end,
-                        kind: ExprKind::Binary {
-                            op,
-                            left: Box::new(left),
-                            right: Box::new(right),
-                        },
-                    };
+                    left = self.tree.push(Expr {
+                        range: start..self.tree[right].range.end,
+                        kind: ExprKind::Binary { op, left, right },
+                    });
                     last_binary = Some(power);
                 },
             }
@@ -78,7 +74,7 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
         Ok(left)
     }
 
-    fn primary(&mut self) -> ParseResult<Expr> {
+    fn primary(&mut self) -> ParseResult<Id> {
         match *self.peek()? {
             Scan::LessThan { start } => {
                 let token = self.lexer.finish_source_ref(start)?;
@@ -102,7 +98,7 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
             TokenKind::LParen => {
                 let inner = self.expression(0)?;
                 range.end = self.expect(TokenKind::RParen, "')'")?.end;
-                ExprKind::Group(Box::new(inner))
+                ExprKind::Group(inner)
             },
             TokenKind::LBrace => {
                 let (fields, end) = self.members(TokenKind::RBrace, "'}'", Self::field)?;
@@ -122,11 +118,8 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
             TokenKind::Pipe => {
                 let (parameters, _) = self.members(TokenKind::Pipe, "'|'", Self::name)?;
                 let body = self.expression(operator::BODY)?;
-                range.end = body.range.end;
-                ExprKind::Lambda {
-                    parameters,
-                    body: Box::new(body),
-                }
+                range.end = self.tree[body].range.end;
+                ExprKind::Lambda { parameters, body }
             },
             TokenKind::If => {
                 let condition = self.expression(0)?;
@@ -134,36 +127,33 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
                 let consequent = self.expression(0)?;
                 self.expect(TokenKind::Else, "'else'")?;
                 let alternative = self.expression(operator::BODY)?;
-                range.end = alternative.range.end;
+                range.end = self.tree[alternative].range.end;
                 ExprKind::If {
-                    condition: Box::new(condition),
-                    consequent: Box::new(consequent),
-                    alternative: Box::new(alternative),
+                    condition,
+                    consequent,
+                    alternative,
                 }
             },
             _ => return Err(Diagnostic::error("expected an expression", range)),
         };
-        Ok(Expr { kind, range })
+        Ok(self.tree.push(Expr { kind, range }))
     }
 
     fn prefix(&mut self, op: UnaryOp, power: u8, range: &mut TextRange) -> ParseResult<ExprKind> {
         let operand = self.expression(power)?;
-        range.end = operand.range.end;
-        Ok(ExprKind::Prefix {
-            op,
-            operand: Box::new(operand),
-        })
+        range.end = self.tree[operand].range.end;
+        Ok(ExprKind::Prefix { op, operand })
     }
 
-    fn postfix(&mut self, base: Expr, operator: TokenKind) -> ParseResult<Expr> {
-        let start = base.range.start;
+    fn postfix(&mut self, base: Id, operator: TokenKind) -> ParseResult<Id> {
+        let start = self.tree[base].range.start;
         let (kind, end) = match operator {
             TokenKind::LParen => {
                 let (arguments, end) =
                     self.members(TokenKind::RParen, "')'", |parser| parser.expression(0))?;
                 (
                     ExprKind::Call {
-                        callee: Box::new(base),
+                        callee: base,
                         arguments,
                     },
                     end,
@@ -172,30 +162,24 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
             TokenKind::Dot => {
                 let name = self.name()?;
                 let end = name.end;
-                (
-                    ExprKind::FieldAccess {
-                        record: Box::new(base),
-                        name,
-                    },
-                    end,
-                )
+                (ExprKind::FieldAccess { record: base, name }, end)
             },
             TokenKind::LBracket => {
                 let index = self.expression(0)?;
                 let end = self.expect(TokenKind::RBracket, "']'")?.end;
                 (
                     ExprKind::Index {
-                        collection: Box::new(base),
-                        index: Box::new(index),
+                        collection: base,
+                        index,
                     },
                     end,
                 )
             },
             _ => unreachable!(),
         };
-        Ok(Expr {
+        Ok(self.tree.push(Expr {
             kind,
             range: start..end,
-        })
+        }))
     }
 }

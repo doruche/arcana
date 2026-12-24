@@ -2,20 +2,23 @@ use std::fmt;
 use std::slice;
 use std::sync::Arc;
 
-use arcana_source::{SourceText, TextRange};
+use arcana_source::TextRange;
 
-use super::{BinaryOp, UnaryOp, storage};
+use super::{Ast, BinaryOp, UnaryOp, storage};
 
 /// An expression in its original source unit.
 #[derive(Clone, Copy)]
 pub struct Expr<'a> {
-    source: &'a SourceText<'a>,
+    ast: &'a Ast<'a>,
     node: &'a storage::Expr,
 }
 
 impl<'a> Expr<'a> {
-    pub(super) fn new(source: &'a SourceText<'a>, node: &'a storage::Expr) -> Self {
-        Self { source, node }
+    pub(super) fn new(ast: &'a Ast<'a>, id: &storage::Id) -> Self {
+        Self {
+            ast,
+            node: &ast.tree[*id],
+        }
     }
 
     pub fn range(self) -> TextRange {
@@ -24,7 +27,8 @@ impl<'a> Expr<'a> {
 
     /// The full source spelling, including delimiters and internal trivia.
     pub fn text(self) -> &'a str {
-        self.source
+        self.ast
+            .source()
             .slice(self.range())
             .expect("valid expression range")
     }
@@ -32,10 +36,10 @@ impl<'a> Expr<'a> {
     pub fn kind(self) -> ExprKind<'a> {
         use storage::ExprKind as Node;
 
-        let source = self.source;
-        let child = |node| Expr::new(source, node);
+        let ast = self.ast;
+        let child = |node| Expr::new(ast, node);
         match &self.node.kind {
-            Node::Identifier => ExprKind::Identifier(Identifier::new(source, &self.node.range)),
+            Node::Identifier => ExprKind::Identifier(Identifier::new(ast, &self.node.range)),
             Node::Number => ExprKind::Number,
             Node::String(value) => ExprKind::String(Arc::clone(value)),
             Node::Boolean(value) => ExprKind::Boolean(*value),
@@ -45,8 +49,8 @@ impl<'a> Expr<'a> {
                 content,
             }),
             Node::Group(inner) => ExprKind::Group(child(inner)),
-            Node::List(items) => ExprKind::List(Expressions::new(source, items)),
-            Node::Record(fields) => ExprKind::Record(Fields::new(source, fields)),
+            Node::List(items) => ExprKind::List(Expressions::new(ast, items)),
+            Node::Record(fields) => ExprKind::Record(Fields::new(ast, fields)),
             Node::Prefix { op, operand } => ExprKind::Prefix {
                 op: *op,
                 operand: child(operand),
@@ -58,18 +62,18 @@ impl<'a> Expr<'a> {
             },
             Node::Call { callee, arguments } => ExprKind::Call {
                 callee: child(callee),
-                arguments: Expressions::new(source, arguments),
+                arguments: Expressions::new(ast, arguments),
             },
             Node::FieldAccess { record, name } => ExprKind::FieldAccess {
                 record: child(record),
-                name: Identifier::new(source, name),
+                name: Identifier::new(ast, name),
             },
             Node::Index { collection, index } => ExprKind::Index {
                 collection: child(collection),
                 index: child(index),
             },
             Node::Lambda { parameters, body } => ExprKind::Lambda {
-                parameters: Parameters::new(source, parameters),
+                parameters: Parameters::new(ast, parameters),
                 body: child(body),
             },
             Node::If {
@@ -83,7 +87,7 @@ impl<'a> Expr<'a> {
             },
             Node::Where { body, definitions } => ExprKind::Where {
                 body: child(body),
-                definitions: Definitions::new(source, definitions),
+                definitions: Definitions::new(ast, definitions),
             },
         }
     }
@@ -165,7 +169,8 @@ impl<'a> SourceRef<'a> {
     /// The uninterpreted text between the angle brackets.
     pub fn content(self) -> &'a str {
         self.expr
-            .source
+            .ast
+            .source()
             .slice(self.content_range())
             .expect("valid source reference content")
     }
@@ -174,13 +179,13 @@ impl<'a> SourceRef<'a> {
 /// A name in its original spelling, before normalization or resolution.
 #[derive(Clone, Copy)]
 pub struct Identifier<'a> {
-    source: &'a SourceText<'a>,
+    ast: &'a Ast<'a>,
     range: &'a TextRange,
 }
 
 impl<'a> Identifier<'a> {
-    fn new(source: &'a SourceText<'a>, range: &'a TextRange) -> Self {
-        Self { source, range }
+    fn new(ast: &'a Ast<'a>, range: &'a TextRange) -> Self {
+        Self { ast, range }
     }
 
     pub fn range(self) -> TextRange {
@@ -188,7 +193,8 @@ impl<'a> Identifier<'a> {
     }
 
     pub fn text(self) -> &'a str {
-        self.source
+        self.ast
+            .source()
             .slice(self.range())
             .expect("valid identifier range")
     }
@@ -196,41 +202,41 @@ impl<'a> Identifier<'a> {
 
 #[derive(Clone, Copy)]
 pub struct Field<'a> {
-    source: &'a SourceText<'a>,
+    ast: &'a Ast<'a>,
     node: &'a storage::Field,
 }
 
 impl<'a> Field<'a> {
-    fn new(source: &'a SourceText<'a>, node: &'a storage::Field) -> Self {
-        Self { source, node }
+    fn new(ast: &'a Ast<'a>, node: &'a storage::Field) -> Self {
+        Self { ast, node }
     }
 
     pub fn name(self) -> Identifier<'a> {
-        Identifier::new(self.source, &self.node.name)
+        Identifier::new(self.ast, &self.node.name)
     }
 
     pub fn value(self) -> Expr<'a> {
-        Expr::new(self.source, &self.node.value)
+        Expr::new(self.ast, &self.node.value)
     }
 }
 
 #[derive(Clone, Copy)]
 pub struct Definition<'a> {
-    source: &'a SourceText<'a>,
+    ast: &'a Ast<'a>,
     node: &'a storage::Definition,
 }
 
 impl<'a> Definition<'a> {
-    fn new(source: &'a SourceText<'a>, node: &'a storage::Definition) -> Self {
-        Self { source, node }
+    fn new(ast: &'a Ast<'a>, node: &'a storage::Definition) -> Self {
+        Self { ast, node }
     }
 
     pub fn name(self) -> Identifier<'a> {
-        Identifier::new(self.source, &self.node.name)
+        Identifier::new(self.ast, &self.node.name)
     }
 
     pub fn value(self) -> Expr<'a> {
-        Expr::new(self.source, &self.node.value)
+        Expr::new(self.ast, &self.node.value)
     }
 }
 
@@ -239,14 +245,14 @@ macro_rules! members {
     ($iter:ident, $item:ident, $node:ty) => {
         #[derive(Clone)]
         pub struct $iter<'a> {
-            source: &'a SourceText<'a>,
+            ast: &'a Ast<'a>,
             nodes: slice::Iter<'a, $node>,
         }
 
         impl<'a> $iter<'a> {
-            fn new(source: &'a SourceText<'a>, nodes: &'a [$node]) -> Self {
+            fn new(ast: &'a Ast<'a>, nodes: &'a [$node]) -> Self {
                 Self {
-                    source,
+                    ast,
                     nodes: nodes.iter(),
                 }
             }
@@ -256,7 +262,7 @@ macro_rules! members {
             type Item = $item<'a>;
 
             fn next(&mut self) -> Option<Self::Item> {
-                self.nodes.next().map(|node| $item::new(self.source, node))
+                self.nodes.next().map(|node| $item::new(self.ast, node))
             }
 
             fn size_hint(&self) -> (usize, Option<usize>) {
@@ -268,7 +274,7 @@ macro_rules! members {
     };
 }
 
-members!(Expressions, Expr, storage::Expr);
+members!(Expressions, Expr, storage::Id);
 members!(Fields, Field, storage::Field);
 members!(Parameters, Identifier, TextRange);
 members!(Definitions, Definition, storage::Definition);

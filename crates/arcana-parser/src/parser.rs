@@ -6,7 +6,7 @@ use std::sync::Arc;
 use arcana_diagnostics::Diagnostic;
 use arcana_source::{SourceText, TextRange};
 use arcana_syntax::ast::Ast;
-use arcana_syntax::ast::storage::{Definition, Field};
+use arcana_syntax::ast::storage::{Definition, Field, Tree};
 use arcana_syntax::token::storage;
 use arcana_syntax::{Token, TokenKind};
 
@@ -18,6 +18,7 @@ type ParseResult<T> = Result<T, Diagnostic>;
 pub struct Parser<'src, F = fn(Token<'src>)> {
     source: &'src SourceText<'src>,
     lexer: Lexer<'src>,
+    tree: Tree,
     lookahead: Option<Scan>,
     observer: F,
 }
@@ -27,6 +28,7 @@ impl<'src> Parser<'src> {
         Self {
             source,
             lexer: Lexer::new(source),
+            tree: Tree::default(),
             lookahead: None,
             observer: |_| {},
         }
@@ -38,6 +40,7 @@ impl<'src> Parser<'src> {
         Parser {
             source: self.source,
             lexer: self.lexer,
+            tree: self.tree,
             lookahead: self.lookahead,
             observer,
         }
@@ -51,7 +54,7 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
         if !matches!(self.peek()?, Scan::Eof(_)) {
             return Err(self.error("expected end of input"));
         }
-        Ok(Ast::from_storage(self.source, expr))
+        Ok(Ast::from_storage(self.source, self.tree, expr))
     }
 
     fn cache(&mut self, scan: Scan) {

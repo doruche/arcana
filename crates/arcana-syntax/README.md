@@ -46,7 +46,11 @@ A `Token` borrows its spelling directly and can outlive the observer call.
 The public `token::storage` and `ast::storage` modules provide low-level types
 for producers.
 Use `token::storage::Token::view` to present a complete token to an observer.
-Use `Ast::from_storage` to transfer the finished tree to an `Ast`.
+Push child expressions into an `ast::storage::Tree` before their parent and
+use the returned IDs for the parent's child links.
+Pass the source, finished tree and root ID to `Ast::from_storage`.
+The flat storage keeps formatting and destruction independent of syntax depth.
+The IDs are local to one tree and private to the construction interface.
 
 Producers must use the same source throughout construction.
 Each range must select the intended spelling at UTF-8 character boundaries.

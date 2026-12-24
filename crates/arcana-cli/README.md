@@ -41,6 +41,7 @@ e2	0..17	Where { body: e0, definitions: [b0] }
 Here `e0` refers to `b0`, whose right-hand side is `e1`.
 Each ID is local to this unit.
 The inspection formats may change as the toolchain evolves.
+The AST display uses `n` IDs for syntax nodes, including grouping nodes.
 
 All modes process just the supplied source unit.
 They leave evaluation and source reference lookup to future stages.

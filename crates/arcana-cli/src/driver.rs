@@ -85,7 +85,7 @@ fn inspect(
         Err(error) => return Ok(vec![error]),
     };
     if let Some(Emit::Ast) = emit {
-        writeln!(output, "{:#?}", ast.root())?;
+        writeln!(output, "{ast:#?}")?;
     } else {
         let unit = match analyze(&ast) {
             Ok(unit) => unit,

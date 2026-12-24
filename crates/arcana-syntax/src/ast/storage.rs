@@ -4,11 +4,55 @@
 //! Child ranges lie inside their parent and members follow source order.
 //! See [`super::Ast::from_storage`] for the handoff to consumers.
 
+use std::fmt;
+use std::ops::Index;
 use std::sync::Arc;
 
 use arcana_source::TextRange;
 
 use super::{BinaryOp, UnaryOp};
+
+/// The position of a syntax node in its tree.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct Id(usize);
+
+impl fmt::Debug for Id {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "n{}", self.0)
+    }
+}
+
+/// Nodes are stored flat so releasing a tree takes constant call-stack space,
+/// even when parsing fails partway through a long operator chain.
+#[derive(Default)]
+pub struct Tree {
+    nodes: Vec<Expr>,
+}
+
+impl Tree {
+    /// Every child must already exist in this tree.
+    pub fn push(&mut self, expr: Expr) -> Id {
+        let id = Id(self.nodes.len());
+        self.nodes.push(expr);
+        id
+    }
+}
+
+impl Index<Id> for Tree {
+    type Output = Expr;
+
+    fn index(&self, id: Id) -> &Expr {
+        &self.nodes[id.0]
+    }
+}
+
+impl fmt::Debug for Tree {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_map()
+            .entries(self.nodes.iter().enumerate().map(|(i, expr)| (Id(i), expr)))
+            .finish()
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Expr {
@@ -27,41 +71,41 @@ pub enum ExprKind {
     SourceRef {
         content: TextRange,
     },
-    Group(Box<Expr>),
-    List(Vec<Expr>),
+    Group(Id),
+    List(Vec<Id>),
     Record(Vec<Field>),
     Prefix {
         op: UnaryOp,
-        operand: Box<Expr>,
+        operand: Id,
     },
     Binary {
         op: BinaryOp,
-        left: Box<Expr>,
-        right: Box<Expr>,
+        left: Id,
+        right: Id,
     },
     Call {
-        callee: Box<Expr>,
-        arguments: Vec<Expr>,
+        callee: Id,
+        arguments: Vec<Id>,
     },
     FieldAccess {
-        record: Box<Expr>,
+        record: Id,
         name: TextRange,
     },
     Index {
-        collection: Box<Expr>,
-        index: Box<Expr>,
+        collection: Id,
+        index: Id,
     },
     Lambda {
         parameters: Vec<TextRange>,
-        body: Box<Expr>,
+        body: Id,
     },
     If {
-        condition: Box<Expr>,
-        consequent: Box<Expr>,
-        alternative: Box<Expr>,
+        condition: Id,
+        consequent: Id,
+        alternative: Id,
     },
     Where {
-        body: Box<Expr>,
+        body: Id,
         definitions: Vec<Definition>,
     },
 }
@@ -69,11 +113,11 @@ pub enum ExprKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
     pub name: TextRange,
-    pub value: Expr,
+    pub value: Id,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Definition {
     pub name: TextRange,
-    pub value: Expr,
+    pub value: Id,
 }

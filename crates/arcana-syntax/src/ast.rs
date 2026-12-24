@@ -15,12 +15,16 @@ pub use view::{
 /// The syntax of one complete expression, tied to its source unit.
 pub struct Ast<'src> {
     source: &'src SourceText<'src>,
-    root: storage::Expr,
+    tree: storage::Tree,
+    root: storage::Id,
 }
 
 impl fmt::Debug for Ast<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Ast").field("root", &self.root).finish()
+        f.debug_struct("Ast")
+            .field("root", &self.root)
+            .field("nodes", &self.tree)
+            .finish()
     }
 }
 
@@ -30,8 +34,12 @@ impl<'src> Ast<'src> {
     /// The producer must supply the original source and uphold the range
     /// and structure requirements of [`storage`]. Invalid ranges can cause
     /// a panic when a view reads the corresponding text.
-    pub fn from_storage(source: &'src SourceText<'src>, root: storage::Expr) -> Self {
-        Self { source, root }
+    pub fn from_storage(
+        source: &'src SourceText<'src>,
+        tree: storage::Tree,
+        root: storage::Id,
+    ) -> Self {
+        Self { source, tree, root }
     }
 
     pub fn source(&self) -> &'src SourceText<'src> {
@@ -39,7 +47,7 @@ impl<'src> Ast<'src> {
     }
 
     pub fn root(&self) -> Expr<'_> {
-        Expr::new(self.source, &self.root)
+        Expr::new(self, &self.root)
     }
 }
 
