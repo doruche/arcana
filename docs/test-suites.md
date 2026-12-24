@@ -109,7 +109,10 @@ Any Arcana expression that produces this structure works.
 | `test.equal(actual, expected)` | `actual == expected` | Both arguments in `details` |
 
 Equality follows the [language rules](../reference/dynamic-semantics.md#equality).
-For example, `test.equal(1, true)` encounters a type mismatch.
+For example, `test.equal(1, true)` reports `FAIL` with both values because
+different kinds are unequal.
+Comparing two functions reports `ERROR` because the comparison cannot
+produce a Boolean.
 To check a domain error, compare the value that represents it in the model.
 
 A custom assertion can supply a `message` string and a `details` record.

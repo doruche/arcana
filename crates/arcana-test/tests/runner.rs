@@ -141,7 +141,8 @@ fn one_evaluation_shares_the_model_across_files_and_retains_the_call_origin() {
         "|token| {
         shared: t.equal(token, <./token.arc>),
         different: t.equal(token, arcanum (1 / 0)),
-        invalid_comparison: t.equal(1, true),
+        mixed: t.equal(1, true),
+        functions: t.equal(|| 0, || 1),
     } where { t = <test/main.arc> }",
     )
     .unwrap();
@@ -172,10 +173,17 @@ fn one_evaluation_shares_the_model_across_files_and_retains_the_call_origin() {
         a.identity()
     });
     assert_ne!(actual, expected);
-    let Outcome::Error(error) = &report.entries[2].outcome else {
+    assert!(matches!(
+        report.entries[2].outcome,
+        Outcome::Failed {
+            details: Some(_),
+            ..
+        }
+    ));
+    let Outcome::Error(error) = &report.entries[3].outcome else {
         panic!()
     };
-    assert_eq!(error.kind(), ErrorKind::TypeMismatch);
+    assert_eq!(error.kind(), ErrorKind::FunctionComparison);
 }
 
 #[test]

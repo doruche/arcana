@@ -137,14 +137,7 @@ impl Machine<'_> {
                 );
                 return Err(comparison.context(self.units, error));
             },
-            _ => {
-                let error = self.units.error(
-                    comparison.site,
-                    ErrorKind::TypeMismatch,
-                    format!("cannot compare {} with {}", left.kind(), right.kind()),
-                );
-                return Err(comparison.context(self.units, error));
-            },
+            _ => false,
         };
         if equal && let Some((a, b)) = comparison.next() {
             self.stack.push(Frame::CompareLeft(comparison, b));

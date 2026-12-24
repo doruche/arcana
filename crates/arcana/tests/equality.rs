@@ -23,6 +23,7 @@ fn back_edges_revisit_containers_through_any_alias_including_the_initial_pair() 
                 "x = [[x,true],decipher null], y = [[y,false],decipher null]",
                 Ok(false),
             ),
+            ("x = [[x,0],1/0], y = [[y,true],1/0]", Ok(false)),
             (
                 "x = [s,1], y = [t,2], s = [x,f], t = [y,f], f = || null",
                 Err(ErrorKind::FunctionComparison),
@@ -60,18 +61,51 @@ fn equality_checks_the_shape_before_members_and_stops_at_a_difference() {
 }
 
 #[test]
-fn comparison_reports_incompatible_members_even_behind_shared_handles() {
-    for source in [
-        "1 == true",
-        "[1] != [true]",
-        "{a: [null]} == {a: [0]}",
-        "null == || 0",
-    ] {
-        assert_eq!(compare(source), Err(ErrorKind::TypeMismatch), "{source}");
+fn different_kinds_are_unequal_in_either_order_without_opening_the_values() {
+    let values = [
+        "null",
+        "true",
+        "1",
+        r#""1""#,
+        "{ a: 1 / 0 }",
+        "[1 / 0]",
+        "(|| 1 / 0)",
+        "arcanum (1 / 0)",
+    ];
+    for left in values {
+        for right in values {
+            if left == right {
+                continue;
+            }
+            for (op, expected) in [("==", false), ("!=", true)] {
+                let source = format!("{left} {op} {right}");
+                assert_eq!(compare(&source), Ok(expected), "{source}");
+            }
+        }
     }
+}
+
+#[test]
+fn a_kind_difference_stops_the_whole_comparison_at_the_first_differing_member() {
+    for (source, expected) in [
+        (r#"["family", 0] == ["family", "first"]"#, false),
+        ("{a: [null]} != {a: [0]}", true),
+        ("[1, 1 / 0] == [true, 1 / 0]", false),
+        ("{ z: || 1, a: [] } != { z: || 2, a: {} }", true),
+        ("[f, f] != [null, f] where { f = || 0 }", true),
+        ("[1 == true, 2] == [false, 2]", true),
+    ] {
+        assert_eq!(compare(source), Ok(expected), "{source}");
+    }
+}
+
+#[test]
+fn reaching_two_functions_fails_even_behind_shared_handles() {
     for source in [
+        "(|| 0) != (|| 1)",
         "f == f where { f = |x| x }",
         "[f] == [f] where { f = |x| x }",
+        "[f, 1] != [f, null] where { f = || 0 }",
         "x != x where { x = { f: || null } }",
         "r == r where { r = [r, || 0] }",
         "{ z: 1, a: || 1 } == { z: 2, a: || 1 }",
@@ -110,26 +144,20 @@ fn finite_cycles_compare_by_unfolding_pairs() {
 
 #[test]
 fn comparison_notes_follow_normalized_names_and_leave_finished_members() {
-    for (source, kind, path) in [
-        (
-            "{ a: [1, false] } == { a: [1, 2] }",
-            ErrorKind::TypeMismatch,
-            ".a[1]",
-        ),
+    for (source, path) in [
+        ("{ a: [1, || 0] } == { a: [1, || 1] }", ".a[1]"),
         (
             "x != x where { x = { e\u{301}: [true, || 0], a: [{ back: x }] } }",
-            ErrorKind::FunctionComparison,
             ".é[1]",
         ),
         (
-            "x == y where { x = [[x, 0], 1/0], y = [[y, true], 1/0] }",
-            ErrorKind::TypeMismatch,
+            "x == y where { x = [[x, || 0], 1/0], y = [[y, || 1], 1/0] }",
             "[0][1]",
         ),
     ] {
         let mut eval = evaluate(source).unwrap();
         let error = eval.observe(eval.root()).unwrap_err();
-        assert_eq!(error.kind(), kind, "{source}");
+        assert_eq!(error.kind(), ErrorKind::FunctionComparison, "{source}");
         assert_eq!(error.context().count(), 1);
         let frame = error.context().next().unwrap();
         assert_eq!(frame.note().message, format!("while comparing {path}"));

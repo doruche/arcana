@@ -9,6 +9,12 @@
         recursive: test.equal(sum(10), 55),
     },
 
+    equality: {
+        paths: test.assert(["family", 0] != ["family", "first"]),
+        absent: test.equal(value_or(null, 42), 42),
+        present: test.equal(value_or(double, unused)(3), 6),
+    },
+
     demand: {
         conditional: test.equal(if true then 42 else unused, 42),
         selection: test.equal([unused, 2][1], 2),
@@ -21,5 +27,6 @@
     double = scale(2),
     triple = scale(3),
     sum = |n| if n == 0 then 0 else n + sum(n - 1),
+    value_or = |x, fallback| if x == null then fallback else x,
     unused = 1 / 0,
 }

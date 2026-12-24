@@ -206,7 +206,8 @@ fn test_reports_connect_assertions_values_and_cross_file_demands() {
         first: t.equal([1, 3], [1, 2]),
         invalid: t.assert(42),
         broken: t.assert(<./divide.arc>),
-        other: t.equal(1, true),
+        funcs: t.equal(|| 0, || 1),
+        mixed: t.equal(1, true),
         ok: t.assert(true),
     },
 } where { t = <test/main.arc> }",
@@ -222,7 +223,7 @@ fn test_reports_connect_assertions_values_and_cross_file_demands() {
     assert!(err.contains("\x1b[31m"));
     assert!(err.contains("\x1b[33m"));
     assert!(plain(&out).contains("PASS     group.ok"));
-    assert!(plain(&out).ends_with("1 passed, 1 failed, 2 errors, 1 invalid\n"));
+    assert!(plain(&out).ends_with("1 passed, 2 failed, 2 errors, 1 invalid\n"));
     let err = plain(&err);
     for text in [
         "FAIL     group.first",
@@ -237,7 +238,13 @@ fn test_reports_connect_assertions_values_and_cross_file_demands() {
         "1 │ 1 / 0",
         "division by zero",
         "referenced here at suite.arc:5:26",
+        "ERROR    group.funcs",
+        "cannot compare functions",
         "test case at suite.arc:6:16",
+        "FAIL     group.mixed",
+        "suite.arc:7:16",
+        "actual    1",
+        "expected  true",
     ] {
         assert!(err.contains(text), "{text:?} missing in {err}");
     }

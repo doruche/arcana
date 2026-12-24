@@ -145,7 +145,7 @@ fn optional_diagnostics_are_bounded_and_cannot_reverse_a_failure() {
                 text: "猫",
             },
         },
-        short: <test/main.arc>.equal([1, more()], [2, 3]),
+        short: <test/main.arc>.equal([1, more()], [false, 3]),
         other: arcanum { check: false, message: 1 / 0, details: false },
         ok: arcanum { check: true, message: 1 / 0, details: <./absent> },
     } where { cycle = [cycle], a = arcanum (1 / 0), more = || more() }"#,
@@ -162,7 +162,7 @@ fn optional_diagnostics_are_bounded_and_cannot_reverse_a_failure() {
         "[1, 2, 3, 4, 5, 6, 7, 8, …]",
         "\"猫\"",
         "actual    [1, <step limit>]",
-        "expected  [2, 3]",
+        "expected  [false, 3]",
         "details   false",
     ] {
         assert!(err.contains(text), "missing {text:?} in {err}");

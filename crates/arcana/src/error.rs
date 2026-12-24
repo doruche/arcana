@@ -155,12 +155,12 @@ impl Error {
     /// ```rust
     /// use arcana::{ErrorKind, evaluate};
     ///
-    /// let source = "{ a: [1, false] } == { a: [1, 2] }";
+    /// let source = "{ a: [1, 2] } == { a: [1, 1 / 0] }";
     /// let mut eval = evaluate(source)?;
     /// let error = eval.observe(eval.root()).unwrap_err();
     /// drop(eval);
     ///
-    /// assert_eq!(error.kind(), ErrorKind::TypeMismatch);
+    /// assert_eq!(error.kind(), ErrorKind::DivisionByZero);
     /// let location = error.context().next().unwrap();
     /// assert_eq!(location.note().message, "while comparing .a[1]");
     /// let range = location.note().range.clone();

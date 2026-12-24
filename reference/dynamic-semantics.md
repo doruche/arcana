@@ -160,9 +160,11 @@ between Arcanums.
 ## Equality
 
 Each comparison demands the two outer values in left-to-right order.
-Different kinds produce a runtime error, including inside a collection.
+An error establishing either value ends the comparison.
+Values of different kinds are unequal, including when one is a function.
+For example, `f != null` is true when `f` is a function.
 For values of the same kind, `==` follows the rules below.
-`!=` inverts a successful equality result and has the same error cases.
+`!=` inverts the result of the entire comparison and has the same error cases.
 
 | Kind | Equality rule |
 | --- | --- |
@@ -173,15 +175,16 @@ For values of the same kind, `==` follows the rules below.
 | Arcanum | Compare identities without demanding payloads. |
 | Record | Compare the sets of field names, then corresponding values. |
 | List | Compare lengths, then corresponding elements. |
-| Function | A demanded comparison produces a runtime error, even for two references to the same closure. |
+| Function | Comparing two functions produces a runtime error, even for two references to the same closure. |
 
-Structural comparison checks a collection's entire shape before demanding
-any of its members.
+When both values are records or both are lists, structural comparison checks
+the entire shape before demanding any members.
 A different length or field set establishes inequality immediately.
 Otherwise lists compare in increasing index order.
 Records compare in lexicographic order of the Unicode scalar values of
 their NFC field names, independently of enumeration order.
-Finish comparing each member pair before advancing to the next.
+Apply the same equality rules to each member pair, including the rule for
+different kinds, and finish that comparison before advancing to the next.
 Stop at the first difference or error.
 
 During one structural comparison, expand each ordered pair of collections

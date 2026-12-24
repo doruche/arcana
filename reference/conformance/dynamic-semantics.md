@@ -79,9 +79,15 @@ Observing the outer identity again yields the original identity.
 | `[1, true] == [1, true]` | Read the Boolean. | `true` |
 | `{ x: 1 } == { x: 2 }` | Read the Boolean. | `false` |
 | `f == f where { f = \|x\| x }` | Read the Boolean. | Runtime error from function comparison |
-| `1 == true` | Read the Boolean. | Runtime error from direct cross-kind comparison |
+| `f != null where { f = \|x\| x }` | Read the Boolean. | `true` |
+| `1 == true` | Read the Boolean. | `false` |
+| `1 != "1"` | Read the Boolean. | `true` |
 | `decipher 1` | Inspect the outer kind. | Runtime error from deciphering a number |
-| `[1] == [true]` | Read the Boolean. | Cross-kind comparison error |
+| `["family", 0] == ["family", "first"]` | Read the Boolean. | `false` |
+| `{ a: [null] } != { a: [0] }` | Read the Boolean. | `true` |
+| `[1, 1 / 0] == [true, 1 / 0]` | Read the Boolean. | `false` |
+| `[1 / 0, true] == [null, 1]` | Read the Boolean. | Zero divisor |
+| `(1 == true) or (1 / 0)` | Read the Boolean. | Zero divisor |
 | `[1 / 0] == []` | Read the Boolean. | `false` |
 | `{ b: 2, a: 1 } == { a: 1, b: 2 }` | Read the Boolean. | `true` |
 | `{ z: 1 / 0, a: 1 } == { z: 1 / 0, a: 2 }` | Read the Boolean. | `false` |
