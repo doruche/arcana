@@ -1,5 +1,8 @@
 # arcana-source
 
+`SourceText` holds the UTF-8 input for one source unit and maps byte
+offsets to line and column positions.
+
 `SourceText::from_bytes` validates a `Vec<u8>` and reuses its buffer.
 On failure, `error.utf8_error().valid_up_to()` gives the offset of the first
 invalid sequence in `error.as_bytes()`.

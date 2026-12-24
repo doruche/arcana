@@ -58,9 +58,6 @@ fn definition_value(unit: &Unit, occurrence: ExprId) -> Option<ExprId> {
   uninterpreted contents between the angle brackets.
   The caller associates a unit with its origin for later target lookup.
 
-[Static semantics](../../reference/static-semantics.md) ·
-[Source units](../../reference/source-units.md)
-
 ## Constructing a unit
 
 `builder::Builder` is the low-level producer API.

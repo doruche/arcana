@@ -1,7 +1,7 @@
 # Evaluating a checked unit
 
-The [library](../README.md) retains one heap and one table of units for an
-evaluation.
+The [library](../README.md) retains one heap and one
+[unit table](source-units.md) per evaluation.
 Each observation runs a [machine](../src/machine.rs) with a fresh control
 stack and the same retained state.
 See the [language rules](../../../reference/dynamic-semantics.md).

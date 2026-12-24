@@ -1,7 +1,7 @@
 # arcana-semantics
 
-`analyze(&ast)` checks one complete syntax tree and builds an
-[IR unit](../arcana-ir/README.md).
+`analyze(&ast)` checks one complete syntax tree and returns an
+`arcana_ir::Unit`.
 It resolves lexical names and checks all bindings and record fields, even in
 unselected branches and unused definitions.
 The returned unit keeps the original source alive independently of the AST.
@@ -27,47 +27,11 @@ assert_eq!(binding, definitions[0]);
 assert_eq!(unit[binding].name.range, 10..11);
 ```
 
-## Scope and lowering
+Use `normalize_name` to compare an external spelling with a binding, field
+or selector in the IR.
+The original spelling remains available through the source range.
+Source references retain their contents without opening the target.
 
-Each lambda and `where` introduces a scope.
-For a `where`, the analyzer declares every name before visiting the body or
-any right-hand side.
-The analyzer keeps the nearest binding for each name in a lookup table.
-A reference records that binding ID directly.
-On leaving the scope, the analyzer restores any shadowed bindings and
-removes the other names introduced by that scope.
-This resolves forward references, self references and mutual recursion without
-visiting a definition at each use.
-A lambda's scope ends before the analyzer visits any arguments to a call.
-
-The first walk checks the whole tree and reserves binding IDs.
-Each lexical identifier in this tree has a distinct source range.
-A temporary table maps those ranges to the binding IDs for declarations
-and uses.
-
-After a successful check, a second walk lowers expressions on exit.
-A temporary `ExprMap` holds the IR ID for each lowered syntax occurrence.
-For example, a call reads the result of its callee and looks up each
-argument by its own syntax node.
-The order of arguments in the IR comes from the call's argument list.
-
-Each record has its own field uniqueness check.
-Field names and selectors use the same Unicode 17.0.0 NFC normalization as
-lexical names.
-Use `normalize_name` to compare an external spelling with a name in the IR.
-The source ranges retain the original spelling.
-The analyzer discards grouping nodes and preserves the grouping in the
-expression structure.
-It leaves source references uninterpreted and never opens a target.
-
-## Diagnostics
-
-A failed analysis returns diagnostics in source order.
-Each duplicate points back to the first occurrence in that scope or record.
-The analyzer keeps the first declaration visible while checking the remaining
-expressions, including every duplicate definition's value.
-An error prevents the second walk, so the analyzer never has to construct
-expressions with missing or invalid children.
-
-[Static semantics](../../reference/static-semantics.md) ·
-[Conformance examples](../../reference/conformance/static-semantics.md)
+On failure, `analyze` returns diagnostics in source order.
+Each duplicate points to the first occurrence in its scope or record.
+A failed analysis produces no partial unit.

@@ -1,4 +1,4 @@
-//! UTF-8 input and byte coordinates within a single source unit.
+#![doc = include_str!("../README.md")]
 
 mod line_index;
 mod text;

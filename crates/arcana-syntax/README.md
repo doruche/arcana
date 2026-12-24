@@ -1,8 +1,7 @@
 # arcana-syntax
 
 This crate defines the syntax of a single source unit.
-[arcana-parser](../arcana-parser/README.md) constructs the tree and reports
-complete tokens as it reads them.
+`arcana-parser` builds the tree and reports tokens as it reads them.
 `UnaryOp` and `BinaryOp` name the operations shared by syntax and IR.
 The parser decides grouping and distinguishes prefix negation from binary
 subtraction even though both use the same token.
@@ -17,7 +16,6 @@ The caller can release its source handle after parsing.
 Use `kind()`, `range()`, and `text()` on an expression or token.
 The text borrows the original spelling, including delimiters and escapes.
 Byte ranges include any leading UTF-8 signature in their coordinate system.
-[Source coordinates](../arcana-source/README.md)
 
 `ExprKind` provides child views tied to the same tree.
 Lists, call arguments, fields, parameters, and definitions supply exact-size

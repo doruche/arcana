@@ -156,6 +156,20 @@ pub struct Arcanum {
 
 impl Arcanum {
     /// Returns the identity used by Arcana equality, without observing the payload.
+    ///
+    /// ```rust
+    /// use arcana::{View, evaluate};
+    ///
+    /// let mut eval = evaluate("a where { a = arcanum a }")?;
+    /// let View::Arcanum(outer) = eval.observe(eval.root())? else {
+    ///     panic!("expected an Arcanum")
+    /// };
+    /// let View::Arcanum(inner) = eval.observe(outer.payload())? else {
+    ///     panic!("expected the same Arcanum")
+    /// };
+    /// assert_eq!(outer.identity(), inner.identity());
+    /// # Ok::<(), arcana::Error>(())
+    /// ```
     pub fn identity(&self) -> Identity {
         self.identity
     }

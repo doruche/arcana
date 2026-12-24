@@ -15,6 +15,9 @@ pub(crate) enum Arithmetic {
 }
 
 /// An exact rational. Display uses a decimal integer or a reduced fraction.
+/// Use [`Self::numerator`] and [`Self::denominator`] for the exact components.
+/// [`Self::as_i64`] and [`Self::as_u64`] return `None` for fractions and
+/// out-of-range integers.
 #[derive(Clone)]
 pub struct Number(Arc<BigRational>);
 

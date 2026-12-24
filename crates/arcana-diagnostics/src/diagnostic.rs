@@ -27,6 +27,7 @@ impl Diagnostic {
         Self::error("invalid UTF-8 input", start..end)
     }
 
+    /// Creates a diagnostic at a byte range in a single input.
     pub fn error(message: impl Into<String>, range: TextRange) -> Self {
         Self {
             message: message.into(),
@@ -35,6 +36,21 @@ impl Diagnostic {
         }
     }
 
+    /// Adds a related location in the same input.
+    /// Each note follows the primary error on its own line.
+    ///
+    /// ```rust
+    /// use arcana_diagnostics::Diagnostic;
+    /// use arcana_source::SourceText;
+    ///
+    /// let source = SourceText::new("|x,\r\nx| x");
+    /// let error = Diagnostic::error("duplicate parameter 'x'", 5..6)
+    ///     .with_note("first parameter 'x' here", 1..2);
+    /// assert_eq!(
+    ///     error.display("main.arc", Some(&source)).to_string(),
+    ///     "main.arc:2:1: error: duplicate parameter 'x'\nmain.arc:1:2: note: first parameter 'x' here"
+    /// );
+    /// ```
     #[must_use]
     pub fn with_note(mut self, message: impl Into<String>, range: TextRange) -> Self {
         self.notes.push(Note {

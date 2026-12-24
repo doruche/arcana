@@ -20,7 +20,8 @@ use units::{UnitId, Units};
 pub use value::{Arcanum, Identity, List, Record, View};
 
 /// Checks one in-memory entry and leaves its result deferred.
-/// A demanded source reference fails because this entry has no file origin.
+/// A demanded source reference fails with [`ErrorKind::InvalidReference`]
+/// because this entry has no file origin. See [`load`] for a file entry.
 pub fn evaluate(source: impl Into<String>) -> Result<Evaluation, Error> {
     let mut units = Units::default();
     let entry = units.memory(SourceText::new(source))?;
@@ -28,12 +29,19 @@ pub fn evaluate(source: impl Into<String>) -> Result<Evaluation, Error> {
 }
 
 /// Reads and checks a local entry file. References are loaded on demand.
+/// Relative references start in the canonical directory of the referring file.
 ///
 /// A file can refer to other files accessible to the process, including
 /// absolute paths and paths outside the entry directory.
 /// The first lookup of each requested path and the first read of each
 /// canonical file are remembered, including errors. Other paths can be
 /// discovered later. Call `load` again to retry with a fresh evaluation.
+///
+/// ```no_run
+/// let mut eval = arcana::load("main.arc")?;
+/// let view = eval.observe(eval.root())?;
+/// # Ok::<(), arcana::Error>(())
+/// ```
 pub fn load(path: impl AsRef<Path>) -> Result<Evaluation, Error> {
     let mut units = Units::default();
     let entry = units.file(path.as_ref())?;

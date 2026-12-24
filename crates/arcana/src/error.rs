@@ -44,6 +44,7 @@ pub enum ErrorKind {
 ///
 /// Display abbreviates long demand paths. Use `format!("{error:#}")` for
 /// all locations or [`Self::context`] to inspect them individually.
+/// For I/O failures, [`std::error::Error::source`] returns the I/O error.
 #[derive(Clone)]
 pub struct Error {
     cause: Arc<Failure>,
@@ -142,9 +143,26 @@ impl Error {
     }
 
     /// Locations leading to the cause, from the outermost demand inward.
-    /// Observing a retained handle starts a new demand. This path excludes
+    /// Each note refers to its own [`ErrorContext::source_text`].
+    /// Observing a retained handle starts a new demand, so this path excludes
     /// earlier consumer navigation. See [`Self::diagnostics`] for the original
     /// source diagnostics.
+    ///
+    /// ```rust
+    /// use arcana::{ErrorKind, evaluate};
+    ///
+    /// let source = "{ a: [1, false] } == { a: [1, 2] }";
+    /// let mut eval = evaluate(source)?;
+    /// let error = eval.observe(eval.root()).unwrap_err();
+    /// drop(eval);
+    ///
+    /// assert_eq!(error.kind(), ErrorKind::TypeMismatch);
+    /// let location = error.context().next().unwrap();
+    /// assert_eq!(location.note().message, "while comparing .a[1]");
+    /// let range = location.note().range.clone();
+    /// assert_eq!(location.source_text().slice(range), Some(source));
+    /// # Ok::<(), arcana::Error>(())
+    /// ```
     pub fn context(&self) -> impl Iterator<Item = &ErrorContext> {
         std::iter::successors(self.context.as_deref(), |item| item.next.as_deref())
     }

@@ -29,6 +29,18 @@ impl Diagnostic {
 
 impl Note {
     /// Formats one related location with its own input context.
+    ///
+    /// ```rust
+    /// use arcana_diagnostics::Note;
+    /// use arcana_source::SourceText;
+    ///
+    /// let source = SourceText::new("  <target>");
+    /// let note = Note { message: "referenced here".into(), range: 2..10 };
+    /// assert_eq!(
+    ///     note.display("entry.arc", Some(&source)).to_string(),
+    ///     "entry.arc:1:3: note: referenced here"
+    /// );
+    /// ```
     pub fn display<'a>(
         &'a self,
         name: &'a str,
