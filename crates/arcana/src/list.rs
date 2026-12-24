@@ -17,7 +17,19 @@ pub struct List {
 enum Items {
     Stored(Arc<[Value]>),
     Generated(GeneratorId, usize),
-    Joined(Arc<Parts>),
+    Joined(Arc<Branch>),
+}
+
+// An immutable AVL tree over nonempty pieces. Height is bounded by the
+// number of bits in a list length times two, including when the two sides
+// share storage. Both joining and releasing a retained view can recurse
+// along a spine without depending on the depth of Arcana calls.
+#[derive(Clone)]
+struct Branch {
+    left: Items,
+    right: Items,
+    len: usize,
+    height: u8,
 }
 
 impl Items {
@@ -25,51 +37,99 @@ impl Items {
         match self {
             Self::Stored(values) => values.len(),
             Self::Generated(_, len) => *len,
-            Self::Joined(parts) => parts.len(),
+            Self::Joined(branch) => branch.len,
         }
+    }
+
+    fn height(&self) -> u8 {
+        match self {
+            Self::Joined(branch) => branch.height,
+            _ => 0,
+        }
+    }
+
+    fn branch(left: Self, right: Self) -> Self {
+        debug_assert!(left.len() > 0 && right.len() > 0);
+        debug_assert!(left.height().abs_diff(right.height()) <= 1);
+        Self::Joined(Arc::new(Branch {
+            len: left.len() + right.len(),
+            height: 1 + left.height().max(right.height()),
+            left,
+            right,
+        }))
+    }
+
+    fn children(self) -> (Self, Self) {
+        let Self::Joined(branch) = self else {
+            unreachable!("a tree taller than a leaf must have children")
+        };
+        let branch = Arc::unwrap_or_clone(branch);
+        (branch.left, branch.right)
+    }
+
+    // Descend the taller tree towards the join, then restore balance with
+    // a single or double rotation if that side grew by one level.
+    fn join(left: Self, right: Self) -> Self {
+        if left.height() > right.height() + 1 {
+            let (a, b) = left.children();
+            let tail = Self::join(b, right);
+            if tail.height() <= a.height() + 1 {
+                return Self::branch(a, tail);
+            }
+            let (b, c) = tail.children();
+            if b.height() > c.height() {
+                let (b1, b2) = b.children();
+                return Self::branch(Self::branch(a, b1), Self::branch(b2, c));
+            }
+            return Self::branch(Self::branch(a, b), c);
+        }
+        if right.height() > left.height() + 1 {
+            let (b, c) = right.children();
+            let head = Self::join(left, b);
+            if head.height() <= c.height() + 1 {
+                return Self::branch(head, c);
+            }
+            let (a, b) = head.children();
+            if b.height() > a.height() {
+                let (b1, b2) = b.children();
+                return Self::branch(Self::branch(a, b1), Self::branch(b2, c));
+            }
+            return Self::branch(a, Self::branch(b, c));
+        }
+        Self::branch(left, right)
     }
 }
 
-// Strictly increasing exclusive ends allow binary search over the inputs.
-// Keep the inputs shared, even when a list occurs many times in its parent.
+/// Keep pending trees in decreasing height order. Equal-size leaves merge
+/// in pairs during the scan, so a flat concatenation needs linear work.
 #[derive(Default)]
-pub(crate) struct Parts(Vec<(usize, Items)>);
+pub(crate) struct Parts {
+    len: usize,
+    pending: Vec<Items>,
+}
 
 impl Parts {
-    fn len(&self) -> usize {
-        self.0.last().map_or(0, |(end, _)| *end)
-    }
-
     pub fn push(&mut self, part: List) -> Option<()> {
-        if !part.is_empty() {
-            let end = self.len().checked_add(part.len())?;
-            self.0.push((end, part.items));
+        if part.is_empty() {
+            return Some(());
         }
+        self.len = self.len.checked_add(part.len())?;
+        let mut next = part.items;
+        while let Some(left) = self.pending.pop_if(|p| p.height() <= next.height()) {
+            next = Items::join(left, next);
+        }
+        self.pending.push(next);
         Some(())
     }
 
-    pub fn finish(mut self, id: CollectionId) -> List {
-        let items = match self.0.len() {
-            0 => Items::Stored(Arc::from([])),
-            1 => self.0.pop().unwrap().1,
-            _ => Items::Joined(Arc::new(self)),
-        };
+    pub fn finish(self, id: CollectionId) -> List {
+        let items = self
+            .pending
+            .into_iter()
+            .rev()
+            .reduce(|right, left| Items::join(left, right))
+            .unwrap_or_else(|| Items::Stored(Arc::from([])));
         List { id, items }
-    }
-}
-
-impl Drop for Parts {
-    fn drop(&mut self) {
-        // An externally retained view can outlive the heap. Release even a
-        // long chain of appends without recursing through the host stack.
-        let mut pending = std::mem::take(&mut self.0);
-        while let Some((_, items)) = pending.pop() {
-            if let Items::Joined(parts) = items
-                && let Some(mut nested) = Arc::into_inner(parts)
-            {
-                pending.append(&mut nested.0);
-            }
-        }
     }
 }
 
@@ -121,12 +181,14 @@ impl List {
             match items {
                 Items::Stored(values) => return Some(values[index]),
                 Items::Generated(generator, _) => return Some(generator.element(index)),
-                Items::Joined(parts) => {
-                    let part = parts.0.partition_point(|(end, _)| *end <= index);
-                    if part > 0 {
-                        index -= parts.0[part - 1].0;
+                Items::Joined(branch) => {
+                    let left_len = branch.left.len();
+                    if index < left_len {
+                        items = &branch.left;
+                    } else {
+                        index -= left_len;
+                        items = &branch.right;
                     }
-                    items = &parts.0[part].1;
                 },
             }
         }

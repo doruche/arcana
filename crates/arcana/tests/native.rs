@@ -389,3 +389,82 @@ fn nested_generation_and_joined_views_use_bounded_host_stack() {
     drop(eval);
     drop(xs);
 }
+
+#[test]
+fn joining_uneven_subtrees_preserves_both_orders_and_the_original_views() {
+    // Interleave singletons with wide generated leaves, retaining every
+    // intermediate list. Exercise both spines and both rotation directions.
+    let mut eval = entry(
+        "built where {
+            built = <rt/list/generate>(251, |n| if n == 0 then [] else <rt/list/concat>([
+                if n % 3 == 1 then piece(n) else [],
+                built[n - 1],
+                if n % 3 == 1 then [] else piece(n),
+            ])),
+            piece = |n| <rt/list/concat>(<rt/list/generate>(n % 7 + 1, |i|
+                if i % 2 == 0 then [n] else <rt/list/generate>(2, |j| -n)
+            )),
+        }",
+    );
+    let View::List(root) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    for n in [250, 6, 3, 1] {
+        let mut expected = Vec::new();
+        for k in 1..=n {
+            let mut piece = Vec::new();
+            for j in 0..=k % 7 {
+                if j % 2 == 0 {
+                    piece.push(k);
+                } else {
+                    piece.extend([-k, -k]);
+                }
+            }
+            if k % 3 == 1 {
+                piece.append(&mut expected);
+                expected = piece;
+            } else {
+                expected.append(&mut piece);
+            }
+        }
+        let View::List(list) = eval.observe(root.get(n as usize).unwrap()).unwrap() else {
+            panic!()
+        };
+        assert_eq!(list.len(), expected.len());
+        for (handle, want) in list.iter().rev().zip(expected.iter().rev()) {
+            let View::Number(got) = eval.observe(handle).unwrap() else {
+                panic!()
+            };
+            assert_eq!(got.as_i64(), Some(*want));
+        }
+    }
+}
+
+#[test]
+fn doubling_a_shared_piece_preserves_handles_up_to_the_platform_limit() {
+    let bits = usize::BITS;
+    let source = format!(
+        "[all, all[0] == all[{}], double({bits})] where {{
+            piece = [arcanum (1 / 0)],
+            double = |n| if n == 0 then piece else (
+                <rt/list/concat>([prev, prev]) where {{ prev = double(n - 1) }}
+            ),
+            all = <rt/list/concat>(<rt/list/generate>({bits}, double)),
+        }}",
+        usize::MAX - 1,
+    );
+    let mut eval = entry(&source);
+    let View::List(root) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let View::List(xs) = eval.observe(root.get(0).unwrap()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(xs.len(), usize::MAX);
+    assert!(matches!(
+        eval.observe(root.get(1).unwrap()),
+        Ok(View::Boolean(true))
+    ));
+    let error = eval.observe(root.get(2).unwrap()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+}

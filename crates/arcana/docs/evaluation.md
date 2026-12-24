@@ -87,6 +87,12 @@ The index argument and the element use the generation site as their origin.
 The body of a callback still runs in its own source unit.
 Concatenation combines the input shapes and reuses the member handles,
 including those for indices that have never been demanded.
+Joined lists form immutable height-balanced trees over nonempty pieces.
+An append or prepend rebuilds only a path through the tree and shares
+the remaining branches.
+Lookup follows subtree lengths in logarithmic time in the number of pieces.
+Checking the total length before each join bounds the height even if the
+same piece occurs many times in a list.
 
 ## Control and updates
 
