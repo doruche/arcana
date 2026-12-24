@@ -3,6 +3,9 @@
 This crate defines the syntax of a single source unit.
 [arcana-parser](../arcana-parser/README.md) constructs the tree and reports
 complete tokens as it reads them.
+`UnaryOp` and `BinaryOp` name the operations shared by syntax and IR.
+The parser decides grouping and distinguishes prefix negation from binary
+subtraction even though both use the same token.
 
 ## Reading syntax
 

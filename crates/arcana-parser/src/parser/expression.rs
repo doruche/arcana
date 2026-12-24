@@ -3,8 +3,7 @@ mod members;
 use arcana_diagnostics::Diagnostic;
 use arcana_source::TextRange;
 use arcana_syntax::ast::storage::{Definition, Expr, ExprKind, Field, Id};
-use arcana_syntax::ast::{BinaryOp, UnaryOp};
-use arcana_syntax::{Token, TokenKind};
+use arcana_syntax::{BinaryOp, Token, TokenKind, UnaryOp};
 
 use super::{ParseResult, Parser, operator};
 use crate::lexer::Scan;

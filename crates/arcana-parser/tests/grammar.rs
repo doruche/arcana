@@ -1,6 +1,7 @@
 use arcana_parser::Parser;
 use arcana_source::SourceText;
-use arcana_syntax::ast::{Ast, BinaryOp, ExprKind, UnaryOp};
+use arcana_syntax::ast::{Ast, ExprKind};
+use arcana_syntax::{BinaryOp, UnaryOp};
 
 fn parse(source: &SourceText) -> Ast {
     Parser::new(source).parse().unwrap()

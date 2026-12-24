@@ -1,5 +1,4 @@
-use arcana_syntax::TokenKind;
-use arcana_syntax::ast::BinaryOp;
+use arcana_syntax::{BinaryOp, TokenKind};
 
 // From loosest to tightest. A left-associative operator parses its RHS
 // starting at the next level. Lambda and else bodies include everything

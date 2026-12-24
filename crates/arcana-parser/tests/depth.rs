@@ -1,6 +1,7 @@
 use arcana_parser::Parser;
 use arcana_source::SourceText;
-use arcana_syntax::ast::{BinaryOp, ExprKind};
+use arcana_syntax::BinaryOp;
+use arcana_syntax::ast::ExprKind;
 
 #[test]
 fn long_left_associative_chains_drop_safely_on_success_and_error() {

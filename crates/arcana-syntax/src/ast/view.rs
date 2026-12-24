@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use arcana_source::TextRange;
 
-use super::{Ast, BinaryOp, UnaryOp, storage};
+use super::{Ast, storage};
+use crate::{BinaryOp, UnaryOp};
 
 /// An expression in its original source unit.
 #[derive(Clone, Copy)]

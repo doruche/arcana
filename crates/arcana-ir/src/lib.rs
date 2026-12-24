@@ -11,7 +11,7 @@ use arcana_source::{SourceText, TextRange};
 
 // Grouping has already been decided by the parser. Both representations
 // use the same vocabulary of operations.
-pub use arcana_syntax::ast::{BinaryOp, UnaryOp};
+pub use arcana_syntax::{BinaryOp, UnaryOp};
 
 /// One expression occurrence in a particular unit.
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]

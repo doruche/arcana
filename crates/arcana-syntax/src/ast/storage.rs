@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use arcana_source::{SourceText, TextRange};
 
-use super::{BinaryOp, UnaryOp};
+use crate::{BinaryOp, UnaryOp};
 
 /// The position of a syntax node in its tree.
 #[derive(Clone, Copy, Eq, PartialEq)]
