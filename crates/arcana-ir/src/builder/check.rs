@@ -2,25 +2,25 @@
 
 use arcana_source::TextRange;
 
-use crate::{BindingId, BindingKind, ExprId, ExprKind, Name, Unit};
+use crate::{BindingId, BindingKind, BindingPosition, ExprId, ExprKind, Lexical, Name, Unit};
 
-pub(super) fn structure(unit: &Unit) {
-    let mut attached = vec![false; unit.expressions.len()];
-    let mut owners = vec![None; unit.bindings.len()];
-    attached[unit.root.index()] = true;
+pub(super) fn structure(unit: &Unit) -> Lexical {
+    let mut parents = vec![None; unit.expressions.len()];
+    let mut positions = vec![None; unit.bindings.len()];
+    parents[unit.root.index()] = Some(unit.root);
 
     // Children precede their parent in storage. In reverse order, a node
     // must already be attached and all enclosing scopes must be known.
     for (index, expr) in unit.expressions.iter().enumerate().rev() {
-        assert!(attached[index], "detached IR expression");
+        assert!(parents[index].is_some(), "detached IR expression");
         let text = unit.text(&expr.range);
         assert!(!text.is_empty(), "empty IR expression range");
         let mut parts = Parts {
             unit,
             parent: ExprId::new(index),
             remaining: expr.range.clone(),
-            attached: &mut attached,
-            owners: &mut owners,
+            parents: &mut parents,
+            positions: &mut positions,
         };
         match &expr.kind {
             ExprKind::Integer | ExprKind::String(_) | ExprKind::Boolean(_) | ExprKind::Null => {},
@@ -33,7 +33,9 @@ pub(super) fn structure(unit: &Unit) {
                 );
             },
             ExprKind::Reference(id) => {
-                let owner = parts.owners[id.0].expect("reference outside its scope");
+                let owner = parts.positions[id.0]
+                    .expect("reference outside its scope")
+                    .owner;
                 assert!(
                     unit[owner].range.contains(&expr.range.start),
                     "reference outside its scope"
@@ -70,9 +72,9 @@ pub(super) fn structure(unit: &Unit) {
                 parts.child(*index);
             },
             ExprKind::Lambda { parameters, body } => {
-                for &id in parameters {
+                for (i, &id) in parameters.iter().enumerate() {
                     assert_eq!(
-                        parts.binding(id),
+                        parts.binding(id, i),
                         BindingKind::Parameter,
                         "expected parameter"
                     );
@@ -90,8 +92,8 @@ pub(super) fn structure(unit: &Unit) {
             },
             ExprKind::Where { body, definitions } => {
                 parts.child(*body);
-                for &id in definitions {
-                    let BindingKind::Definition { value } = parts.binding(id) else {
+                for (i, &id) in definitions.iter().enumerate() {
+                    let BindingKind::Definition { value } = parts.binding(id, i) else {
                         panic!("expected definition")
                     };
                     parts.child(value);
@@ -99,15 +101,41 @@ pub(super) fn structure(unit: &Unit) {
             },
         }
     }
-    assert!(owners.iter().all(Option::is_some), "detached binding");
+    let positions: Vec<_> = positions
+        .into_iter()
+        .map(|p| p.expect("detached binding"))
+        .collect();
+    let closed = closed_expressions(unit, &positions, parents);
+    Lexical { positions, closed }
+}
+
+// Children precede parents. For each subtree, only a reference to a
+// declaration outside it can have an owner later than its root. Propagate
+// the largest such index upwards in one pass, without following bindings.
+fn closed_expressions(
+    unit: &Unit,
+    positions: &[BindingPosition],
+    parents: Vec<Option<ExprId>>,
+) -> Vec<bool> {
+    let mut outermost = vec![0; parents.len()];
+    let mut closed = Vec::with_capacity(parents.len());
+    for (i, parent) in parents.into_iter().enumerate() {
+        if let ExprKind::Reference(binding) = unit.expressions[i].kind {
+            outermost[i] = positions[binding.0].owner.index();
+        }
+        closed.push(outermost[i] <= i);
+        let p = parent.expect("attached expression").index();
+        outermost[p] = outermost[p].max(outermost[i]);
+    }
+    closed
 }
 
 struct Parts<'a> {
     unit: &'a Unit,
     parent: ExprId,
     remaining: TextRange,
-    attached: &'a mut [bool],
-    owners: &'a mut [Option<ExprId>],
+    parents: &'a mut [Option<ExprId>],
+    positions: &'a mut [Option<BindingPosition>],
 }
 
 impl Parts<'_> {
@@ -125,10 +153,9 @@ impl Parts<'_> {
             "IR child must precede its parent"
         );
         assert!(
-            !self.attached[child.index()],
+            self.parents[child.index()].replace(self.parent).is_none(),
             "IR expression used more than once"
         );
-        self.attached[child.index()] = true;
         self.accept(&self.unit[child].range);
     }
 
@@ -137,9 +164,13 @@ impl Parts<'_> {
         self.accept(&name.range);
     }
 
-    fn binding(&mut self, id: BindingId) -> BindingKind {
+    fn binding(&mut self, id: BindingId, index: usize) -> BindingKind {
+        let position = BindingPosition {
+            owner: self.parent,
+            index,
+        };
         assert!(
-            self.owners[id.0].replace(self.parent).is_none(),
+            self.positions[id.0].replace(position).is_none(),
             "binding has multiple owners"
         );
         let binding = &self.unit[id];

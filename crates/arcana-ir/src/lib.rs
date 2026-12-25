@@ -58,6 +58,15 @@ pub enum BindingKind {
     Definition { value: ExprId },
 }
 
+/// A binding's position in the scope that declares it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BindingPosition {
+    /// The lambda or `where` expression introducing the binding.
+    pub owner: ExprId,
+    /// Zero-based index in its parameters or definitions, in source order.
+    pub index: usize,
+}
+
 #[derive(Debug)]
 pub struct Binding {
     pub name: Name,
@@ -136,6 +145,13 @@ pub struct Unit {
     root: ExprId,
     expressions: Vec<Expr>,
     bindings: Vec<Binding>,
+    lexical: Lexical,
+}
+
+#[derive(Default)]
+struct Lexical {
+    positions: Vec<BindingPosition>,
+    closed: Vec<bool>,
 }
 
 impl Unit {
@@ -159,6 +175,17 @@ impl Unit {
             .iter()
             .enumerate()
             .map(|(i, binding)| (BindingId(i), binding))
+    }
+
+    /// Locate a declaration independently of the builder's allocation order.
+    pub fn binding_position(&self, id: BindingId) -> BindingPosition {
+        self.lexical.positions[id.0]
+    }
+
+    /// Whether every lexical reference in this subtree has its declaration
+    /// inside the subtree. A source reference requires no lexical binding.
+    pub fn is_closed(&self, id: ExprId) -> bool {
+        self.lexical.closed[id.index()]
     }
 
     /// Retrieves the original spelling of a range from this unit.

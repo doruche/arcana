@@ -64,13 +64,14 @@ impl Builder {
                 kind: kind.expect("incomplete binding"),
             })
             .collect();
-        let unit = Unit {
+        let mut unit = Unit {
             source: self.source,
             root,
             expressions: self.expressions,
             bindings,
+            lexical: Default::default(),
         };
-        check::structure(&unit);
+        unit.lexical = check::structure(&unit);
         unit
     }
 }

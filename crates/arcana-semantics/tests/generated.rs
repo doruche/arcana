@@ -72,6 +72,7 @@ fn check(input: &str) {
     };
     let unit = analyze(&ast).unwrap_or_else(|errors| panic!("{input}: {errors:?}"));
     assert_eq!(unit.bindings().len(), declarations.len(), "{input}");
+    let mut uses = Vec::new();
     for (_, expr) in unit.expressions() {
         let ExprKind::Reference(id) = expr.kind else {
             continue;
@@ -79,14 +80,32 @@ fn check(input: &str) {
         let usage = &expr.range;
         assert!(identifiers.remove(usage), "{input} at {usage:?}");
         let name = key(usage);
-        let (_, expected) = declarations
+        let (scope, expected) = declarations
             .iter()
             .filter(|(scope, decl)| scope.contains(&usage.start) && key(decl) == name)
             .min_by_key(|(scope, _)| scope.len())
             .unwrap();
+        let location = unit.binding_position(id);
+        let owner = &unit[location.owner];
+        assert_eq!(&owner.range, scope);
+        let bindings = match &owner.kind {
+            ExprKind::Lambda { parameters, .. } => parameters,
+            ExprKind::Where { definitions, .. } => definitions,
+            _ => panic!("unexpected declaration site"),
+        };
+        assert_eq!(bindings[location.index], id);
+        uses.push((usage.start, expected.start));
         let binding = &unit[id].name;
         assert_eq!(&*binding.normalized, name, "{input} at {usage:?}");
         assert_eq!(&binding.range, expected, "{input} at {usage:?}");
+    }
+    for (id, expr) in unit.expressions() {
+        // A free reference has a use inside the expression and a
+        // declaration outside it.
+        let closed = uses.iter().all(|(usage, declaration)| {
+            !expr.range.contains(usage) || expr.range.contains(declaration)
+        });
+        assert_eq!(unit.is_closed(id), closed, "{input} at {:?}", expr.range);
     }
     assert!(identifiers.is_empty(), "{input} missing {identifiers:?}");
 }

@@ -15,6 +15,12 @@ Keep it with that unit, since the same index can mean something different in
 another unit or after a source edit.
 `expressions()` and `bindings()` enumerate each table once.
 Their iteration order has no evaluation semantics.
+`binding_position(id)` gives the owning lambda or `where` expression and
+the declaration's position in its parameter or definition list.
+`is_closed(expr)` determines whether an expression needs any enclosing
+lexical bindings, including references inside nested functions.
+Even a closed expression can demand a source reference or create a fresh
+Arcanum on each evaluation.
 
 ```rust
 use arcana_ir::{BindingKind, ExprId, ExprKind, Unit};

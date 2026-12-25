@@ -27,6 +27,11 @@ fn recursive_definitions_can_refer_to_their_own_declaration() {
     assert_eq!(unit[x].kind, BindingKind::Definition { value });
     assert_eq!(unit.bindings().len(), 1);
     assert_eq!(unit.expressions().len(), 3);
+    assert!(unit.is_closed(root));
+    assert!(!unit.is_closed(value));
+    assert!(!unit.is_closed(body));
+    assert_eq!(unit.binding_position(x).owner, root);
+    assert_eq!(unit.binding_position(x).index, 0);
 }
 
 #[test]
@@ -121,4 +126,57 @@ fn a_shared_binding_does_not_allow_shared_expression_occurrences() {
         },
     );
     builder.finish(root);
+}
+
+#[test]
+fn positions_and_free_references_are_independent_of_emission_order() {
+    let mut builder = Builder::new(&SourceText::new("|x,y| [|z| x, y, |w| w]"));
+    let mut param = |name: &str, i| {
+        let id = builder.declare(Name {
+            normalized: name.into(),
+            range: i..i + 1,
+        });
+        builder.bind(id, BindingKind::Parameter);
+        id
+    };
+    let y = param("y", 3);
+    let w = param("w", 18);
+    let z = param("z", 8);
+    let x = param("x", 1);
+
+    let read_w = builder.expression(21..22, ExprKind::Reference(w));
+    let read_x = builder.expression(11..12, ExprKind::Reference(x));
+    let read_y = builder.expression(14..15, ExprKind::Reference(y));
+    let inner = builder.expression(
+        17..22,
+        ExprKind::Lambda {
+            parameters: vec![w],
+            body: read_w,
+        },
+    );
+    let capture = builder.expression(
+        7..12,
+        ExprKind::Lambda {
+            parameters: vec![z],
+            body: read_x,
+        },
+    );
+    let body = builder.expression(6..23, ExprKind::List(vec![capture, read_y, inner]));
+    let outer = builder.expression(
+        0..23,
+        ExprKind::Lambda {
+            parameters: vec![x, y],
+            body,
+        },
+    );
+    let unit = builder.finish(outer);
+    for (id, owner, index) in [(x, outer, 0), (y, outer, 1), (z, capture, 0), (w, inner, 0)] {
+        let p = unit.binding_position(id);
+        assert_eq!((p.owner, p.index), (owner, index));
+    }
+    assert!(unit.is_closed(outer));
+    assert!(unit.is_closed(inner));
+    for expr in [capture, body, read_w, read_x, read_y] {
+        assert!(!unit.is_closed(expr));
+    }
 }
