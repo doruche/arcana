@@ -188,10 +188,7 @@ impl Machine<'_> {
                         (field.name.normalized.clone(), value)
                     })
                     .collect();
-                Return(Data::Record(Record {
-                    id: self.heap.collection_id(),
-                    fields,
-                }))
+                Return(Data::Record(Record::new(self.heap.collection_id(), fields)))
             },
             ExprKind::List(items) => {
                 let items = items

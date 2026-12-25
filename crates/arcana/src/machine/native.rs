@@ -192,10 +192,9 @@ impl Machine<'_> {
         }
         Return(match scan.output {
             Output::Lists(parts) => Data::List(parts.finish(self.heap.collection_id())),
-            Output::Fields { fields, .. } => Data::Record(Record {
-                id: self.heap.collection_id(),
-                fields: fields.into(),
-            }),
+            Output::Fields { fields, .. } => {
+                Data::Record(Record::new(self.heap.collection_id(), fields.into()))
+            },
             Output::Strings(text) | Output::Points(text) => Data::String(text.into()),
         })
     }

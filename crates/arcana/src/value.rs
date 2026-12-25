@@ -1,14 +1,19 @@
 //! Internal results and the one-layer projections exposed to consumers.
 //! Only the evaluator can inspect closures.
 
+use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use arcana_resolver::Native;
 use arcana_semantics::normalize_name;
 
 use crate::heap::{CollectionId, Owner, Thunk};
 use crate::{List, Number, Value};
+
+#[cfg(test)]
+mod tests;
 
 /// Native unit identities are already values. They need neither a synthetic
 /// IR site nor a closure environment.
@@ -95,14 +100,41 @@ impl View {
     }
 }
 
+// A few lookups cost less than hashing every name in a wide record.
+// The counter is a hint shared by aliases. OnceLock publishes the index.
+// Store only positions so that indexing creates no new heap edges.
+#[derive(Default)]
+struct FieldIndex {
+    scans: AtomicUsize,
+    positions: OnceLock<HashMap<Arc<str>, usize>>,
+}
+
 /// Fields in construction order. Reading the names or handles demands no field.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Record {
-    pub(crate) id: CollectionId,
+    id: CollectionId,
     pub(crate) fields: Arc<[(Arc<str>, Value)]>,
+    index: Option<Arc<FieldIndex>>,
+}
+
+impl fmt::Debug for Record {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Record")
+            .field("id", &self.id)
+            .field("fields", &self.fields)
+            .finish()
+    }
 }
 
 impl Record {
+    pub(crate) fn new(id: CollectionId, fields: Arc<[(Arc<str>, Value)]>) -> Self {
+        // Small records, including each {name, value} pair made by
+        // record.entries, need no additional allocation.
+        const LINEAR_LIMIT: usize = 16;
+        let index = (fields.len() > LINEAR_LIMIT).then(Default::default);
+        Self { id, fields, index }
+    }
+
     /// Returns a traversal key without demanding any member.
     pub fn id(&self) -> CollectionId {
         self.id
@@ -119,8 +151,23 @@ impl Record {
     }
 
     /// Looks up a field using the same NFC comparison as an Arcana selector.
+    /// Repeated lookups in large records share an index across clones.
     pub fn get(&self, name: &str) -> Option<Value> {
+        const INITIAL_SCANS: usize = 8;
         let key = normalize_name(name);
+        if let Some(index) = &self.index
+            && (index.positions.get().is_some()
+                || index.scans.fetch_add(1, Ordering::Relaxed) >= INITIAL_SCANS)
+        {
+            let positions = index.positions.get_or_init(|| {
+                self.fields
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (name, _))| (name.clone(), i))
+                    .collect()
+            });
+            return positions.get(key.as_ref()).map(|&i| self.fields[i].1);
+        }
         self.iter()
             .find(|(name, _)| *name == key)
             .map(|(_, value)| value)

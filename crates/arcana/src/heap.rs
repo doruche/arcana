@@ -249,10 +249,10 @@ impl Heap {
             Generator::Entries(record) => {
                 let (key, value) = record.fields[index].clone();
                 let name = self.ready(site, Data::String(key));
-                State::Ready(Ok(Data::Record(Record {
-                    id: self.collection_id(),
-                    fields: Arc::from([("name".into(), name), ("value".into(), value)]),
-                })))
+                State::Ready(Ok(Data::Record(Record::new(
+                    self.collection_id(),
+                    Arc::from([("name".into(), name), ("value".into(), value)]),
+                ))))
             },
         };
         let position = self.cells.len();
