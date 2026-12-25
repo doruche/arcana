@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
+use super::table::Marks;
 use super::{
     Cell, CollectionId, Env, Generated, Generator, GeneratorId, Heap, Location, Scope, State, Task,
     Thunk, Update, Value,
@@ -41,9 +42,9 @@ enum Work {
 }
 
 pub(crate) struct Marker {
-    cells: Vec<bool>,
-    scopes: Vec<bool>,
-    generators: Vec<bool>,
+    cells: Marks,
+    scopes: Marks,
+    generators: Marks,
     pending: Vec<Work>,
     records: HashSet<CollectionId>,
     pieces: HashSet<*const ()>,
@@ -62,13 +63,12 @@ impl Marker {
     }
 
     fn mark(&mut self, work: Work) {
-        let seen = match work {
-            Work::Cell(i) => &mut self.cells[i],
-            Work::Scope(i) => &mut self.scopes[i],
-            Work::Generator(i) => &mut self.generators[i],
+        let fresh = match work {
+            Work::Cell(i) => self.cells.insert(i),
+            Work::Scope(i) => self.scopes.insert(i),
+            Work::Generator(i) => self.generators.insert(i),
         };
-        if !*seen {
-            *seen = true;
+        if fresh {
             self.pending.push(work);
         }
     }
@@ -81,6 +81,12 @@ impl Marker {
     // marker is used at each collection. These keys never get dereferenced.
     pub(crate) fn first_piece<T: ?Sized>(&mut self, piece: &std::sync::Arc<T>) -> bool {
         self.pieces.insert(std::sync::Arc::as_ptr(piece).cast())
+    }
+
+    fn sweep(self, heap: &mut Heap) {
+        heap.cells.sweep(self.cells);
+        heap.scopes.sweep(self.scopes);
+        heap.generators.sweep(self.generators);
     }
 
     fn drain(&mut self, heap: &Heap) {
@@ -128,10 +134,7 @@ impl Heap {
         active(&mut marker);
         marker.drain(self);
 
-        self.cells.sweep(&marker.cells);
-        self.scopes.sweep(&marker.scopes);
-        self.generators.sweep(&marker.generators);
-        drop(marker);
+        marker.sweep(self);
 
         let live = self.size().total();
         self.remaining = live.max(MIN_INTERVAL);

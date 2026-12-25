@@ -64,6 +64,12 @@ collection, including unfinished concatenations.
 Never iterate a generated range just to mark it.
 Records likewise need only one visit per construction.
 
+The [slot tables](../src/heap/table.rs) keep an occupancy bitmap.
+A sweep compares it to the new marks one word at a time and drops only
+newly dead objects.
+A high surviving slot can keep the table wide without requiring each
+sweep to access every empty slot.
+
 ## Scheduling and measurement
 
 Automatic collection runs after an allocation interval sized from the last
