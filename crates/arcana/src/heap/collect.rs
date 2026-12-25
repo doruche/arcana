@@ -8,8 +8,7 @@ use std::time::Instant;
 
 use super::table::Marks;
 use super::{
-    Cell, CollectionId, Env, Generated, Generator, GeneratorId, Heap, Location, State, Task, Thunk,
-    Update, Value,
+    Cell, Env, Generated, Generator, GeneratorId, Heap, Location, State, Task, Thunk, Update, Value,
 };
 use crate::statistics::HeapSize;
 
@@ -65,7 +64,6 @@ pub(crate) struct Marker {
     pending: Vec<Work>,
     scans: usize,
     buffer_bytes: usize,
-    records: HashSet<CollectionId>,
     shared: HashSet<*const ()>,
 }
 
@@ -78,7 +76,6 @@ impl Marker {
             pending: Vec::new(),
             scans: 0,
             buffer_bytes: 0,
-            records: HashSet::new(),
             shared: HashSet::new(),
         }
     }
@@ -93,10 +90,6 @@ impl Marker {
         if fresh {
             self.pending.push(work);
         }
-    }
-
-    pub(crate) fn first_record(&mut self, id: CollectionId) -> bool {
-        self.records.insert(id)
     }
 
     // Arc backing stores stay alive for the whole mark phase. A fresh

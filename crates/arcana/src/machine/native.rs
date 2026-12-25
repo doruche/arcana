@@ -1,6 +1,7 @@
 //! Native units supply functions. Each demand they make resumes on the
 //! interpreter stack, so it participates in sharing, cancellation and errors.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -182,7 +183,15 @@ impl Machine<'_> {
                 format!("invalid field name {name:?} at entry {}", scan.index),
             ));
         }
-        let name: Arc<str> = identifier::normalize(&name).into();
+        // A field can reuse an existing, arbitrarily long string. Only
+        // a changed spelling needs a new retained allocation.
+        let name = match identifier::normalize(&name) {
+            Cow::Owned(normalized) if normalized != name.as_ref() => {
+                self.heap.allocated_buffer(normalized.len());
+                Arc::from(normalized)
+            },
+            _ => name,
+        };
         if !names.insert(name.clone()) {
             return Err(self.units.error(
                 site,
@@ -344,12 +353,8 @@ impl Trace for Scan {
         input.trace(marker);
         match output {
             Output::Lists(parts) => parts.trace(marker),
-            Output::Fields { fields, names: _ } => {
-                for (_, value) in fields {
-                    value.trace(marker);
-                }
-            },
-            Output::Strings(_) | Output::Points(_) => {},
+            Output::Fields { fields, names: _ } => fields.trace(marker),
+            Output::Strings(text) | Output::Points(text) => marker.buffer(text.len()),
         }
     }
 }

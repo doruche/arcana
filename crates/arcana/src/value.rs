@@ -260,11 +260,18 @@ impl Trace for Data {
 
 impl Trace for Record {
     fn trace(&self, marker: &mut Marker) {
-        if marker.first_record(self.id) {
-            marker.buffer(size_of_val(&*self.fields));
-            for (_, value) in self.iter() {
-                value.trace(marker);
-            }
+        if marker.first_visit(&self.fields) {
+            self.fields.trace(marker);
+        }
+    }
+}
+
+impl Trace for [(Arc<str>, Value)] {
+    fn trace(&self, marker: &mut Marker) {
+        marker.buffer(size_of_val(self));
+        for (name, value) in self {
+            marker.scalar(name, name.len());
+            value.trace(marker);
         }
     }
 }

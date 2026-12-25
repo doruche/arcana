@@ -48,3 +48,32 @@ fn small_records_do_not_allocate_an_index() {
     }
     assert!(record.index.is_none());
 }
+
+#[test]
+fn constructing_fields_reuses_names_that_are_already_normalized() {
+    use crate::evaluate_with;
+    use arcana_project::Projects;
+    use std::sync::Arc;
+
+    for name in ["field", "déjà"] {
+        let mut eval = evaluate_with(
+            format!(
+                r#"[key, <core/record.arc>.from_entries([{{ name: key, value: 1/0 }}])]
+                where {{ key = "{name}" }}"#
+            ),
+            ".",
+            Projects::default(),
+        )
+        .unwrap();
+        let View::List(items) = eval.observe(eval.root()).unwrap() else {
+            panic!()
+        };
+        let View::String(key) = eval.observe(items.get(0).unwrap()).unwrap() else {
+            panic!()
+        };
+        let View::Record(record) = eval.observe(items.get(1).unwrap()).unwrap() else {
+            panic!()
+        };
+        assert!(Arc::ptr_eq(&key, &record.fields[0].0));
+    }
+}

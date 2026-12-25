@@ -217,3 +217,23 @@ fn a_pending_write_does_not_pin_an_unshared_argument() {
     assert!(stats.peak_objects < 10_000, "{stats:?}");
     check_accounting(&eval);
 }
+
+#[test]
+fn dynamically_normalized_names_contribute_to_buffer_pressure() {
+    let source = format!(
+        r#"go(40) where {{
+            go = |i| if i == 0 then true
+                else if r.has(r.from_entries([entry]), "other") then false
+                else go(i-1),
+            r = <core/record.arc>,
+            entry = {{ name: "{}e\u{{301}}", value: 1/0 }},
+        }}"#,
+        "a".repeat(32768)
+    );
+    let mut eval = evaluate_with(source, ".", Projects::default()).unwrap();
+    assert!(matches!(eval.observe(eval.root()), Ok(View::Boolean(true))));
+    let stats = eval.statistics();
+    assert!(stats.cells_allocated < 1024);
+    assert!(stats.collections > 1, "{stats:?}");
+    check_accounting(&eval);
+}

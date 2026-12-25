@@ -158,9 +158,8 @@ impl Trace for Comparison {
                     b.trace(marker);
                 },
                 Members::Records(a, b) => {
-                    for (_, value) in a.iter().chain(b) {
-                        value.trace(marker);
-                    }
+                    a.trace(marker);
+                    b.trace(marker);
                 },
             }
         }
