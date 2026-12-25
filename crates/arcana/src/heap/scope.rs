@@ -32,6 +32,13 @@ impl Bindings {
         }
     }
 
+    fn buffer_bytes(&self) -> usize {
+        match self {
+            Self::One(_) => 0,
+            Self::Many(values) => size_of_val(values.as_ref()),
+        }
+    }
+
     fn values(&self) -> &[Value] {
         match self {
             Self::One(value) => std::slice::from_ref(value),
@@ -95,6 +102,7 @@ impl Heap {
     fn scope(&mut self, owner: Thunk, bindings: Bindings) -> NonZeroUsize {
         self.remaining.objects = self.remaining.objects.saturating_sub(1);
         self.statistics.scopes_allocated += 1;
+        self.allocated_buffer(bindings.buffer_bytes());
         let index = self.scopes.insert(Scope {
             parent: owner.env,
             owner: owner.site.expr,
@@ -128,6 +136,7 @@ impl Heap {
             };
             self.suspend(thunk.capture(units))
         }));
+        self.allocated_buffer(bindings.buffer_bytes());
         self.scopes[index.get() - 1].bindings = bindings;
         env
     }
@@ -141,6 +150,7 @@ impl Trace for Scope {
             bindings,
         } = self;
         parent.trace(marker);
+        marker.buffer(bindings.buffer_bytes());
         for value in bindings.values() {
             value.trace(marker);
         }

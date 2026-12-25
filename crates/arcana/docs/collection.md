@@ -85,7 +85,7 @@ sweep to access every empty slot.
 Automatic collection runs when either the object allowance or the
 estimated buffer allowance is exhausted.
 The second counter covers Unicode scalar arrays, constructed strings,
-number digits, normalized field names and member arrays.
+number digits, normalized field names, binding arrays and member arrays.
 A generated length alone costs no buffer space.
 The counters guide scheduling and give no bound on process memory.
 

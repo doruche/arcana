@@ -237,3 +237,23 @@ fn dynamically_normalized_names_contribute_to_buffer_pressure() {
     assert!(stats.collections > 1, "{stats:?}");
     check_accounting(&eval);
 }
+
+#[test]
+fn wide_argument_lists_account_for_storage_even_when_all_arguments_alias() {
+    // The wide call needs an array but creates no cells for the aliases.
+    let names: String = (0..1024).map(|i| format!(", p{i}")).collect();
+    let source = format!(
+        "go(80) where {{
+            go = |i| if i == 0 then true else next(i-1{}),
+            next = |i{names}| go(i),
+            x = 1/0,
+        }}",
+        ", x".repeat(1024)
+    );
+    let mut eval = evaluate(source).unwrap();
+    assert!(matches!(eval.observe(eval.root()), Ok(View::Boolean(true))));
+    let stats = eval.statistics();
+    assert!(stats.cells_allocated < 1024);
+    assert!(stats.collections > 1, "{stats:?}");
+    check_accounting(&eval);
+}
