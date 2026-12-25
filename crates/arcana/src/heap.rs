@@ -320,6 +320,13 @@ impl Heap {
         }
     }
 
+    // Generated elements share their generation site's location but do
+    // not evaluate that source expression again.
+    pub fn expression_site(&self, update: &Update) -> Option<Site> {
+        let cell = &self.cells[update.0];
+        matches!(cell.state, State::Evaluating(Task::Expression(_))).then_some(cell.site)
+    }
+
     pub fn complete(&mut self, Update(position): Update, result: Result<Data, Error>) {
         let cell = &mut self.cells[position];
         debug_assert!(matches!(cell.state, State::Evaluating(_)));

@@ -60,6 +60,49 @@ fn explicit_errors_preserve_the_message_and_identify_the_caller() {
 }
 
 #[test]
+fn a_delayed_model_call_keeps_its_site_separate_from_its_callers() {
+    let files = Files::new();
+    let mut eval = model(
+        &files,
+        r#"[read(100), bad, core.list.generate(1, leg)[0], leg()] where {
+            read = |n| if n == 0 then bad else read(n - 1),
+            bad = leg(0),
+            leg = |n| core.require(n > 0, "bad distance", true),
+        }"#,
+    );
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let main = files.path("main.arc").canonicalize().unwrap();
+    let calls = [
+        "read(100)",
+        "leg(0)",
+        r#"core.require(n > 0, "bad distance", true)"#,
+    ];
+    // The generated element evaluates the body of leg, without running
+    // the source call to generate again.
+    for i in [0, 1, 0, 2] {
+        let error = eval.observe(items.get(i).unwrap()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ExplicitError);
+        let sites: Vec<_> = error
+            .context()
+            .map(|frame| {
+                assert_eq!(frame.path(), Some(main.as_path()));
+                frame
+                    .source_text()
+                    .slice(frame.note().range.clone())
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(sites, calls[i..]);
+    }
+    // No extra note when the call already has the primary diagnostic.
+    let error = eval.observe(items.get(3).unwrap()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::ArityMismatch);
+    assert_eq!(error.context().count(), 0);
+}
+
+#[test]
 fn library_preconditions_fail_before_unused_values() {
     for (expression, message) in [
         ("core.list.first([])", "nonempty list"),

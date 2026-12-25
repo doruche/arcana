@@ -167,6 +167,11 @@ It also records calls and demands that cross unit boundaries, such as a
 function body reading a delayed argument from its caller.
 A successful return discards the frame.
 On failure each context frame prepends a note as the machine unwinds.
+An update for a delayed call also records the call site unless it is
+already the primary diagnostic or the next note.
+This identifies a failing model constructor such as `leg(cove, 0)` even
+if its precondition calls `core.require` in another unit.
+Using the existing update keeps local tail calls free of extra frames.
 Each update saves the path accumulated so far, before any outer request
 adds its own location.
 

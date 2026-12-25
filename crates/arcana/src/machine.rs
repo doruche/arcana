@@ -79,7 +79,16 @@ impl Machine<'_> {
         // Only after its update do we attach the requesting unit's context.
         while let Some(frame) = self.stack.pop() {
             match frame {
-                Frame::Update(update) => self.heap.complete(update, Err(error.clone())),
+                Frame::Update(update) => {
+                    // Recover the delayed call at this sharing boundary
+                    // without retaining a frame per local tail call.
+                    if let Some(site) = self.heap.expression_site(&update)
+                        && matches!(self.units[site].kind, ExprKind::Call { .. })
+                    {
+                        error = self.units.delayed_call(error, site);
+                    }
+                    self.heap.complete(update, Err(error.clone()));
+                },
                 Frame::Context(site, message) => error = self.units.context(error, site, message),
                 Frame::CompareLeft(comparison, _) | Frame::CompareRight(comparison, _) => {
                     error = comparison.context(self.units, error);

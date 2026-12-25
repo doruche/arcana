@@ -161,6 +161,22 @@ impl Units {
         }
     }
 
+    pub fn delayed_call(&self, error: Error, site: Site) -> Error {
+        let at = self.origin(site);
+        // A cross-unit call already has a context frame. Other failures
+        // (e.g. arity errors) point to the call itself.
+        if error
+            .context()
+            .next()
+            .is_some_and(|c| c.path() == at.path() && c.note().range == at.range)
+            || (error.path() == at.path()
+                && error.diagnostics().iter().any(|d| d.range == at.range))
+        {
+            return error;
+        }
+        self.context(error, site, "while evaluating this call")
+    }
+
     pub fn context(&self, error: Error, site: Site, message: impl Into<String>) -> Error {
         let source = &self.loaded[site.unit.0];
         error.with_context(
