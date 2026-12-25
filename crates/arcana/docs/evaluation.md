@@ -159,14 +159,22 @@ On success the machine completes the cell before resuming the surrounding
 operation, and on failure it completes each pending update as it unwinds.
 A completed observation leaves no cell evaluating.
 
-For `observe_with_budget` each control step consumes one unit of a budget
-supplied by the consumer.
-If it runs out, the machine cancels pending updates by restoring their
-cells to `Suspended` with the original tasks.
+For `observe_with_budget` the machine [estimates work](../src/machine/budget.rs)
+before each transition.
+Every step consumes at least one unit.
+Constructing wide collections, copying large strings, converting Unicode
+scalars and working with large integers can consume more.
+The estimates use existing lengths and digit counts.
+Inspecting the shape of a generated list remains cheap regardless of its
+logical length.
+
+If the next step exceeds the remaining budget, the machine exhausts the
+budget and cancels pending updates.
+It restores their surviving cells to `Suspended` with the original tasks.
 A retry starts those computations afresh.
 Completed cells and file lookups remain shared.
-The budget limits interpreter transitions only.
-A single transition can load a file or operate on a large integer.
+The estimates give no hard time or memory bound.
+A single transition can still load a file or perform expensive arithmetic.
 
 For example, consider `b where { b = arcanum (decipher b) }`.
 

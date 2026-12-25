@@ -263,3 +263,31 @@ fn exceeding_a_traversal_limit_cannot_print_a_successful_partial_report() {
     assert!(out.contains("1 passed"));
     assert!(err.is_empty());
 }
+
+#[test]
+fn a_preview_abandons_exponential_growth_and_keeps_other_details() {
+    let dir = tempdir().unwrap();
+    fs::write(
+        dir.path().join("suite"),
+        r#"{
+            first: test.equal([1, grow(22)], [2, null]),
+            second: test.equal([1, square(17)], [3, true]),
+            other: test.assert(true),
+        } where {
+            test = <test/main.arc>,
+            grow = |n| if n == 0 then "a" else (cat([x,x]) where { x = grow(n-1) }),
+            cat = <core/string.arc>.concat,
+            square = |n| if n == 0 then 2 else (x * x where { x = square(n-1) }),
+        }"#,
+    )
+    .unwrap();
+    let (out, err) = run(dir.path(), &["test", "suite"], 1);
+    assert_eq!(out, "PASS     other\n1 passed, 2 failed\n");
+    assert_eq!(
+        err.matches("actual    [1, <step limit>]").count(),
+        2,
+        "{err}"
+    );
+    assert!(err.contains("expected  [2, null]"), "{err}");
+    assert!(err.contains("expected  [3, true]"), "{err}");
+}

@@ -169,13 +169,15 @@ impl Evaluation {
         Ok(self.demand(value, None)?.expect("unlimited observation"))
     }
 
-    /// Like [`Self::observe`], consuming up to `*steps` interpreter transitions.
-    /// The remaining budget can be shared across multiple observations.
+    /// Like [`Self::observe`], with a work budget shared across observations.
+    /// Each interpreter transition costs at least one unit. Large operations
+    /// such as copying strings or multiplying large integers can cost more.
     /// Returns `Ok(None)` if the budget runs out before a result is available.
     /// This leaves unfinished computations retryable and retains completed work.
     ///
-    /// Useful for optional diagnostics. Step counts are implementation details
-    /// and do not bound elapsed time, allocation, arithmetic or file I/O.
+    /// Useful for optional diagnostics. Costs are implementation details
+    /// and give no hard bound on elapsed time, memory or file I/O.
+    /// [`Statistics::steps`] still counts actual interpreter transitions.
     ///
     /// ```
     /// let mut eval = arcana::evaluate("f() where { f = || f() }")?;
@@ -187,9 +189,9 @@ impl Evaluation {
     pub fn observe_with_budget(
         &mut self,
         value: Value,
-        steps: &mut usize,
+        remaining: &mut usize,
     ) -> Result<Option<View>, Error> {
-        self.demand(value, Some(steps))
+        self.demand(value, Some(remaining))
     }
 
     fn demand(&mut self, value: Value, budget: Option<&mut usize>) -> Result<Option<View>, Error> {

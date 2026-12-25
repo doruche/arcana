@@ -1,6 +1,7 @@
 //! One observation runs an explicit stack of demands and continuations.
 //! The stack is local to this request. The heap survives success and failure.
 
+mod budget;
 mod call;
 mod equality;
 mod native;
@@ -108,17 +109,16 @@ impl Machine<'_> {
         loop {
             let stats = &mut self.heap.statistics;
             stats.peak_stack_depth = stats.peak_stack_depth.max(self.stack.len());
-            if let Some(steps) = budget.as_deref_mut() {
-                if *steps == 0 {
-                    // Exhaustion is a consumer decision. Never cache it as a failure.
-                    while let Some(frame) = self.stack.pop() {
-                        if let Frame::Update(update) = frame {
-                            self.heap.cancel(update);
-                        }
+            if let Some(remaining) = budget.as_deref_mut()
+                && !budget::spend(remaining, self.units, &next, self.stack.last())
+            {
+                // Exhaustion is a consumer decision. Never cache it as a failure.
+                while let Some(frame) = self.stack.pop() {
+                    if let Frame::Update(update) = frame {
+                        self.heap.cancel(update);
                     }
-                    return Ok(None);
                 }
-                *steps -= 1;
+                return Ok(None);
             }
             // No Rust local holds an unregistered temporary across this
             // boundary. Never collect in the middle of a transition.

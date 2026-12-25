@@ -103,7 +103,8 @@ Start a fresh evaluation to reload files.
 
 An observation can diverge.
 For optional work such as a diagnostic preview, use `observe_with_budget`
-to bound the number of interpreter steps and retry unfinished work later.
+to limit interpreter work and retry unfinished computations later.
+Large operations can consume multiple budget units in one step.
 A step can still perform expensive arithmetic or file I/O.
 Automatic garbage collection reclaims unreachable computations.
 All returned handles remain valid in the same evaluation.
@@ -142,4 +143,4 @@ assert_eq!(stats.heap.scopes, 0);
 Use `set_collection_policy` to compare the default automatic policy with
 `CollectionPolicy::Disabled` or, for small inputs, `CollectionPolicy::Stress`.
 Stress mode collects before every interpreter transition.
-The policy has no effect on the interpreter step budget.
+The policy has no effect on the observation budget.

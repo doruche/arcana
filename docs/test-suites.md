@@ -159,7 +159,11 @@ you capture the annotated presentation with `arcana test --color always`.
 
 The CLI finishes judgment before inspecting optional fields on failed cases.
 An error while reading a detail leaves the original failure intact.
-Previews limit interpreter steps, depth, member count and text length.
+Previews limit interpreter work, depth, member count and text length.
+A single step such as copying a large string can consume multiple units
+of the [observation budget](../crates/arcana/docs/evaluation.md#control-and-updates).
+If a detail exceeds its allowance, the CLI prints `<step limit>` and can
+still show the remaining fields.
 Arcanums receive local numbers within one failure so that repeated
 identities are visible without opening their payloads.
 

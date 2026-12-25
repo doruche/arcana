@@ -48,4 +48,4 @@ Open `target/doc/arcana/index.html` for the observation API.
   [Garbage collection](../crates/arcana/docs/collection.md) reclaims
   unreachable computations between interpreter transitions.
   Ordinary demands can diverge.
-  An optional interpreter step budget leaves time and memory unbounded.
+  The optional work budget gives no hard time or memory bound.

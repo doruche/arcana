@@ -22,7 +22,7 @@ pub(super) fn write(
     let mut preview = Preview {
         eval,
         nodes: 64,
-        steps: 8192,
+        work: 8192,
         active: HashSet::new(),
         identities: HashMap::new(),
     };
@@ -78,7 +78,7 @@ fn shorten(text: &str) -> String {
 struct Preview<'a> {
     eval: &'a mut Evaluation,
     nodes: usize,
-    steps: usize,
+    work: usize,
     active: HashSet<CollectionId>,
     identities: HashMap<Identity, usize>,
 }
@@ -89,11 +89,12 @@ impl Preview<'_> {
             return Err("…".into());
         }
         self.nodes -= 1;
-        // Leave room for other fields if this one diverges.
-        let allowance = self.steps.min(1024);
+        // Reserve work for other fields if this one diverges or attempts
+        // an expensive operation solely for display.
+        let allowance = self.work.min(1024);
         let mut remaining = allowance;
         let result = self.eval.observe_with_budget(value, &mut remaining);
-        self.steps -= allowance - remaining;
+        self.work -= allowance - remaining;
         match result {
             Ok(Some(view)) => Ok(view),
             Ok(None) => Err("<step limit>".into()),

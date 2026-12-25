@@ -163,7 +163,7 @@ The cause of a runtime error can belong to a different file.
 
 Only after the runner returns does the CLI request optional information
 about failed checks.
-These extra observations share a step budget per failure.
+These extra observations share a work budget per failure.
 [Interrupted demands](../crates/arcana/docs/evaluation.md#control-and-updates)
 leave pending cells retryable, preserving other observations.
 

@@ -86,7 +86,7 @@ Cargo runs the Rust tests and documentation examples.
 | Library errors and callback origins | [Toolchain libraries](../crates/arcana/tests/units/libraries.rs) |
 | Files and cross-unit errors | [Loading](../crates/arcana/tests/units/main.rs) · [Demand paths](../crates/arcana/tests/units/context.rs) |
 | Garbage collection | [Heap accounting and reuse](../crates/arcana/tests/collection.rs) · [Stress and sharing](../crates/arcana/tests/gc_semantics.rs) |
-| Optional observations and retries | [Step budgets](../crates/arcana/tests/budget.rs) |
+| Optional observations and retries | [Observation budgets](../crates/arcana/tests/budget.rs) |
 | Suite traversal and Boolean checks | [Test runner](../crates/arcana-test/tests/runner.rs) |
 | New projects and test reporting | [Templates](../crates/arcana-cli/tests/new.rs) · [Test command](../crates/arcana-cli/tests/test_command.rs) |
 | Command output and exit status | [CLI driver](../crates/arcana-cli/tests/driver.rs) · [Project commands](../crates/arcana-cli/tests/projects.rs) |

@@ -297,6 +297,19 @@ impl Machine<'_> {
     }
 }
 
+impl Step {
+    // Estimate work before accepting a string. Converting UTF-8 to a
+    // random-access scalar buffer may require a char per input byte.
+    pub(super) fn string_work(&self, bytes: usize) -> usize {
+        match self {
+            Self::CodePoints => bytes.saturating_mul(size_of::<char>()),
+            Self::Member(scan) if matches!(scan.output, Output::Strings(_)) => bytes,
+            Self::Error | Self::Name(..) | Self::Lookup { .. } => bytes,
+            _ => 0,
+        }
+    }
+}
+
 impl Trace for Step {
     fn trace(&self, marker: &mut Marker) {
         match self {
