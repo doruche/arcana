@@ -17,6 +17,8 @@ across four projects.
 
 [Architecture](architecture.md) traces the data shared between crates.
 [Testing](testing.md) lists the workspace checks and where to add tests.
+[Runtime and library questions](open-questions.md) connects measurements
+to open design choices in the evaluator, core and std.
 The [language reference](../reference/README.md) defines program behavior.
 
 ## Workspace

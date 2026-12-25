@@ -142,3 +142,5 @@ the entry.
 Use an OS profiler for peak resident memory.
 The interpreter counts allocations of logical objects, not their byte sizes.
 Compare medians across repeated runs with the same profile and platform.
+See [measurements across runtime revisions](open-questions.md#measurements)
+for an example with automatic collection enabled and disabled.
