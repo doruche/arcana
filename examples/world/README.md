@@ -43,6 +43,8 @@ and terminates even though each crew member points back to the station.
 
 The consistency checks verify that return crossings have the same lengths
 and that the crew and fleet agree about their station.
+They also check that the named crew and launches refer to the same Arcanums
+as the station's roster and fleet, regardless of order.
 Run the suite from the workspace root.
 
 ```sh

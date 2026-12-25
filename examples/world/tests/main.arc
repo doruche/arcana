@@ -20,6 +20,14 @@
             (decipher slot.member).station == world.station)),
         fleet: test.assert(list.all(station.fleet, |boat|
             (decipher boat).station == world.station)),
+        named_crew: test.assert(same_entities(
+            core.record.values(world.crew),
+            list.map(station.roster, |slot| slot.member),
+        )),
+        named_launches: test.assert(same_entities(
+            core.record.values(world.launches),
+            station.fleet,
+        )),
     },
     references: {
         coordinator: test.equal(list.map(mei_links, |link| link.path), [
@@ -42,6 +50,10 @@
     docks = world.docks,
     all_docks = core.record.values(docks),
     station = decipher world.station,
+    same_entities = |named, members|
+        list.length(named) == list.length(members)
+        and list.all(named, |entity| list.contains(members, entity))
+        and list.all(members, |entity| list.contains(named, entity)),
     backup = arcanum { station: world.station, range: 11 },
     swift_destinations = |dock|
         dispatch.destinations(dock, (decipher world.launches.swift).range),
