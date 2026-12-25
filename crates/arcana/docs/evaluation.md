@@ -2,8 +2,10 @@
 
 The [library](../README.md) retains one heap and one
 [unit table](source-units.md) per evaluation.
-Each observation runs a [machine](../src/machine.rs) with a fresh control
-stack and the same retained state.
+Each observation runs a [machine](../src/machine.rs) with an empty
+control stack and the same retained state.
+Success, failure and interruption all empty the stack.
+Its backing array stays available to later observations.
 See the [language rules](../../../reference/dynamic-semantics.md).
 
 ## Code, computations and results

@@ -8,7 +8,7 @@
 pub struct Statistics {
     /// Interpreter transitions across all observations, including retries.
     pub steps: u64,
-    /// Largest pending continuation stack, in frames.
+    /// Largest pending continuation stack, in frames. Stack storage is reused.
     pub peak_stack_depth: usize,
     /// Cells allocated, including roots and materialized generated elements.
     pub cells_allocated: u64,

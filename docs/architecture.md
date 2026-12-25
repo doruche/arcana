@@ -103,7 +103,7 @@ retains the caller's environment and unit.
 Arcana source composes computations and invokes functions.
 The consumer chooses which existing handles to observe.
 Each observation runs an [interpreter](../crates/arcana/docs/evaluation.md)
-over the checked IR with a fresh control stack.
+over the checked IR with an empty control stack.
 The evaluation shares a heap across observations.
 Its [collector](../crates/arcana/docs/collection.md) preserves completed
 values and failures for reachable computations, including every handle

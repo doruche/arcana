@@ -114,6 +114,7 @@ fn load_file(path: &Path, mut resolver: Resolver) -> Result<Evaluation, Error> {
 pub struct Evaluation {
     units: Units,
     heap: Heap,
+    stack: machine::Stack,
     root: Value,
 }
 
@@ -121,7 +122,12 @@ impl Evaluation {
     fn new(units: Units, entry: UnitId) -> Self {
         let mut heap = Heap::new();
         let root = heap.root(&units, entry);
-        Self { units, heap, root }
+        Self {
+            units,
+            heap,
+            root,
+            stack: Default::default(),
+        }
     }
 
     /// Returns a handle to the entry's result without evaluating it.
@@ -199,7 +205,9 @@ impl Evaluation {
             return Err(Error::foreign_value());
         }
         let collections = self.heap.statistics.collections;
-        let result = machine::observe(&mut self.units, &mut self.heap, value, budget);
+        let result = self
+            .stack
+            .observe(&mut self.units, &mut self.heap, value, budget);
         // A large observation may drop most of its live set on the last
         // return, failure or cancellation. Avoid rescanning for every small
         // observation, particularly when walking a large shared result.

@@ -1,5 +1,5 @@
 //! One observation runs an explicit stack of demands and continuations.
-//! The stack is local to this request. The heap survives success and failure.
+//! The stack is empty between requests. The heap survives success and failure.
 
 mod budget;
 mod call;
@@ -47,26 +47,36 @@ enum Frame {
     CompareRight(Box<Comparison>, Data),
 }
 
+// Reuse storage across observations. No pending frame may escape a run.
+#[derive(Default)]
+pub(crate) struct Stack(Vec<Frame>);
+
 struct Machine<'a> {
     units: &'a mut Units,
     heap: &'a mut Heap,
-    stack: Vec<Frame>,
+    stack: &'a mut Vec<Frame>,
 }
 
-pub(crate) fn observe(
-    units: &mut Units,
-    heap: &mut Heap,
-    value: Value,
-    budget: Option<&mut usize>,
-) -> Result<Option<Data>, Error> {
-    let mut machine = Machine {
-        units,
-        heap,
-        stack: Vec::new(),
-    };
-    machine
-        .run(value, budget)
-        .map_err(|error| machine.unwind(error))
+impl Stack {
+    pub fn observe(
+        &mut self,
+        units: &mut Units,
+        heap: &mut Heap,
+        value: Value,
+        budget: Option<&mut usize>,
+    ) -> Result<Option<Data>, Error> {
+        debug_assert!(self.0.is_empty());
+        let mut machine = Machine {
+            units,
+            heap,
+            stack: &mut self.0,
+        };
+        let result = machine
+            .run(value, budget)
+            .map_err(|error| machine.unwind(error));
+        debug_assert!(self.0.is_empty());
+        result
+    }
 }
 
 impl Machine<'_> {
@@ -125,7 +135,7 @@ impl Machine<'_> {
             if self.heap.due() {
                 self.heap.collect(|marker| {
                     next.trace(marker);
-                    marker.stack(&self.stack);
+                    marker.stack(self.stack);
                     self.stack.iter_mut().filter_map(|frame| match frame {
                         Frame::Update(update) => Some(update),
                         _ => None,
