@@ -24,6 +24,11 @@ use crate::{Arcanum, Error, Identity, List, Number, Record, Statistics};
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Owner(u64);
 
+/// Lexical bindings always point to cells. A generator index can be
+/// selected and demanded but cannot enter a scope directly.
+#[derive(Clone, Copy)]
+pub(crate) struct CellId(usize);
+
 /// An opaque handle to a computation in one [`crate::Evaluation`].
 /// Copying it preserves sharing. Handles have no language equality.
 #[derive(Clone, Copy)]
@@ -34,7 +39,7 @@ pub struct Value {
 
 #[derive(Clone, Copy)]
 enum Location {
-    Cell(usize),
+    Cell(CellId),
     Element(NonZeroUsize, usize),
 }
 
@@ -97,7 +102,7 @@ pub(crate) enum Generator {
 struct Generated {
     site: Site,
     source: Generator,
-    elements: HashMap<usize, usize>,
+    elements: HashMap<usize, CellId>,
 }
 
 #[derive(Clone, Copy)]
@@ -116,7 +121,7 @@ enum State {
 /// The machine must complete or cancel the update exactly once.
 pub(crate) struct Update {
     // The target can die while the stack still needs the call site for errors.
-    target: Option<usize>,
+    target: Option<CellId>,
     // Generated calls share the generator's site but do not rerun it.
     pub expression: Option<Site>,
 }
@@ -190,25 +195,25 @@ impl Heap {
         id
     }
 
-    fn cell(&mut self, site: Site, state: State) -> usize {
+    fn cell(&mut self, site: Site, state: State) -> CellId {
         self.remaining.objects = self.remaining.objects.saturating_sub(1);
         self.statistics.cells_allocated += 1;
-        self.cells.insert(Cell { site, state })
+        CellId(self.cells.insert(Cell { site, state }))
     }
 
-    fn allocate(&mut self, site: Site, state: State) -> Value {
+    pub fn value(&self, cell: CellId) -> Value {
         Value {
             owner: self.owner,
-            location: Location::Cell(self.cell(site, state)),
+            location: Location::Cell(cell),
         }
     }
 
-    fn suspend(&mut self, thunk: Thunk) -> Value {
-        self.allocate(thunk.site, State::Suspended(Task::Expression(thunk.env)))
+    fn suspend(&mut self, thunk: Thunk) -> CellId {
+        self.cell(thunk.site, State::Suspended(Task::Expression(thunk.env)))
     }
 
-    pub fn ready(&mut self, site: Site, value: Data) -> Value {
-        self.allocate(site, State::Ready(Ok(value)))
+    pub fn ready(&mut self, site: Site, value: Data) -> CellId {
+        self.cell(site, State::Ready(Ok(value)))
     }
 
     pub fn generate(&mut self, site: Site, source: Generator) -> List {
@@ -234,7 +239,7 @@ impl Heap {
         List::generated(self.collection_id(), id, len)
     }
 
-    fn element(&mut self, slot: NonZeroUsize, index: usize) -> usize {
+    fn element(&mut self, slot: NonZeroUsize, index: usize) -> CellId {
         let generator = &self.generators[slot.get() - 1];
         if let Some(&position) = generator.elements.get(&index) {
             return position;
@@ -247,7 +252,8 @@ impl Heap {
             },
             Generator::Entries(record) => {
                 let (key, value) = record.fields[index].clone();
-                let name = self.ready(site, Data::String(key));
+                let cell = self.ready(site, Data::String(key));
+                let name = self.value(cell);
                 State::Ready(Ok(Data::Record(Record::new(
                     self.collection_id(),
                     Arc::from([("name".into(), name), ("value".into(), value)]),
@@ -264,7 +270,7 @@ impl Heap {
     pub fn site(&self, value: Value) -> Site {
         debug_assert!(self.owns(value));
         match value.location {
-            Location::Cell(i) => self.cells[i].site,
+            Location::Cell(id) => self.cells[id.0].site,
             Location::Element(id, _) => self.generators[id.get() - 1].site,
         }
     }
@@ -277,7 +283,7 @@ impl Heap {
             Location::Cell(i) => i,
             Location::Element(id, index) => self.element(id, index),
         };
-        let cell = &mut self.cells[position];
+        let cell = &mut self.cells[position.0];
         match &cell.state {
             State::Ready(result) => Demand::Ready(result.clone()),
             State::Evaluating(_) => Demand::Cycle(cell.site),
@@ -308,7 +314,7 @@ impl Heap {
         let Some(position) = update.target else {
             return;
         };
-        let cell = &mut self.cells[position];
+        let cell = &mut self.cells[position.0];
         debug_assert!(matches!(cell.state, State::Evaluating(_)));
         cell.state = State::Ready(result);
     }
@@ -318,7 +324,7 @@ impl Heap {
         let Some(position) = update.target else {
             return;
         };
-        let cell = &mut self.cells[position];
+        let cell = &mut self.cells[position.0];
         let State::Evaluating(task) = cell.state else {
             unreachable!("each update corresponds to an active demand")
         };
@@ -331,10 +337,11 @@ impl Heap {
         if let Some(&root) = self.roots.get(&unit) {
             return root;
         }
-        let root = self.suspend(Thunk {
+        let cell = self.suspend(Thunk {
             site: units.root(unit),
             env: Env::default(),
         });
+        let root = self.value(cell);
         self.roots.insert(unit, root);
         root
     }

@@ -17,8 +17,9 @@ another unit or after a source edit.
 Their iteration order has no evaluation semantics.
 `binding_position(id)` gives the owning lambda or `where` expression and
 the declaration's position in its parameter or definition list.
-`is_closed(expr)` determines whether an expression needs any enclosing
-lexical bindings, including references inside nested functions.
+`captures(expr)` reports whether the expression needs zero, one or several
+enclosing lexical bindings, including references inside nested functions.
+In the single-binding case it also identifies the declaration.
 Even a closed expression can demand a source reference or create a fresh
 Arcanum on each evaluation.
 

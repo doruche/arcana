@@ -1,5 +1,5 @@
 use arcana_ir::builder::Builder;
-use arcana_ir::{BindingKind, ExprKind, Name};
+use arcana_ir::{BindingKind, Captures, ExprKind, Name};
 use arcana_source::SourceText;
 
 #[test]
@@ -27,9 +27,9 @@ fn recursive_definitions_can_refer_to_their_own_declaration() {
     assert_eq!(unit[x].kind, BindingKind::Definition { value });
     assert_eq!(unit.bindings().len(), 1);
     assert_eq!(unit.expressions().len(), 3);
-    assert!(unit.is_closed(root));
-    assert!(!unit.is_closed(value));
-    assert!(!unit.is_closed(body));
+    assert_eq!(unit.captures(root), Captures::None);
+    assert_eq!(unit.captures(value), Captures::One(x));
+    assert_eq!(unit.captures(body), Captures::One(x));
     assert_eq!(unit.binding_position(x).owner, root);
     assert_eq!(unit.binding_position(x).index, 0);
 }
@@ -174,9 +174,11 @@ fn positions_and_free_references_are_independent_of_emission_order() {
         let p = unit.binding_position(id);
         assert_eq!((p.owner, p.index), (owner, index));
     }
-    assert!(unit.is_closed(outer));
-    assert!(unit.is_closed(inner));
-    for expr in [capture, body, read_w, read_x, read_y] {
-        assert!(!unit.is_closed(expr));
-    }
+    assert_eq!(unit.captures(outer), Captures::None);
+    assert_eq!(unit.captures(inner), Captures::None);
+    assert_eq!(unit.captures(capture), Captures::One(x));
+    assert_eq!(unit.captures(body), Captures::Multiple);
+    assert_eq!(unit.captures(read_w), Captures::One(w));
+    assert_eq!(unit.captures(read_x), Captures::One(x));
+    assert_eq!(unit.captures(read_y), Captures::One(y));
 }

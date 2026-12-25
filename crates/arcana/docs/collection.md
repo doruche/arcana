@@ -110,6 +110,6 @@ precision numbers, code, cached files and the allocator's reserved space.
 [Measurement workloads](../../../docs/testing.md#runtime-measurements)
 
 A long-lived list may accumulate a large set of materialized elements.
-A closure or suspended computation can retain a lexical scope.
+A closure needing multiple bindings can retain a whole lexical scope.
 Pending continuations are also roots.
 Collection cannot bound memory when the live set itself keeps growing.

@@ -13,7 +13,8 @@ See the [language rules](../../../reference/dynamic-semantics.md).
 | Type | Meaning |
 | --- | --- |
 | `Site` | One expression in a particular IR unit |
-| `Env` | A lexical scope with a link to its parent |
+| `CellId` | A computation slot in this heap |
+| `Env` | An empty environment, one captured cell or a lexical scope |
 | `Thunk` | A site together with the environment in which to evaluate it |
 | `Value` | A handle identifying an evaluation and a cell or generated element |
 | `Data` | A result whose outer kind has been established |
@@ -44,18 +45,32 @@ Ordinary handles expose no equality operation to the consumer.
 The [heap](../src/heap.rs) stores environments and cells in flat tables.
 The [IR](../../arcana-ir/README.md) records each binding's declaring
 expression and position in the parameter or definition list.
-A [scope](../src/heap/scope.rs) stores handles in this order, with a
+A [scope](../src/heap/scope.rs) stores cell IDs in this order, with a
 single binding kept inline.
-A lookup walks lexical parents until it reaches the declaring expression,
-then reads the corresponding slot.
-Only handles in those slots can refer to other units.
+The cells can belong to other source units.
+Each lexical parent stays within the same unit.
 
 A closure captures the environment at the lambda site.
-A closed lambda, suspended expression or definition block can omit its
-outer environment entirely.
-The builder determines this by checking whether any reference in the
-subtree resolves outside it.
-Dropping a capture never permits sharing two independent computations.
+The [IR builder](../../arcana-ir/src/builder/check.rs) classifies an
+expression by the number of distinct bindings it needs from outside.
+This includes references inside nested functions and definitions.
+
+| Free bindings | Environment to retain |
+| --- | --- |
+| None | Empty |
+| One | The binding's cell, still deferred |
+| Several | The enclosing scope chain |
+
+A lookup walks lexical parents until it reaches the declaring expression,
+then reads the corresponding slot.
+If the chain ends in a single captured cell, every reference reaching that
+point must denote that cell.
+Any more local declaration has already been checked.
+Suspended expressions and pending right operands use the same capture rule.
+For example, in `|a, b| a + b`, keeping the cell for `b` suffices while the
+machine waits for `a`.
+Looking up the cell leaves its contents untouched.
+
 On application, the machine checks the callee and arity, delays the
 arguments in the caller's unit and environment, then extends the captured
 environment with parameter bindings.
@@ -67,9 +82,10 @@ The heap looks up the IR expression using the thunk's own unit and
 expression IDs.
 A lexical reference can reuse the existing binding's handle.
 Any other expression gets a fresh suspended cell.
-A `where` block gives each definition its own cell with the same extended
-environment, including definitions whose right-hand sides are references.
-This permits forward and recursive references before any lookup occurs.
+A `where` block first reserves a cell for every definition, including
+definitions whose right-hand sides are references.
+It then captures the bindings for each cell from the extended environment.
+This permits forward references and recursive definitions.
 
 Constructing a record or list stores the resulting handles once.
 For example, `p.token == p.token where { p = { token: arcanum 0 } }` is true.

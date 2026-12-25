@@ -168,7 +168,10 @@ fn delayed_arguments_can_cross_back_into_the_calling_unit() {
     let files = Files::new();
     files.write("use", "|x| x");
     files.write("fail", "|x| x + 1");
-    let mut eval = files.entry("[<./use>(x), x, <./fail>(false)] where { x = 1 / 0 }");
+    files.write("add", "|x| 1 + x");
+    files.write("index", "|x| [1][x]");
+    let mut eval = files
+        .entry("[<./use>(x), x, <./fail>(false), <./add>(x), <./index>(x)] where { x = 1 / 0 }");
     let View::List(items) = eval.observe(eval.root()).unwrap() else {
         panic!()
     };
@@ -181,6 +184,14 @@ fn delayed_arguments_can_cross_back_into_the_calling_unit() {
     let body = failure(2);
     assert_eq!(sites(&body), [("main.arc", "<./fail>(false)")]);
     assert!(body.path().unwrap().ends_with("fail"));
+    assert_eq!(
+        sites(&failure(3)),
+        [("main.arc", "<./add>(x)"), ("add", "x")]
+    );
+    assert_eq!(
+        sites(&failure(4)),
+        [("main.arc", "<./index>(x)"), ("index", "x")]
+    );
 }
 
 #[test]

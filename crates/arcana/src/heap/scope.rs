@@ -1,15 +1,20 @@
-//! Lexical environments store values in the declaration order checked by
-//! the IR. Only handles in those slots can cross source unit boundaries.
+//! Lexical scopes store cell IDs in declaration order. Captured cells and
+//! argument cells can refer to computations in other source units.
 
-use std::num::NonZeroUsize;
+use arcana_ir::{BindingId, BindingKind, BindingPosition, Captures, ExprId, ExprKind};
 
-use arcana_ir::{BindingId, BindingKind, BindingPosition, ExprId, ExprKind};
-
-use super::{Heap, Marker, Trace, Value};
+use super::{CellId, Heap, Marker, State, Task, Trace, Value};
 use crate::units::{Site, Units};
 
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Env(pub(super) Option<NonZeroUsize>);
+pub(crate) enum Env {
+    #[default]
+    Empty,
+    // All free references in the captured expression denote this cell.
+    // Any declarations introduced later are resolved before reaching it.
+    One(CellId),
+    Scope(usize),
+}
 
 pub(super) struct Scope {
     parent: Env,
@@ -19,12 +24,12 @@ pub(super) struct Scope {
 
 // A unary call needs no separate allocation for its argument.
 pub(crate) enum Bindings {
-    One(Value),
-    Many(Box<[Value]>),
+    One(CellId),
+    Many(Box<[CellId]>),
 }
 
 impl Bindings {
-    pub fn new(mut values: impl ExactSizeIterator<Item = Value>) -> Self {
+    pub fn new(mut values: impl ExactSizeIterator<Item = CellId>) -> Self {
         if values.len() == 1 {
             Self::One(values.next().unwrap())
         } else {
@@ -39,7 +44,7 @@ impl Bindings {
         }
     }
 
-    fn values(&self) -> &[Value] {
+    fn values(&self) -> &[CellId] {
         match self {
             Self::One(value) => std::slice::from_ref(value),
             Self::Many(values) => values,
@@ -63,10 +68,15 @@ impl Thunk {
         }
     }
 
-    pub fn capture(mut self, units: &Units) -> Self {
-        if units[self.site.unit].is_closed(self.site.expr) {
-            self.env = Env::default();
-        }
+    // Looking up a lexical cell never demands it. A suspended application,
+    // a closure and an operand waiting on another result use this same rule.
+    pub fn capture(mut self, units: &Units, heap: &Heap) -> Self {
+        let unit = &units[self.site.unit];
+        self.env = match unit.captures(self.site.expr) {
+            Captures::None => Env::Empty,
+            Captures::One(id) => Env::One(heap.binding(self.env, unit.binding_position(id))),
+            Captures::Multiple => self.env,
+        };
         self
     }
 }
@@ -74,70 +84,81 @@ impl Thunk {
 impl Heap {
     /// All lazy children of a call, collection or Arcanum use this rule.
     pub fn delay(&mut self, units: &Units, thunk: Thunk) -> Value {
+        let cell = self.delay_cell(units, thunk);
+        self.value(cell)
+    }
+
+    pub fn delay_cell(&mut self, units: &Units, thunk: Thunk) -> CellId {
         let unit = &units[thunk.site.unit];
         match unit[thunk.site.expr].kind {
-            ExprKind::Reference(id) => self.lookup(thunk.env, unit.binding_position(id)),
-            _ => self.suspend(thunk.capture(units)),
+            ExprKind::Reference(id) => self.binding(thunk.env, unit.binding_position(id)),
+            _ => self.suspend(thunk.capture(units, self)),
         }
     }
 
     pub fn lookup(&self, env: Env, binding: BindingPosition) -> Value {
+        self.value(self.binding(env, binding))
+    }
+
+    fn binding(&self, env: Env, binding: BindingPosition) -> CellId {
         let mut current = env;
         #[cfg(debug_assertions)]
         let mut remaining = self.scopes.occupied();
-        while let Some(index) = current.0 {
+        while let Env::Scope(index) = current {
             #[cfg(debug_assertions)]
             {
                 remaining = remaining.checked_sub(1).expect("cyclic lexical parents");
             }
-            let scope = &self.scopes[index.get() - 1];
+            let scope = &self.scopes[index];
             if scope.owner == binding.owner {
                 return scope.bindings.values()[binding.index];
             }
             current = scope.parent;
         }
-        unreachable!("the IR guarantees lexical scope")
+        let Env::One(value) = current else {
+            unreachable!("the IR guarantees lexical scope")
+        };
+        value
     }
 
-    fn scope(&mut self, owner: Thunk, bindings: Bindings) -> NonZeroUsize {
+    fn scope(&mut self, owner: Thunk, bindings: Bindings) -> usize {
         self.remaining.objects = self.remaining.objects.saturating_sub(1);
         self.statistics.scopes_allocated += 1;
         self.allocated_buffer(bindings.buffer_bytes());
-        let index = self.scopes.insert(Scope {
+        self.scopes.insert(Scope {
             parent: owner.env,
             owner: owner.site.expr,
             bindings,
-        });
-        NonZeroUsize::new(index + 1).unwrap()
+        })
     }
 
     pub fn extend(&mut self, closure: Thunk, bindings: Bindings) -> Env {
         if bindings.values().is_empty() {
             return closure.env;
         }
-        Env(Some(self.scope(closure, bindings)))
+        Env::Scope(self.scope(closure, bindings))
     }
 
     pub fn recursive(&mut self, units: &Units, block: Thunk, definitions: &[BindingId]) -> Env {
         if definitions.is_empty() {
             return block.env;
         }
-        // Reserve the scope before building its cells. No collection or
-        // lookup can run until every peer, even an alias, has a location.
-        let index = self.scope(block.capture(units), Bindings::Many(Box::default()));
-        let env = Env(Some(index));
+        // Reserve all cells before resolving a single capture. This
+        // permits forward references, aliases and recursive definitions.
+        // No demand or collection can occur between these two passes.
         let bindings = Bindings::new(definitions.iter().map(|&id| {
             let BindingKind::Definition { value } = units[block.site.unit][id].kind else {
                 unreachable!("where declares only definitions")
             };
-            let thunk = Thunk {
-                env,
-                ..block.child(value)
-            };
-            self.suspend(thunk.capture(units))
+            self.suspend(block.child(value))
         }));
-        self.allocated_buffer(bindings.buffer_bytes());
-        self.scopes[index.get() - 1].bindings = bindings;
+        let index = self.scope(block.capture(units, self), bindings);
+        let env = Env::Scope(index);
+        for &CellId(slot) in self.scopes[index].bindings.values() {
+            let site = self.cells[slot].site;
+            let captured = Thunk { site, env }.capture(units, self);
+            self.cells[slot].state = State::Suspended(Task::Expression(captured.env));
+        }
         env
     }
 }

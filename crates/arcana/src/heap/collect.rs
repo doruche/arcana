@@ -8,7 +8,8 @@ use std::time::Instant;
 
 use super::table::Marks;
 use super::{
-    Cell, Env, Generated, Generator, GeneratorId, Heap, Location, State, Task, Thunk, Update, Value,
+    Cell, CellId, Env, Generated, Generator, GeneratorId, Heap, Location, State, Task, Thunk,
+    Update, Value,
 };
 use crate::statistics::HeapSize;
 
@@ -193,7 +194,7 @@ impl Heap {
         // dead target before the sweep can reuse its slot. Any reachable
         // cell still retains the original task for cancellation.
         for update in updates {
-            update.target = update.target.filter(|&i| marker.cells.contains(i));
+            update.target = update.target.filter(|id| marker.cells.contains(id.0));
         }
 
         marker.sweep(self);
@@ -207,12 +208,18 @@ impl Heap {
     }
 }
 
+impl Trace for CellId {
+    fn trace(&self, marker: &mut Marker) {
+        marker.mark(Work::Cell(self.0));
+    }
+}
+
 impl Trace for Value {
     fn trace(&self, marker: &mut Marker) {
-        marker.mark(match self.location {
-            Location::Cell(i) => Work::Cell(i),
-            Location::Element(slot, _) => Work::Generator(slot.get() - 1),
-        });
+        match self.location {
+            Location::Cell(id) => id.trace(marker),
+            Location::Element(slot, _) => marker.mark(Work::Generator(slot.get() - 1)),
+        }
     }
 }
 
@@ -224,8 +231,10 @@ impl Trace for GeneratorId {
 
 impl Trace for Env {
     fn trace(&self, marker: &mut Marker) {
-        if let Some(i) = self.0 {
-            marker.mark(Work::Scope(i.get() - 1));
+        match self {
+            Self::Empty => {},
+            Self::One(value) => value.trace(marker),
+            Self::Scope(i) => marker.mark(Work::Scope(*i)),
         }
     }
 }
@@ -264,8 +273,8 @@ impl Trace for Generated {
         }
         // Per-index results, including failures, belong to the generator.
         // Never enumerate the logical length or materialize a new element.
-        for &i in elements.values() {
-            marker.mark(Work::Cell(i));
+        for cell in elements.values() {
+            cell.trace(marker);
         }
     }
 }

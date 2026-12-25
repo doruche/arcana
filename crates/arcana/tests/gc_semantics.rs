@@ -40,8 +40,10 @@ fn temporary_operands_survive_while_only_the_machine_can_reach_them() {
         // The left list and captured parameter survive computation of the index.
         "(|x| [|y| x+y])(40)[(|i| i)(0)](2) == 42",
         "decipher <core/list.arc>.generate(1, |i| arcanum (i+42))[0] == 42",
-        // A suspended right operand retains the environment after a call.
+        // A pending operand retains either a handle or an environment.
         "(|x| ((|n| n)(40) + x))(2) == 42",
+        "(|x| ((|n| n)(40) + (x + 1)))(1) == 42",
+        "(|x| true or x)(1 / 0)",
         // Both a record cursor and a list cursor hold unvisited members.
         "[1, 2] == [1, 2]",
         "{ x: [1, 2], y: 3 } == { y: 3, x: [1, 2] }",
@@ -285,5 +287,26 @@ fn a_retired_update_cannot_cancel_or_overwrite_the_next_slot_user() {
             matches!(eval.observe(result.payload()), Ok(View::Number(n)) if n.as_i64() == Some(42))
         );
         assert_eq!(result.identity(), token(&mut eval, root).identity());
+    }
+}
+
+#[test]
+fn a_single_capture_survives_new_scopes_and_recursive_aliases() {
+    // A closure that needs one outer cell can introduce more bindings
+    // later. The names of nested parameters may shadow other captures.
+    let source = "[
+        (|outer, skip| |x,y| [x, y, outer, outer])(42, 1/0)(1, 2) == [1, 2, 42, 42],
+        (|x| |y| |x| x + y)(1/0)(40)(2) == 42,
+        (|x| (f(2) where { f = |i| if i == 0 then a else f(i-1), a = b, b = x }))(42) == 42,
+        (|x,y| (|| z where { z = x + y }))(10,32)() == 42,
+        a == b and not (a == c),
+    ] where { a = b, b = arcanum a, c = arcanum a }";
+    for policy in [Disabled, Stress] {
+        let mut eval = entry(source, policy);
+        let root = eval.root();
+        for item in members::<5>(&mut eval, root) {
+            eval.collect_garbage();
+            assert!(matches!(eval.observe(item), Ok(View::Boolean(true))));
+        }
     }
 }

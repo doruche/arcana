@@ -2,7 +2,9 @@
 
 use arcana_source::TextRange;
 
-use crate::{BindingId, BindingKind, BindingPosition, ExprId, ExprKind, Lexical, Name, Unit};
+use crate::{
+    BindingId, BindingKind, BindingPosition, Captures, ExprId, ExprKind, Lexical, Name, Unit,
+};
 
 pub(super) fn structure(unit: &Unit) -> Lexical {
     let mut parents = vec![None; unit.expressions.len()];
@@ -105,29 +107,51 @@ pub(super) fn structure(unit: &Unit) -> Lexical {
         .into_iter()
         .map(|p| p.expect("detached binding"))
         .collect();
-    let closed = closed_expressions(unit, &positions, parents);
-    Lexical { positions, closed }
+    let captures = captures(unit, &positions, parents);
+    Lexical {
+        positions,
+        captures,
+    }
 }
 
-// Children precede parents. For each subtree, only a reference to a
-// declaration outside it can have an owner later than its root. Propagate
-// the largest such index upwards in one pass, without following bindings.
-fn closed_expressions(
+// Keep the two outermost distinct declarations in each subtree. Children
+// precede their parents, so an enclosing declaration has a larger owner
+// index than all local declarations. If two declarations lie outside a
+// subtree the expression needs multiple bindings, whatever the others are.
+fn captures(
     unit: &Unit,
     positions: &[BindingPosition],
     parents: Vec<Option<ExprId>>,
-) -> Vec<bool> {
-    let mut outermost = vec![0; parents.len()];
-    let mut closed = Vec::with_capacity(parents.len());
+) -> Vec<Captures> {
+    let owner = |id: BindingId| positions[id.0].owner.index();
+    let mut uses = vec![[None; 2]; parents.len()];
+    let mut captures = Vec::with_capacity(parents.len());
     for (i, parent) in parents.into_iter().enumerate() {
         if let ExprKind::Reference(binding) = unit.expressions[i].kind {
-            outermost[i] = positions[binding.0].owner.index();
+            uses[i][0] = Some(binding);
         }
-        closed.push(outermost[i] <= i);
-        let p = parent.expect("attached expression").index();
-        outermost[p] = outermost[p].max(outermost[i]);
+        let mut outer = uses[i].into_iter().flatten().filter(|&id| owner(id) > i);
+        let free = [outer.next(), outer.next()];
+        captures.push(match free {
+            [None, _] => Captures::None,
+            [Some(id), None] => Captures::One(id),
+            [Some(_), Some(_)] => Captures::Multiple,
+        });
+
+        let [first, second] = &mut uses[parent.expect("attached expression").index()];
+        for id in free.into_iter().flatten() {
+            if *first == Some(id) || *second == Some(id) {
+                continue;
+            }
+            if first.is_none_or(|a| owner(id) > owner(a)) {
+                *second = *first;
+                *first = Some(id);
+            } else if second.is_none_or(|b| owner(id) > owner(b)) {
+                *second = Some(id);
+            }
+        }
     }
-    closed
+    captures
 }
 
 struct Parts<'a> {

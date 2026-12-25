@@ -203,6 +203,27 @@ fn closed_results_release_the_scope_of_a_large_consumed_argument() {
 }
 
 #[test]
+fn a_pending_right_operand_releases_unused_bindings() {
+    for expression in ["add(go(i-1), one)", "go(i-1) + 1"] {
+        let mut eval = evaluate(format!(
+            "go(20000) where {{
+                add = |a, b| a + b,
+                go = |i| if i == 0 then 0 else {expression},
+                one = 1,
+            }}"
+        ))
+        .unwrap();
+        assert!(
+            matches!(eval.observe(eval.root()), Ok(View::Number(n)) if n.as_i64() == Some(20_000))
+        );
+        let stats = eval.statistics();
+        assert!(stats.peak_stack_depth >= 20_000);
+        assert!(stats.peak_objects < 15_000, "{expression}: {stats:?}");
+        check_accounting(&eval);
+    }
+}
+
+#[test]
 fn a_pending_write_does_not_pin_an_unshared_argument() {
     let mut eval = evaluate(
         "go(20000) where {
@@ -243,7 +264,7 @@ fn wide_argument_lists_account_for_storage_even_when_all_arguments_alias() {
     // The wide call needs an array but creates no cells for the aliases.
     let names: String = (0..1024).map(|i| format!(", p{i}")).collect();
     let source = format!(
-        "go(80) where {{
+        "go(300) where {{
             go = |i| if i == 0 then true else next(i-1{}),
             next = |i{names}| go(i),
             x = 1/0,
@@ -256,4 +277,29 @@ fn wide_argument_lists_account_for_storage_even_when_all_arguments_alias() {
     assert!(stats.cells_allocated < 1024);
     assert!(stats.collections > 1, "{stats:?}");
     check_accounting(&eval);
+}
+
+#[test]
+fn a_single_capture_does_not_retain_the_previous_argument_chain() {
+    for result in ["|| i", "[i + 1]"] {
+        let mut eval = evaluate(format!(
+            "go(20000, null) where {{
+                go = |i, previous| if i == 0 then previous else go(i - 1, {result}),
+            }}"
+        ))
+        .unwrap();
+        let view = eval.observe(eval.root()).unwrap();
+        eval.collect_garbage();
+        let stats = eval.statistics();
+        assert!(stats.heap.total() < 10, "{result}: {stats:?}");
+        assert!(stats.peak_objects < 10000, "{result}: {stats:?}");
+        check_accounting(&eval);
+        match view {
+            View::Function => assert_eq!(result, "|| i"),
+            View::List(xs) => assert!(matches!(
+                eval.observe(xs.get(0).unwrap()), Ok(View::Number(n)) if n.as_i64() == Some(2)
+            )),
+            other => panic!("unexpected result {other:?}"),
+        }
+    }
 }

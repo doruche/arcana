@@ -8,7 +8,7 @@ mod native;
 
 use std::sync::Arc;
 
-use arcana_ir::{BinaryOp, ExprKind, UnaryOp};
+use arcana_ir::{BinaryOp, ExprId, ExprKind, UnaryOp};
 use arcana_resolver::Target;
 
 use crate::heap::{self, Heap, Marker, Thunk, Trace, Update};
@@ -30,7 +30,7 @@ use Control::{Demand, Eval, Return};
 enum Frame {
     Update(Update),
     Context(Site, &'static str),
-    Branch(Site, Thunk, Thunk),
+    Branch(Thunk, ExprId, ExprId),
     Call(Call),
     Native(Site, native::Step),
     Select(Site, Arc<str>),
@@ -203,9 +203,9 @@ impl Machine<'_> {
                     },
                 }
             },
-            ExprKind::Lambda { .. } => {
-                Return(Data::Function(Function::Closure(thunk.capture(self.units))))
-            },
+            ExprKind::Lambda { .. } => Return(Data::Function(Function::Closure(
+                thunk.capture(self.units, self.heap),
+            ))),
             ExprKind::Where { body, definitions } => {
                 let env = self.heap.recursive(self.units, thunk, definitions);
                 Eval(Thunk {
@@ -247,7 +247,11 @@ impl Machine<'_> {
                 Eval(operand)
             },
             ExprKind::Binary { op, left, right } => {
-                self.stack.push(Frame::Binary(site, *op, child(*right)));
+                self.stack.push(Frame::Binary(
+                    site,
+                    *op,
+                    child(*right).capture(self.units, self.heap),
+                ));
                 Eval(child(*left))
             },
             ExprKind::Call { callee, .. } => {
@@ -260,7 +264,7 @@ impl Machine<'_> {
                 alternative,
             } => {
                 self.stack
-                    .push(Frame::Branch(site, child(*consequent), child(*alternative)));
+                    .push(Frame::Branch(thunk, *consequent, *alternative));
                 Eval(child(*condition))
             },
             ExprKind::FieldAccess { record, name } => {
@@ -269,7 +273,10 @@ impl Machine<'_> {
                 Eval(child(*record))
             },
             ExprKind::Index { collection, index } => {
-                self.stack.push(Frame::Collection(site, child(*index)));
+                self.stack.push(Frame::Collection(
+                    site,
+                    child(*index).capture(self.units, self.heap),
+                ));
                 Eval(child(*collection))
             },
         })
@@ -282,9 +289,9 @@ impl Machine<'_> {
                 Return(data)
             },
             Frame::Context(..) => Return(data),
-            Frame::Branch(site, yes, no) => match data {
-                Data::Boolean(test) => Eval(if test { yes } else { no }),
-                _ => return Err(self.mismatch(site, "Boolean condition", &data)),
+            Frame::Branch(caller, yes, no) => match data {
+                Data::Boolean(test) => Eval(caller.child(if test { yes } else { no })),
+                _ => return Err(self.mismatch(caller.site, "Boolean condition", &data)),
             },
             Frame::Call(call) => self.call(call, data)?,
             Frame::Native(site, step) => self.native(site, step, data)?,
@@ -438,10 +445,7 @@ impl Trace for Frame {
         match self {
             // Updates are weak and considered after tracing the stack.
             Self::Update(_) => {},
-            Self::Branch(_, yes, no) => {
-                yes.trace(marker);
-                no.trace(marker);
-            },
+            Self::Branch(caller, _, _) => caller.trace(marker),
             Self::Call(call) => call.trace(marker),
             Self::Collection(_, thunk) | Self::Binary(_, _, thunk) => thunk.trace(marker),
             Self::Native(_, step) => step.trace(marker),

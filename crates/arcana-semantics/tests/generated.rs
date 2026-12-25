@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use arcana_ir::ExprKind;
+use arcana_ir::{Captures, ExprKind};
 use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::{SourceText, TextRange};
@@ -102,10 +102,25 @@ fn check(input: &str) {
     for (id, expr) in unit.expressions() {
         // A free reference has a use inside the expression and a
         // declaration outside it.
-        let closed = uses.iter().all(|(usage, declaration)| {
-            !expr.range.contains(usage) || expr.range.contains(declaration)
-        });
-        assert_eq!(unit.is_closed(id), closed, "{input} at {:?}", expr.range);
+        let free: HashSet<_> = uses
+            .iter()
+            .filter_map(|(usage, declaration)| {
+                (expr.range.contains(usage) && !expr.range.contains(declaration))
+                    .then_some(*declaration)
+            })
+            .collect();
+        let expected = match free.len() {
+            0 => Captures::None,
+            1 => {
+                let (id, _) = unit
+                    .bindings()
+                    .find(|(_, b)| free.contains(&b.name.range.start))
+                    .unwrap();
+                Captures::One(id)
+            },
+            _ => Captures::Multiple,
+        };
+        assert_eq!(unit.captures(id), expected, "{input} at {:?}", expr.range);
     }
     assert!(identifiers.is_empty(), "{input} missing {identifiers:?}");
 }

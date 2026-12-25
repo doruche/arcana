@@ -7,7 +7,7 @@ use super::{
     Control, Data, Error, ErrorKind, Eval, Frame, Function, Heap, Machine, Marker, Number, Site,
     Thunk, Trace, Units, Value,
 };
-use crate::heap::Bindings;
+use crate::heap::{Bindings, CellId};
 
 pub(super) enum Call {
     Source(Thunk),
@@ -29,7 +29,7 @@ impl Call {
         units: &'a Units,
         heap: &'a mut Heap,
         expected: usize,
-    ) -> Result<impl FnMut(usize) -> Value + 'a, Error> {
+    ) -> Result<impl FnMut(usize) -> CellId + 'a, Error> {
         enum Arguments<'a> {
             Source(Thunk, &'a [ExprId]),
             Index(usize),
@@ -52,7 +52,7 @@ impl Call {
             ));
         }
         Ok(move |i| match arguments {
-            Arguments::Source(caller, exprs) => heap.delay(units, caller.child(exprs[i])),
+            Arguments::Source(caller, exprs) => heap.delay_cell(units, caller.child(exprs[i])),
             Arguments::Index(index) => heap.ready(site, Data::Number(Number::natural(index))),
         })
     }
@@ -89,7 +89,8 @@ impl Machine<'_> {
         call: Call,
     ) -> Result<[Value; N], Error> {
         let arguments = call.arguments(self.units, self.heap, N)?;
-        Ok(std::array::from_fn(arguments))
+        let cells = std::array::from_fn(arguments);
+        Ok(cells.map(|cell| self.heap.value(cell)))
     }
 }
 
