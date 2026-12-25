@@ -27,6 +27,14 @@ If you use a custom Cargo target directory, pass its `doc` directory.
 
 ## Arcana suites
 
+The release tests also [run the workspace suite under every collection
+policy](../crates/arcana-test/tests/collection.rs).
+The stress run collects before each transition and checks the case paths,
+outcomes, allocation counts, step count and maximum control stack depth
+against a run with automatic collection disabled.
+To repeat just this comparison use
+`cargo test --locked --release -p arcana-test --test collection`.
+
 The [workspace suite](../tests/main.arc) exercises
 [computations](../tests/computation.arc),
 [the route model](../examples/route/tests/main.arc),
