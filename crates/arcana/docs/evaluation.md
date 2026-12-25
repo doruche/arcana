@@ -76,12 +76,16 @@ Reconstructing the record at each selection would change the result.
 
 ## Native calls and generated elements
 
-The same call frame applies a function from a source call or a generated
-element.
+The same [call frame](../src/machine/call.rs) applies a function from a
+source call or a generated element.
 After the arity check, a closure receives the delayed arguments as parameter
 bindings.
-A [native function](../src/machine/native.rs) requests arguments by handle.
-Each request suspends the operation on the machine stack.
+A [native function](../src/machine/native.rs) takes a fixed-size array of
+handles whose length specifies its arity.
+It decides which handle to demand and what to save for the next step.
+For example, generating a list demands the length and saves the function
+for later, while field lookup demands the record before the name.
+Each demand suspends the operation on the machine stack.
 For a scan such as `record.from_entries`, the frame retains the current
 index and partial output while the machine demands the entry and its name.
 The new field reuses the original value handle.

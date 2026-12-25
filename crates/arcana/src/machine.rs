@@ -1,12 +1,13 @@
 //! One observation runs an explicit stack of demands and continuations.
 //! The stack is local to this request. The heap survives success and failure.
 
+mod call;
 mod equality;
 mod native;
 
 use std::sync::Arc;
 
-use arcana_ir::{BinaryOp, ExprId, ExprKind, UnaryOp};
+use arcana_ir::{BinaryOp, ExprKind, UnaryOp};
 use arcana_resolver::Target;
 
 use crate::heap::{self, Heap, Marker, Thunk, Trace, Update};
@@ -14,6 +15,7 @@ use crate::number::Arithmetic;
 use crate::units::{Site, Units};
 use crate::value::{Data, Function};
 use crate::{Error, ErrorKind, List, Number, Record, Value};
+use call::Call;
 use equality::Comparison;
 
 enum Control {
@@ -23,13 +25,6 @@ enum Control {
 }
 
 use Control::{Demand, Eval, Return};
-
-// Both syntactic calls and generated elements apply a function through
-// the same arity check, binding rules and continuation stack.
-enum Call {
-    Source(Thunk),
-    Generated(Site, usize),
-}
 
 enum Frame {
     Update(Update),
@@ -337,72 +332,6 @@ impl Machine<'_> {
         })
     }
 
-    fn call(&mut self, call: Call, callee: Data) -> Result<Control, Error> {
-        enum Arguments<'a> {
-            Source(Thunk, &'a [ExprId]),
-            Index(usize),
-        }
-        let units = &*self.units;
-        let (site, count, arguments) = match call {
-            Call::Source(caller) => {
-                let ExprKind::Call { arguments, .. } = &units[caller.site].kind else {
-                    unreachable!("call frame points to a call")
-                };
-                (
-                    caller.site,
-                    arguments.len(),
-                    Arguments::Source(caller, arguments),
-                )
-            },
-            Call::Generated(site, index) => (site, 1, Arguments::Index(index)),
-        };
-        let Data::Function(function) = callee else {
-            return Err(self.mismatch(site, "function", &callee));
-        };
-        let check = |expected| {
-            if count == expected {
-                Ok(())
-            } else {
-                Err(units.error(
-                    site,
-                    ErrorKind::ArityMismatch,
-                    format!("argument count mismatch (expected {expected}, got {count})"),
-                ))
-            }
-        };
-        // Delay source arguments in the caller's environment. An index
-        // exists only when its element is actually demanded.
-        let mut argument = |i: usize| match arguments {
-            Arguments::Source(caller, exprs) => self.heap.delay(units, caller.child(exprs[i])),
-            Arguments::Index(index) => self.heap.ready(site, Data::Number(Number::natural(index))),
-        };
-        match function {
-            Function::Native(id) => {
-                check(native::arity(id))?;
-                let first = argument(0);
-                let second = (count == 2).then(|| argument(1));
-                let step = native::Step::First(id, second);
-                Ok(self.native_demand(site, step, first))
-            },
-            Function::Closure(closure) => {
-                let ExprKind::Lambda { parameters, body } = &units[closure.site].kind else {
-                    unreachable!("closure points to a lambda")
-                };
-                check(parameters.len())?;
-                let bindings = heap::Bindings::new((0..count).map(argument));
-                let env = self.heap.extend(closure, bindings);
-                if site.unit != closure.site.unit {
-                    self.stack
-                        .push(Frame::Context(site, "function called here"));
-                }
-                Ok(Eval(Thunk {
-                    env,
-                    ..closure.child(*body)
-                }))
-            },
-        }
-    }
-
     fn mismatch(&self, site: Site, expected: &str, actual: &Data) -> Error {
         self.units.error(
             site,
@@ -503,9 +432,8 @@ impl Trace for Frame {
                 yes.trace(marker);
                 no.trace(marker);
             },
-            Self::Call(Call::Source(thunk))
-            | Self::Collection(_, thunk)
-            | Self::Binary(_, _, thunk) => thunk.trace(marker),
+            Self::Call(call) => call.trace(marker),
+            Self::Collection(_, thunk) | Self::Binary(_, _, thunk) => thunk.trace(marker),
             Self::Native(_, step) => step.trace(marker),
             Self::Index(_, list) => list.trace(marker),
             Self::CompareLeft(comparison, right) => {
@@ -517,7 +445,6 @@ impl Trace for Frame {
                 left.trace(marker);
             },
             Self::Context(_, _)
-            | Self::Call(Call::Generated(_, _))
             | Self::Select(_, _)
             | Self::Negate(_)
             | Self::Not(_)

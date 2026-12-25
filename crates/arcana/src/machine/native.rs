@@ -8,22 +8,24 @@ use arcana_resolver::Native;
 use arcana_syntax::identifier;
 
 use super::{
-    Control, Data, Error, ErrorKind, Frame, List, Machine, Number, Record, Return, Site, Value,
+    Call, Control, Data, Error, ErrorKind, Frame, List, Machine, Number, Record, Return, Site,
+    Value,
 };
 use crate::heap::{Generator, Marker, Trace};
 use crate::list::Parts;
 
-pub(super) fn arity(id: Native) -> usize {
-    use Native::*;
-    match id {
-        ListGenerate | RecordHas | RecordGet => 2,
-        Type | Error | ListLength | ListConcat | RecordEntries | RecordFromEntries
-        | StringConcat | StringToCodePoints | StringFromCodePoints => 1,
-    }
-}
-
 pub(super) enum Step {
-    First(Native, Option<Value>),
+    Type,
+    Error,
+    ListLength,
+    Generate { function: Value },
+    Record { name: Value, has: bool },
+    Entries,
+    CodePoints,
+    ConcatLists,
+    FromEntries,
+    ConcatStrings,
+    FromCodePoints,
     Lookup { record: Record, has: bool },
     Member(Box<Scan>),
     Name(Box<Scan>, Value),
@@ -48,63 +50,46 @@ enum Output {
 }
 
 impl Machine<'_> {
-    pub(super) fn native_demand(&mut self, site: Site, step: Step, value: Value) -> Control {
+    // Destructuring a fixed-size array specifies the arity. Each operation
+    // chooses its first demand and keeps only the handles needed afterwards.
+    pub(super) fn start_native(&mut self, call: Call, id: Native) -> Result<Control, Error> {
+        let site = call.site();
+        let step = match id {
+            Native::ListGenerate => {
+                let [length, function] = self.native_arguments(call)?;
+                return Ok(self.native_demand(site, Step::Generate { function }, length));
+            },
+            Native::RecordHas | Native::RecordGet => {
+                let [record, name] = self.native_arguments(call)?;
+                let step = Step::Record {
+                    name,
+                    has: id == Native::RecordHas,
+                };
+                return Ok(self.native_demand(site, step, record));
+            },
+            Native::Type => Step::Type,
+            Native::Error => Step::Error,
+            Native::ListLength => Step::ListLength,
+            Native::ListConcat => Step::ConcatLists,
+            Native::RecordEntries => Step::Entries,
+            Native::RecordFromEntries => Step::FromEntries,
+            Native::StringConcat => Step::ConcatStrings,
+            Native::StringToCodePoints => Step::CodePoints,
+            Native::StringFromCodePoints => Step::FromCodePoints,
+        };
+        let [value] = self.native_arguments(call)?;
+        Ok(self.native_demand(site, step, value))
+    }
+
+    fn native_demand(&mut self, site: Site, step: Step, value: Value) -> Control {
         self.stack.push(Frame::Native(site, step));
         self.demand_from(site, value, "native argument demanded here")
     }
 
     pub(super) fn native(&mut self, site: Site, step: Step, data: Data) -> Result<Control, Error> {
-        match step {
-            Step::First(id, other) => self.first(site, id, other, data),
-            Step::Lookup { record, has } => {
-                let Data::String(name) = data else {
-                    return Err(self.mismatch(site, "field name string", &data));
-                };
-                if has {
-                    return Ok(Return(Data::Boolean(record.get(&name).is_some())));
-                }
-                self.select(site, record, &name)
-            },
-            Step::Member(scan) => self.member(site, scan, data),
-            Step::Name(mut scan, value) => {
-                let Data::String(name) = data else {
-                    return Err(self.member_mismatch(site, scan.index, "field name string", &data));
-                };
-                let Output::Fields { fields, names } = &mut scan.output else {
-                    unreachable!("only record entries demand names")
-                };
-                if !identifier::is_identifier(&name) {
-                    return Err(self.units.error(
-                        site,
-                        ErrorKind::InvalidArgument,
-                        format!("invalid field name {name:?} at entry {}", scan.index),
-                    ));
-                }
-                let name: Arc<str> = identifier::normalize(&name).into();
-                if !names.insert(name.clone()) {
-                    return Err(self.units.error(
-                        site,
-                        ErrorKind::InvalidArgument,
-                        format!("duplicate field '{name}' at entry {}", scan.index),
-                    ));
-                }
-                fields.push((name, value));
-                scan.index += 1;
-                Ok(self.advance(site, scan))
-            },
-        }
-    }
-
-    fn first(
-        &mut self,
-        site: Site,
-        id: Native,
-        other: Option<Value>,
-        data: Data,
-    ) -> Result<Control, Error> {
-        let result = match id {
-            Native::Type => Data::String(data.view().type_name().into()),
-            Native::Error => {
+        let result = match step {
+            Step::Type => Data::String(data.view().type_name().into()),
+            Step::Error => {
                 let Data::String(message) = data else {
                     return Err(self.mismatch(site, "error message string", &data));
                 };
@@ -112,13 +97,13 @@ impl Machine<'_> {
                     .units
                     .error(site, ErrorKind::ExplicitError, message.as_ref()));
             },
-            Native::ListLength => {
+            Step::ListLength => {
                 let Data::List(list) = data else {
                     return Err(self.mismatch(site, "list", &data));
                 };
                 Data::Number(Number::natural(list.len()))
             },
-            Native::ListGenerate => {
+            Step::Generate { function } => {
                 let length = self.number(site, data)?;
                 let n = length.as_usize().ok_or_else(|| {
                     self.units.error(
@@ -127,63 +112,101 @@ impl Machine<'_> {
                         "list length must be a nonnegative integer that fits the platform",
                     )
                 })?;
-                let calls = Generator::Calls {
-                    len: n,
-                    function: other.expect("binary native call"),
-                };
+                let calls = Generator::Calls { len: n, function };
                 Data::List(self.heap.generate(site, calls))
             },
-            Native::RecordGet | Native::RecordHas => {
+            Step::Record { name, has } => {
                 let Data::Record(record) = data else {
                     return Err(self.mismatch(site, "record", &data));
                 };
-                let step = Step::Lookup {
-                    record,
-                    has: id == Native::RecordHas,
-                };
-                return Ok(self.native_demand(site, step, other.expect("binary native call")));
+                return Ok(self.native_demand(site, Step::Lookup { record, has }, name));
             },
-            Native::RecordEntries => {
+            Step::Entries => {
                 let Data::Record(record) = data else {
                     return Err(self.mismatch(site, "record", &data));
                 };
                 Data::List(self.heap.generate(site, Generator::Entries(record)))
             },
-            Native::StringToCodePoints => {
+            Step::CodePoints => {
                 let Data::String(s) = data else {
                     return Err(self.mismatch(site, "string", &data));
                 };
                 let points = Generator::CodePoints(s.chars().collect());
                 Data::List(self.heap.generate(site, points))
             },
-            Native::ListConcat
-            | Native::RecordFromEntries
-            | Native::StringConcat
-            | Native::StringFromCodePoints => {
-                let Data::List(input) = data else {
-                    return Err(self.mismatch(site, "list", &data));
-                };
-                let output = match id {
-                    Native::ListConcat => Output::Lists(Parts::default()),
-                    Native::RecordFromEntries => Output::Fields {
+            Step::ConcatLists => return self.scan(site, data, Output::Lists(Parts::default())),
+            Step::FromEntries => {
+                return self.scan(
+                    site,
+                    data,
+                    Output::Fields {
                         fields: Vec::new(),
                         names: HashSet::new(),
                     },
-                    Native::StringConcat => Output::Strings(String::new()),
-                    Native::StringFromCodePoints => Output::Points(String::new()),
-                    _ => unreachable!(),
-                };
-                return Ok(self.advance(
-                    site,
-                    Box::new(Scan {
-                        input,
-                        index: 0,
-                        output,
-                    }),
-                ));
+                );
             },
+            Step::ConcatStrings => return self.scan(site, data, Output::Strings(String::new())),
+            Step::FromCodePoints => return self.scan(site, data, Output::Points(String::new())),
+            Step::Lookup { record, has } => {
+                let Data::String(name) = data else {
+                    return Err(self.mismatch(site, "field name string", &data));
+                };
+                if has {
+                    return Ok(Return(Data::Boolean(record.get(&name).is_some())));
+                }
+                return self.select(site, record, &name);
+            },
+            Step::Member(scan) => return self.member(site, scan, data),
+            Step::Name(scan, value) => return self.name(site, scan, value, data),
         };
         Ok(Return(result))
+    }
+
+    fn name(
+        &mut self,
+        site: Site,
+        mut scan: Box<Scan>,
+        value: Value,
+        data: Data,
+    ) -> Result<Control, Error> {
+        let Data::String(name) = data else {
+            return Err(self.member_mismatch(site, scan.index, "field name string", &data));
+        };
+        let Output::Fields { fields, names } = &mut scan.output else {
+            unreachable!("only record entries demand names")
+        };
+        if !identifier::is_identifier(&name) {
+            return Err(self.units.error(
+                site,
+                ErrorKind::InvalidArgument,
+                format!("invalid field name {name:?} at entry {}", scan.index),
+            ));
+        }
+        let name: Arc<str> = identifier::normalize(&name).into();
+        if !names.insert(name.clone()) {
+            return Err(self.units.error(
+                site,
+                ErrorKind::InvalidArgument,
+                format!("duplicate field '{name}' at entry {}", scan.index),
+            ));
+        }
+        fields.push((name, value));
+        scan.index += 1;
+        Ok(self.advance(site, scan))
+    }
+
+    fn scan(&mut self, site: Site, data: Data, output: Output) -> Result<Control, Error> {
+        let Data::List(input) = data else {
+            return Err(self.mismatch(site, "list", &data));
+        };
+        Ok(self.advance(
+            site,
+            Box::new(Scan {
+                input,
+                index: 0,
+                output,
+            }),
+        ))
     }
 
     fn advance(&mut self, site: Site, scan: Box<Scan>) -> Control {
@@ -277,8 +300,17 @@ impl Machine<'_> {
 impl Trace for Step {
     fn trace(&self, marker: &mut Marker) {
         match self {
-            Self::First(_, Some(other)) => other.trace(marker),
-            Self::First(_, None) => {},
+            Self::Generate { function } => function.trace(marker),
+            Self::Record { name, has: _ } => name.trace(marker),
+            Self::Type
+            | Self::Error
+            | Self::ListLength
+            | Self::Entries
+            | Self::CodePoints
+            | Self::ConcatLists
+            | Self::FromEntries
+            | Self::ConcatStrings
+            | Self::FromCodePoints => {},
             Self::Lookup { record, has: _ } => record.trace(marker),
             Self::Member(scan) => scan.trace(marker),
             Self::Name(scan, value) => {

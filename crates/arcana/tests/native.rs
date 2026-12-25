@@ -75,6 +75,34 @@ fn native_functions_have_the_same_public_kind_and_call_rules_as_closures() {
 }
 
 #[test]
+fn native_arity_is_checked_before_allocating_or_demanding_arguments() {
+    for (function, expected) in [
+        ("type", 1),
+        ("error", 1),
+        ("list/length", 1),
+        ("list/generate", 2),
+        ("list/concat", 1),
+        ("record/entries", 1),
+        ("record/from_entries", 1),
+        ("record/get", 2),
+        ("record/has", 2),
+        ("string/concat", 1),
+        ("string/to_code_points", 1),
+        ("string/from_code_points", 1),
+    ] {
+        for count in [expected - 1, expected + 1] {
+            let args = vec!["1 / 0"; count].join(", ");
+            let source = format!("<rt/{function}>({args})");
+            let mut eval = entry(&source);
+            let before = eval.statistics();
+            let error = eval.observe(eval.root()).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::ArityMismatch, "{source}");
+            assert_eq!(eval.statistics().cells_allocated, before.cells_allocated);
+        }
+    }
+}
+
+#[test]
 fn native_operations_check_inputs_in_demand_order() {
     use ErrorKind::*;
     for (source, kind) in [
