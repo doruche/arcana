@@ -251,11 +251,9 @@ impl Trace for Data {
             Self::List(list) => list.trace(marker),
             Self::Function(Function::Closure(thunk)) => thunk.trace(marker),
             Self::Arcanum(a) => a.payload.trace(marker),
-            Self::Null
-            | Self::Boolean(_)
-            | Self::Number(_)
-            | Self::String(_)
-            | Self::Function(Function::Native(_)) => {},
+            Self::String(s) => marker.scalar(s, s.len()),
+            Self::Number(n) => n.trace(marker),
+            Self::Null | Self::Boolean(_) | Self::Function(Function::Native(_)) => {},
         }
     }
 }
@@ -263,6 +261,7 @@ impl Trace for Data {
 impl Trace for Record {
     fn trace(&self, marker: &mut Marker) {
         if marker.first_record(self.id) {
+            marker.buffer(size_of_val(&*self.fields));
             for (_, value) in self.iter() {
                 value.trace(marker);
             }

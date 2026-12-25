@@ -224,14 +224,15 @@ impl Trace for Items {
             match piece {
                 Self::Generated(id, _) => id.trace(marker),
                 Self::Stored(values) => {
-                    if marker.first_piece(values) {
+                    if marker.first_visit(values) {
+                        marker.buffer(size_of_val(values.as_ref()));
                         for value in values.iter() {
                             value.trace(marker);
                         }
                     }
                 },
                 Self::Joined(branch) => {
-                    if marker.first_piece(branch) {
+                    if marker.first_visit(branch) {
                         pending.push(&branch.right);
                         next = Some(&branch.left);
                         continue;

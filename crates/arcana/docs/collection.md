@@ -72,8 +72,20 @@ sweep to access every empty slot.
 
 ## Scheduling and measurement
 
-Automatic collection runs after an allocation interval sized from the last
-surviving heap, subject to a minimum allowance for small computations.
+Automatic collection runs when either the object allowance or the
+estimated buffer allowance is exhausted.
+The second counter covers Unicode scalar arrays, constructed strings,
+number digits and member arrays.
+A generated length alone costs no buffer space.
+The counters guide scheduling and give no bound on process memory.
+
+The next interval depends on the surviving heap, with minimum allowances
+of 4,096 objects and 1 MiB.
+The collector also counts frames, physical backing stores and references
+examined during marking.
+This lets the interval grow with the cost of retracing a long control
+stack or a growing list formed by repeated joins.
+It trades more temporary storage for fewer repeated scans.
 An observation that collected also gets a final sweep after its stack has
 been unwound or discarded.
 This lets a large temporary computation release its objects promptly.

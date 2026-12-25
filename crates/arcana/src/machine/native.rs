@@ -193,9 +193,13 @@ impl Machine<'_> {
         Return(match scan.output {
             Output::Lists(parts) => Data::List(parts.finish(self.heap.collection_id())),
             Output::Fields { fields, .. } => {
+                self.heap.allocated_buffer(size_of_val(fields.as_slice()));
                 Data::Record(Record::new(self.heap.collection_id(), fields.into()))
             },
-            Output::Strings(text) | Output::Points(text) => Data::String(text.into()),
+            Output::Strings(text) | Output::Points(text) => {
+                self.heap.allocated_buffer(text.len());
+                Data::String(text.into())
+            },
         })
     }
 

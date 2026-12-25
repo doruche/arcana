@@ -121,9 +121,7 @@ impl Machine<'_> {
             if self.heap.due() {
                 self.heap.collect(|marker| {
                     next.trace(marker);
-                    for frame in &self.stack {
-                        frame.trace(marker);
-                    }
+                    marker.stack(&self.stack);
                 });
             }
             let stats = &mut self.heap.statistics;
@@ -167,7 +165,11 @@ impl Machine<'_> {
         Ok(match &expr.kind {
             ExprKind::Null => Return(Data::Null),
             ExprKind::Boolean(value) => Return(Data::Boolean(*value)),
-            ExprKind::Integer => Return(Data::Number(Number::literal(unit.text(&expr.range)))),
+            ExprKind::Integer => {
+                let n = Number::literal(unit.text(&expr.range));
+                self.heap.allocated_buffer(n.storage_bytes());
+                Return(Data::Number(n))
+            },
             ExprKind::String(value) => Return(Data::String(value.clone())),
             ExprKind::Reference(id) => {
                 let value = self.heap.lookup(env, *id);
@@ -192,20 +194,22 @@ impl Machine<'_> {
                 })
             },
             ExprKind::Record(fields) => {
-                let fields = fields
+                let fields: Arc<[_]> = fields
                     .iter()
                     .map(|field| {
                         let value = self.heap.delay(self.units, child(field.value));
                         (field.name.normalized.clone(), value)
                     })
                     .collect();
+                self.heap.allocated_buffer(size_of_val(&*fields));
                 Return(Data::Record(Record::new(self.heap.collection_id(), fields)))
             },
             ExprKind::List(items) => {
-                let items = items
+                let items: Arc<[_]> = items
                     .iter()
                     .map(|&id| self.heap.delay(self.units, child(id)))
                     .collect();
+                self.heap.allocated_buffer(size_of_val(&*items));
                 Return(Data::List(List::stored(self.heap.collection_id(), items)))
             },
             ExprKind::Prefix { op, operand } => {
@@ -278,7 +282,11 @@ impl Machine<'_> {
                 Eval(index)
             },
             Frame::Index(site, list) => self.index(site, list, data)?,
-            Frame::Negate(site) => Return(Data::Number(self.number(site, data)?.negated())),
+            Frame::Negate(site) => {
+                let n = self.number(site, data)?.negated();
+                self.heap.allocated_buffer(n.storage_bytes());
+                Return(Data::Number(n))
+            },
             Frame::Not(site) => match data {
                 Data::Boolean(value) => Return(Data::Boolean(!value)),
                 _ => return Err(self.mismatch(site, "Boolean operand", &data)),
@@ -299,6 +307,7 @@ impl Machine<'_> {
                 let result = left.arithmetic(op, &right).map_err(|message| {
                     self.units.error(site, ErrorKind::DivisionByZero, message)
                 })?;
+                self.heap.allocated_buffer(result.storage_bytes());
                 Return(Data::Number(result))
             },
             Frame::Order(site, compare, left) => {
@@ -501,9 +510,8 @@ impl Trace for Frame {
             | Self::Negate(_)
             | Self::Not(_)
             | Self::Decipher(_)
-            | Self::Boolean(_)
-            | Self::Arithmetic(_, _, _)
-            | Self::Order(_, _, _) => {},
+            | Self::Boolean(_) => {},
+            Self::Arithmetic(_, _, n) | Self::Order(_, _, n) => n.trace(marker),
         }
     }
 }

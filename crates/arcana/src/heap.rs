@@ -150,7 +150,7 @@ pub(crate) enum Demand {
 pub(crate) struct Heap {
     pub statistics: Statistics,
     pub policy: CollectionPolicy,
-    remaining: usize,
+    remaining: collect::Allowance,
     owner: Owner,
     cells: Table<Cell>,
     generators: Table<Generated>,
@@ -171,7 +171,7 @@ impl Heap {
             owner: Owner(owner),
             statistics: Statistics::default(),
             policy: CollectionPolicy::default(),
-            remaining: collect::MIN_INTERVAL,
+            remaining: collect::Allowance::new(0, 0),
             cells: Table::new(),
             generators: Table::new(),
             scopes: Table::new(),
@@ -210,7 +210,7 @@ impl Heap {
     }
 
     fn cell(&mut self, site: Site, state: State) -> usize {
-        self.remaining = self.remaining.saturating_sub(1);
+        self.remaining.objects = self.remaining.objects.saturating_sub(1);
         self.statistics.cells_allocated += 1;
         self.cells.insert(Cell { site, state })
     }
@@ -234,9 +234,12 @@ impl Heap {
         let len = match &source {
             Generator::Calls { len, .. } => *len,
             Generator::Entries(record) => record.len(),
-            Generator::CodePoints(points) => points.len(),
+            Generator::CodePoints(points) => {
+                self.allocated_buffer(size_of_val(points.as_ref()));
+                points.len()
+            },
         };
-        self.remaining = self.remaining.saturating_sub(1);
+        self.remaining.objects = self.remaining.objects.saturating_sub(1);
         self.statistics.generators_allocated += 1;
         let slot = self.generators.insert(Generated {
             site,
@@ -373,7 +376,7 @@ impl Heap {
     }
 
     fn scope(&mut self, parent: Env, bindings: HashMap<BindingId, Value>) -> usize {
-        self.remaining = self.remaining.saturating_sub(1);
+        self.remaining.objects = self.remaining.objects.saturating_sub(1);
         self.statistics.scopes_allocated += 1;
         self.scopes.insert(Scope { parent, bindings })
     }

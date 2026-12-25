@@ -61,6 +61,12 @@ impl Number {
             .flatten()
     }
 
+    // Estimate digit storage without inspecting the digits themselves.
+    pub(crate) fn storage_bytes(&self) -> usize {
+        let bytes = self.numerator().bits().div_ceil(8) + self.denominator().bits().div_ceil(8);
+        usize::try_from(bytes).unwrap_or(usize::MAX)
+    }
+
     pub(crate) fn natural(value: usize) -> Self {
         Self(Arc::new(BigRational::from_integer(value.into())))
     }
@@ -123,5 +129,11 @@ impl fmt::Display for Number {
 impl fmt::Debug for Number {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(self, f)
+    }
+}
+
+impl crate::heap::Trace for Number {
+    fn trace(&self, marker: &mut crate::heap::Marker) {
+        marker.scalar(&self.0, self.storage_bytes());
     }
 }

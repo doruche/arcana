@@ -117,10 +117,18 @@ target/release/examples/runtime string 100000
 target/release/examples/runtime merge 8000
 target/release/examples/runtime ring 1000
 target/release/examples/runtime clique 100
+target/release/examples/runtime stack 160000
+target/release/examples/runtime join 160000
+target/release/examples/runtime buffers 300
 ```
 
 The sizes count recursive calls, list elements, Unicode scalars, fields per
-record or graph nodes, respectively.
+record and graph nodes for the first seven workloads.
+The last three exercise pending additions, repeated list joins and
+conversions of a 65,536-character string.
+An optional third argument selects the collection policy.
+Use `auto` (the default) or `disabled` for comparisons.
+Use `stress` only with small inputs since it collects before every step.
 Observation time includes loading demanded libraries and excludes checking
 the entry.
 Use an OS profiler for peak resident memory.

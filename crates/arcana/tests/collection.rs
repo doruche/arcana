@@ -139,3 +139,39 @@ fn stress_and_disabled_modes_preserve_control_costs_and_can_switch_back() {
         check_accounting(&eval);
     }
 }
+
+#[test]
+fn large_unicode_buffers_trigger_collection_even_with_few_slots() {
+    let source = format!(
+        r#"go(64) where {{
+            go = |i| if i == 0 then true
+                else if s.length(text) == 65536 then go(i - 1) else false,
+            s = <core/string.arc>,
+            text = "{}",
+        }}"#,
+        "a".repeat(65536)
+    );
+    let mut eval = evaluate_with(source, ".", Projects::default()).unwrap();
+    assert!(matches!(eval.observe(eval.root()), Ok(View::Boolean(true))));
+    let stats = eval.statistics();
+    assert_eq!(stats.generators_allocated, 64);
+    assert!(stats.cells_allocated < 1024);
+    assert!(stats.collections > 1, "{stats:?}");
+    assert_eq!(stats.heap.generators, 0);
+    check_accounting(&eval);
+}
+
+#[test]
+fn a_generated_length_alone_creates_no_buffer_pressure() {
+    let mut eval = evaluate_with(
+        format!("<core/list.arc>.generate({}, 1 / 0)", usize::MAX),
+        ".",
+        Projects::default(),
+    )
+    .unwrap();
+    assert!(matches!(eval.observe(eval.root()), Ok(View::List(xs)) if xs.len() == usize::MAX));
+    assert_eq!(eval.statistics().collections, 0);
+    eval.collect_garbage();
+    assert_eq!(eval.statistics().heap.generators, 1);
+    check_accounting(&eval);
+}

@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fmt::Write;
 use std::time::Instant;
 
-use arcana::{View, evaluate_with};
+use arcana::{CollectionPolicy, View, evaluate_with};
 use arcana_project::Projects;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -16,17 +16,24 @@ fn main() -> Result<(), Box<dyn Error>> {
         .map(|s| s.parse::<usize>())
         .transpose()?
         .unwrap_or(100);
+    let policy = match args.next().as_deref() {
+        None | Some("auto") => CollectionPolicy::Automatic,
+        Some("disabled") => CollectionPolicy::Disabled,
+        Some("stress") => CollectionPolicy::Stress,
+        _ => return Err("expected auto, disabled or stress".into()),
+    };
     if args.next().is_some() || n == 0 {
-        return Err("expected a workload and a positive size".into());
+        return Err("usage: runtime <workload> <positive size> [auto|disabled|stress]".into());
     }
     let source = workload(&case, n)?;
     let mut eval = evaluate_with(source, ".", Projects::default())?;
+    eval.set_collection_policy(policy);
     let start = Instant::now();
     let result = eval.observe(eval.root())?;
     let elapsed = start.elapsed();
     assert!(matches!(result, View::Boolean(true)), "{case}: {result:?}");
     println!(
-        "{case} n={n} observation={elapsed:?}\n{:#?}",
+        "{case} n={n} {policy:?} observation={elapsed:?}\n{:#?}",
         eval.statistics()
     );
     Ok(())
@@ -39,6 +46,31 @@ fn workload(case: &str, n: usize) -> Result<String, Box<dyn Error>> {
     let check = match case {
         "tail" => {
             bindings.push_str(" go = |i| if i == 0 then true else go(i - 1),");
+            "go(n)"
+        },
+        "stack" => {
+            bindings.push_str(" go = |i| if i == 0 then 0 else 1 + go(i - 1),");
+            "go(n) == n"
+        },
+        "join" => {
+            bindings.push_str(
+                " leaf = [1], go = |i, xs|
+                if i == 0 then list.length(xs) == n
+                else if list.length(xs) >= 0 then go(i - 1, list.concat([xs, leaf]))
+                else false,",
+            );
+            "go(n, [])"
+        },
+        "buffers" => {
+            write!(
+                bindings,
+                r#" text = "{}", s = <core/string.arc>,"#,
+                "a".repeat(65536)
+            )?;
+            bindings.push_str(
+                " go = |i| if i == 0 then true
+                else if s.length(text) == 65536 then go(i - 1) else false,",
+            );
             "go(n)"
         },
         "fold" => "list.foldl(list.range(0, n), 0, |a, b| a + b) == n * (n - 1) / 2",
@@ -66,7 +98,12 @@ fn workload(case: &str, n: usize) -> Result<String, Box<dyn Error>> {
             write!(bindings, " v = list.generate(n, |i| arcanum {edges}),")?;
             "list.length(graph.reachable(v[0], |node| decipher node)) == n"
         },
-        _ => return Err("expected tail, fold, any, string, merge, ring or clique".into()),
+        _ => {
+            return Err(
+                "expected tail, stack, join, buffers, fold, any, string, merge, ring or clique"
+                    .into(),
+            );
+        },
     };
     Ok(format!("{check} where {{ {bindings} }}"))
 }
