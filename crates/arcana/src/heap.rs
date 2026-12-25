@@ -2,10 +2,13 @@
 //! All recursion goes through table indices, including during destruction.
 
 mod collect;
+mod scope;
 mod table;
 
 pub use collect::CollectionPolicy;
 pub(crate) use collect::{Marker, Trace};
+use scope::Scope;
+pub(crate) use scope::{Bindings, Env, Thunk};
 use table::Table;
 
 use std::collections::HashMap;
@@ -13,8 +16,6 @@ use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-
-use arcana_ir::{BindingId, BindingKind, ExprId, ExprKind};
 
 use crate::units::{Site, UnitId, Units};
 use crate::value::Data;
@@ -73,31 +74,6 @@ pub struct CollectionId {
 impl fmt::Debug for CollectionId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CollectionId").finish_non_exhaustive()
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct Env(Option<usize>);
-
-struct Scope {
-    parent: Env,
-    bindings: HashMap<BindingId, Value>,
-}
-
-/// The same site can run in many dynamic scopes. Even identical thunks
-/// can be delayed independently, so a thunk is never a cache key.
-#[derive(Clone, Copy)]
-pub(crate) struct Thunk {
-    pub site: Site,
-    pub env: Env,
-}
-
-impl Thunk {
-    pub fn child(self, expr: ExprId) -> Self {
-        Self {
-            site: Site { expr, ..self.site },
-            ..self
-        }
     }
 }
 
@@ -350,70 +326,9 @@ impl Heap {
         }
         let root = self.suspend(Thunk {
             site: units.root(unit),
-            env: Env(None),
+            env: Env::default(),
         });
         self.roots.insert(unit, root);
         root
-    }
-
-    /// All lazy children of a call, collection or Arcanum use this rule.
-    pub fn delay(&mut self, units: &Units, thunk: Thunk) -> Value {
-        match units[thunk.site].kind {
-            ExprKind::Reference(binding) => self.lookup(thunk.env, binding),
-            _ => self.suspend(thunk),
-        }
-    }
-
-    pub fn lookup(&self, env: Env, binding: BindingId) -> Value {
-        let mut current = env;
-        #[cfg(debug_assertions)]
-        let mut remaining = self.scopes.occupied();
-        while let Some(index) = current.0 {
-            #[cfg(debug_assertions)]
-            {
-                remaining = remaining.checked_sub(1).expect("cyclic lexical parents");
-            }
-            let scope = &self.scopes[index];
-            if let Some(value) = scope.bindings.get(&binding) {
-                return *value;
-            }
-            current = scope.parent;
-        }
-        unreachable!("the IR guarantees lexical scope")
-    }
-
-    fn scope(&mut self, parent: Env, bindings: HashMap<BindingId, Value>) -> usize {
-        self.remaining.objects = self.remaining.objects.saturating_sub(1);
-        self.statistics.scopes_allocated += 1;
-        self.scopes.insert(Scope { parent, bindings })
-    }
-
-    pub fn extend(&mut self, parent: Env, bindings: HashMap<BindingId, Value>) -> Env {
-        if bindings.is_empty() {
-            return parent;
-        }
-        Env(Some(self.scope(parent, bindings)))
-    }
-
-    pub fn recursive(&mut self, units: &Units, block: Thunk, definitions: &[BindingId]) -> Env {
-        if definitions.is_empty() {
-            return block.env;
-        }
-        // Install the scope first. Even a bare variable must stay suspended
-        // until all its peers have locations in that same scope.
-        let index = self.scope(block.env, HashMap::with_capacity(definitions.len()));
-        let env = Env(Some(index));
-        for &id in definitions {
-            let BindingKind::Definition { value } = units[block.site.unit][id].kind else {
-                unreachable!("where declares only definitions")
-            };
-            let thunk = Thunk {
-                env,
-                ..block.child(value)
-            };
-            let handle = self.suspend(thunk);
-            self.scopes[index].bindings.insert(id, handle);
-        }
-        env
     }
 }

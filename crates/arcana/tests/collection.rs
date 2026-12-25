@@ -175,3 +175,29 @@ fn a_generated_length_alone_creates_no_buffer_pressure() {
     assert_eq!(eval.statistics().heap.generators, 1);
     check_accounting(&eval);
 }
+
+#[test]
+fn closed_results_release_the_scope_of_a_large_consumed_argument() {
+    // The argument is forced before returning. In each case nothing in the
+    // result should keep the generated range or its memoized elements.
+    for result in [
+        "|| 1",
+        "[1, 2, 3]",
+        "arcanum (2 + 3)",
+        "(|x| || x)(1)",
+        "(|| x where { x = 1 })",
+        "(x where { x = || 1 })",
+    ] {
+        let source =
+            format!("(|xs| if xs == xs then {result} else null)(<core/list.arc>.range(0, 2000))");
+        let mut eval = evaluate_with(source, ".", Projects::default()).unwrap();
+        let view = eval.observe(eval.root()).unwrap();
+        assert!(!matches!(view, View::Null));
+        eval.collect_garbage();
+        let stats = eval.statistics();
+        assert!(stats.cells_allocated > 2000);
+        assert_eq!(stats.heap.generators, 0, "{result}: {stats:?}");
+        assert!(stats.heap.cells < 100, "{result}: {stats:?}");
+        check_accounting(&eval);
+    }
+}

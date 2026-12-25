@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use super::table::Marks;
 use super::{
-    Cell, CollectionId, Env, Generated, Generator, GeneratorId, Heap, Location, Scope, State, Task,
-    Thunk, Update, Value,
+    Cell, CollectionId, Env, Generated, Generator, GeneratorId, Heap, Location, State, Task, Thunk,
+    Update, Value,
 };
 use crate::statistics::HeapSize;
 
@@ -226,7 +226,7 @@ impl Trace for Update {
 impl Trace for Env {
     fn trace(&self, marker: &mut Marker) {
         if let Some(i) = self.0 {
-            marker.mark(Work::Scope(i));
+            marker.mark(Work::Scope(i.get() - 1));
         }
     }
 }
@@ -234,16 +234,6 @@ impl Trace for Env {
 impl Trace for Thunk {
     fn trace(&self, marker: &mut Marker) {
         self.env.trace(marker);
-    }
-}
-
-impl Trace for Scope {
-    fn trace(&self, marker: &mut Marker) {
-        let Self { parent, bindings } = self;
-        parent.trace(marker);
-        for value in bindings.values() {
-            value.trace(marker);
-        }
     }
 }
 

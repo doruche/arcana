@@ -40,9 +40,20 @@ Ordinary handles expose no equality operation to the consumer.
 ## Where work is deferred
 
 The [heap](../src/heap.rs) stores environments and cells in flat tables.
-A scope associates the current unit's binding IDs with handles.
-A lookup walks lexical parents.
+The [IR](../../arcana-ir/README.md) records each binding's declaring
+expression and position in the parameter or definition list.
+A [scope](../src/heap/scope.rs) stores handles in this order, with a
+single binding kept inline.
+A lookup walks lexical parents until it reaches the declaring expression,
+then reads the corresponding slot.
+Only handles in those slots can refer to other units.
+
 A closure captures the environment at the lambda site.
+A closed lambda, suspended expression or definition block can omit its
+outer environment entirely.
+The builder determines this by checking whether any reference in the
+subtree resolves outside it.
+Dropping a capture never permits sharing two independent computations.
 On application, the machine checks the callee and arity, delays the
 arguments in the caller's unit and environment, then extends the captured
 environment with parameter bindings.

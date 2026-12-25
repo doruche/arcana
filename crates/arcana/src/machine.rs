@@ -181,7 +181,7 @@ impl Machine<'_> {
             },
             ExprKind::String(value) => Return(Data::String(value.clone())),
             ExprKind::Reference(id) => {
-                let value = self.heap.lookup(env, *id);
+                let value = self.heap.lookup(env, unit.binding_position(*id));
                 self.demand_from(site, value, "binding demanded here")
             },
             ExprKind::SourceRef { content_range } => {
@@ -194,7 +194,9 @@ impl Machine<'_> {
                     },
                 }
             },
-            ExprKind::Lambda { .. } => Return(Data::Function(Function::Closure(thunk))),
+            ExprKind::Lambda { .. } => {
+                Return(Data::Function(Function::Closure(thunk.capture(self.units))))
+            },
             ExprKind::Where { body, definitions } => {
                 let env = self.heap.recursive(self.units, thunk, definitions);
                 Eval(Thunk {
@@ -383,12 +385,8 @@ impl Machine<'_> {
                     unreachable!("closure points to a lambda")
                 };
                 check(parameters.len())?;
-                let bindings = parameters
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &id)| (id, argument(i)))
-                    .collect();
-                let env = self.heap.extend(closure.env, bindings);
+                let bindings = heap::Bindings::new((0..count).map(argument));
+                let env = self.heap.extend(closure, bindings);
                 if site.unit != closure.site.unit {
                     self.stack
                         .push(Frame::Context(site, "function called here"));
