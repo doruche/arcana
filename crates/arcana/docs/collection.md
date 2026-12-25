@@ -107,9 +107,30 @@ slots from reachable objects.
 `peak_objects` includes garbage awaiting collection.
 Object counts exclude interpreter frames, shared backing stores, arbitrary
 precision numbers, code, cached files and the allocator's reserved space.
-[Measurement workloads](../../../docs/testing.md#runtime-measurements)
+The [measurement workloads](../../../docs/testing.md#runtime-measurements)
+show how to compare policies in the same build.
 
 A long-lived list may accumulate a large set of materialized elements.
 A closure needing multiple bindings can retain a whole lexical scope.
 Pending continuations are also roots.
 Collection cannot bound memory when the live set itself keeps growing.
+
+## Extending the evaluator
+
+When a new operation suspends, what will it need after the next demand?
+For example, `record.from_entries` keeps both its partial output and the
+value of the current entry while waiting for the name.
+The [native frame](../src/machine/native.rs) traces both, even though it
+never demands the value.
+
+- Store pending handles in a traced frame before returning control to the
+  machine.
+  Follow the same rule for handles inside Rust-owned containers.
+- Account for a new buffer at construction and trace retained storage.
+  Aliasing the buffer adds no allocation pressure.
+  Missing a size estimate changes when collection runs.
+  Missing a handle can let an unrelated computation reuse a live slot.
+- In a [stress test](../tests/gc_semantics.rs), leave the pending frame as
+  the only owner of an intermediate value.
+  Compare with collection disabled and check that interruption and retry
+  preserve the value's identity or the failure's origin.

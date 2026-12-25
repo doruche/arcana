@@ -187,9 +187,9 @@ impl Evaluation {
     ///
     /// ```
     /// let mut eval = arcana::evaluate("f() where { f = || f() }")?;
-    /// let mut steps = 100;
-    /// assert!(eval.observe_with_budget(eval.root(), &mut steps)?.is_none());
-    /// assert_eq!(steps, 0);
+    /// let mut budget = 100;
+    /// assert!(eval.observe_with_budget(eval.root(), &mut budget)?.is_none());
+    /// assert_eq!(budget, 0);
     /// # Ok::<(), arcana::Error>(())
     /// ```
     pub fn observe_with_budget(
