@@ -29,3 +29,16 @@ fn snapshots_do_not_demand_values_and_count_work_across_observations() {
     ));
     assert!(eval.statistics().steps > after.steps);
 }
+
+#[test]
+fn the_last_transition_before_cancellation_counts_toward_stack_depth() {
+    let mut eval = evaluate("true").unwrap();
+    let mut steps = 1;
+    assert!(
+        eval.observe_with_budget(eval.root(), &mut steps)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(eval.statistics().steps, 1);
+    assert_eq!(eval.statistics().peak_stack_depth, 1);
+}

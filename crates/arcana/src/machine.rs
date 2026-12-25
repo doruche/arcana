@@ -102,6 +102,8 @@ impl Machine<'_> {
     fn run(&mut self, root: Value, mut budget: Option<&mut usize>) -> Result<Option<Data>, Error> {
         let mut next = Demand(root);
         loop {
+            let stats = &mut self.heap.statistics;
+            stats.peak_stack_depth = stats.peak_stack_depth.max(self.stack.len());
             if let Some(steps) = budget.as_deref_mut() {
                 if *steps == 0 {
                     // Exhaustion is a consumer decision. Never cache it as a failure.
@@ -126,7 +128,6 @@ impl Machine<'_> {
             }
             let stats = &mut self.heap.statistics;
             stats.steps = stats.steps.saturating_add(1);
-            stats.peak_stack_depth = stats.peak_stack_depth.max(self.stack.len());
             next = match next {
                 Demand(value) => self.demand(value)?,
                 Eval(thunk) => self.eval(thunk)?,
