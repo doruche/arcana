@@ -1,8 +1,9 @@
 # arcana
 
-Use `evaluate(source)` for UTF-8 text in memory, `load(path)` for files
-with explicit file references or `load_with(path, dependencies)` for
-files with named dependencies.
+Use `evaluate(source)` for UTF-8 text in memory or `load(path)` for files
+with explicit file references.
+Supply named dependencies with `evaluate_with(source, directory, dependencies)`
+or `load_with(path, dependencies)`.
 Each checks the entire entry and returns an independent `Evaluation`.
 Observe its root to learn the outer kind, then choose which members to read.
 
@@ -66,7 +67,7 @@ Concatenating lists preserves the original element handles and origins.
 
 ## Files and lifetime
 
-Pass a fresh provider to `load_with` for each evaluation.
+Pass a fresh provider to `evaluate_with` or `load_with` for each evaluation.
 For local `arcana.toml` projects and toolchain libraries, use
 `arcana_project::Projects`.
 
@@ -89,13 +90,16 @@ These supply ordinary function values.
 For example, `<core/main.arc>.type([1 / 0])` yields `"list"` without
 observing the element.
 
-Use file entry points with trusted sources.
+`evaluate` rejects any demanded reference with `InvalidReference`.
+Use `evaluate_with` to give in-memory source the same lookup rules as a file
+in an existing directory.
+The entry still appears as `<memory>` in diagnostics and has no file path.
+
+Use trusted sources when enabling references.
 References can name any regular file accessible to the process.
 Targets are checked on demand and the evaluation remembers lookups,
 including failures.
 Start a fresh evaluation to reload files.
-An in-memory entry has no file origin and a demanded reference fails
-with `InvalidReference`.
 
 An observation can diverge.
 For optional work such as a diagnostic preview, use `observe_with_budget`

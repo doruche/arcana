@@ -66,14 +66,15 @@ When a reference is demanded, the
 The resolver handles file paths directly.
 It consults a `Dependencies` provider for references like
 `<world/earth.arc>`.
-The provider receives the canonical directory of the file containing the
-reference and the normalized dependency name.
+The provider receives the referring unit's canonical base directory and
+the normalized dependency name.
 
 The [project library](../crates/arcana-project/README.md) implements this
 interface using [local manifests](projects.md) and toolchain directories.
 The CLI combines this provider with the resolver for `arcana resolve`.
-Embedders can pass the same provider to `arcana::load_with` or supply
-their own.
+Embedders can use this provider or supply their own.
+Use `arcana::load_with` for a file entry or `arcana::evaluate_with` to pair
+in-memory text with an explicit base directory.
 The runtime has no production dependency on the manifest reader.
 
 The provider binds a name to a directory or to the runtime's fixed set

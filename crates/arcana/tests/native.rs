@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use arcana::{ErrorKind, Evaluation, View, load_with};
+use arcana::{ErrorKind, Evaluation, View, evaluate_with, load_with};
 use arcana_resolver::{Dependencies, Dependency, Error};
 use tempfile::tempdir;
 
@@ -20,10 +20,7 @@ impl Dependencies for Builtins {
 }
 
 fn entry(source: &str) -> Evaluation {
-    let temp = tempdir().unwrap();
-    let path = temp.path().join("main.arc");
-    fs::write(&path, source).unwrap();
-    load_with(path, Builtins).unwrap()
+    evaluate_with(source, ".", Builtins).unwrap()
 }
 
 fn check(source: &str) {

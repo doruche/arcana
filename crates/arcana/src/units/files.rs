@@ -2,6 +2,7 @@
 //! if several independent references or aliases reach it.
 
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -9,26 +10,40 @@ use arcana_diagnostics::Diagnostic;
 use arcana_resolver::{Error as ResolveError, Target};
 use arcana_source::{SourceText, TextRange};
 
-use super::{Site, UnitId, Units};
+use super::{Input, Site, UnitId, Units};
 use crate::{Error, ErrorKind};
 
 impl Units {
+    pub fn memory_in(&mut self, text: SourceText, directory: &Path) -> Result<UnitId, Error> {
+        // Check the original spelling first. Canonicalization alone can
+        // accept a path traversing a regular file, such as "file/..".
+        let io_error = |error| Error::io(directory, error);
+        if !directory.metadata().map_err(io_error)?.is_dir() {
+            return Err(io_error(io::Error::new(
+                io::ErrorKind::NotADirectory,
+                "expected a directory for source references",
+            )));
+        }
+        let base = directory.canonicalize().map_err(io_error)?;
+        self.register(Input::Memory(Some(base)), text)
+    }
+
     pub fn file(&mut self, key: Arc<Path>) -> Result<UnitId, Error> {
         if let Some(result) = self.checked.get(&key) {
             return result.clone();
         }
-        let result = read(&key).and_then(|text| self.register(Some(key.clone()), text));
+        let result = read(&key).and_then(|text| self.register(Input::File(key.clone()), text));
         self.checked.insert(key, result.clone());
         result
     }
 
     pub fn resolve(&mut self, site: Site, contents: TextRange) -> Result<Target, Error> {
         let source = &self.loaded[site.unit.0];
-        let Some(directory) = source.path.as_deref().and_then(Path::parent) else {
+        let Some(directory) = source.input.directory() else {
             return Err(self.error(
                 site,
                 ErrorKind::InvalidReference,
-                "a source reference requires a file entry",
+                "a source reference requires a file entry or a base directory",
             ));
         };
         let content = source.code.text(&contents);

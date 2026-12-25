@@ -79,8 +79,9 @@ A name belongs to the declaring project.
 Other projects may use it for a different directory, or use a different
 name for the same directory.
 
-Lookup starts at the canonical directory of the file containing the
-reference.
+Lookup starts in the referring unit's canonical base directory.
+For files this is the directory containing the canonical file.
+An embedder can also supply this directory for in-memory source.
 The nearest manifest supplies the entire local dependency table.
 A missing declaration or a broken manifest ends that lookup.
 Dependencies of other projects remain local to those projects.

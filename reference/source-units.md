@@ -58,8 +58,11 @@ outcomes.
 
 ## Local files
 
-A file entry gives its references a filesystem origin.
-An in-memory entry without an origin cannot resolve a reference.
+A file's base directory is the directory of its canonical path.
+An in-memory entry can be given an explicit base directory.
+Its references then use the same resolution environment as a file in that
+canonical directory.
+Without a base directory an in-memory entry cannot resolve any reference.
 The parser preserves the exact content between the angle brackets.
 Resolution interprets that content only on demand.
 There is no trimming, escape decoding, implicit extension or default file.
@@ -68,9 +71,9 @@ Empty content and U+0000 are invalid on demand.
 
 | Form | Example | Where lookup starts |
 | --- | --- | --- |
-| Explicit relative path | `<./city.arc>`, `<../city.arc>` | Directory of the referring file's canonical path |
+| Explicit relative path | `<./city.arc>`, `<../city.arc>` | Base directory of the referring unit |
 | Absolute path | `</models/city.arc>` on Unix | The native filesystem root identified by the path |
-| Named dependency | `<geo/city.arc>` | The dependency bound to `geo` for the referring file |
+| Named dependency | `<geo/city.arc>` | The dependency bound to `geo` for the referring unit |
 
 Native absolute paths and native paths whose first component is `.` or
 `..` are file references.
@@ -89,7 +92,7 @@ nonempty relative path.
 Dependency names use NFC comparison and exclude keywords.
 The path retains its original spelling.
 The resolution environment supplies a mapping from names to directories or
-native units for the canonical directory of each referring file.
+native units for the base directory of each referring unit.
 An unavailable name causes an error on demand.
 A dependency name in a reference introduces no lexical binding.
 For example, `city where { city = <geo/city.arc> }` binds only `city`.
@@ -104,9 +107,9 @@ These checks place no restriction on intermediate symbolic link targets.
 For example, `<geo/../city.arc>` and `<geo//city.arc>` are invalid.
 
 The target resolves its own references using its own origin.
-A closure resolves references in its body from the file defining it.
-A deferred argument retains the file containing the call.
-These rules hold even when the files use the same name for different
+A closure resolves references in its body from the unit defining it.
+A deferred argument retains the unit containing the call.
+These rules hold even when the units use the same name for different
 dependencies.
 The [project guide](../docs/projects.md) describes how the toolchain
 constructs the mapping from local manifests and bundled libraries.
@@ -120,7 +123,7 @@ match a unit name exactly.
 An unknown path is an invalid reference on demand.
 File path equivalences such as removing `./` do not apply.
 
-The resolution environment determines which files can refer to these units.
+The resolution environment determines which sources can refer to these units.
 For example, the toolchain makes `<native/type>` available to its
 [core project](../docs/projects.md#native-units-in-core).
 The spelling `native` has no special meaning in the language.
@@ -130,6 +133,8 @@ Receiving and calling a function does not require access to its unit.
 ## Identity and sharing
 
 The canonical path identifies the local source unit.
+An in-memory entry has no file identity.
+Each file in its base directory identifies a separate unit from the entry.
 Two paths resolving through symbolic links to the same canonical path
 identify one unit.
 Different dependency names and file references that lead to the same

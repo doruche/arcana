@@ -1,5 +1,6 @@
 mod context;
 mod libraries;
+mod memory;
 mod projects;
 
 use std::fs;

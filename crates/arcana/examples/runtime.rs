@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fmt::Write;
 use std::time::Instant;
 
-use arcana::{View, load_with};
+use arcana::{View, evaluate_with};
 use arcana_project::Projects;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -20,10 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("expected a workload and a positive size".into());
     }
     let source = workload(&case, n)?;
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("main.arc");
-    std::fs::write(&path, source)?;
-    let mut eval = load_with(path, Projects::default())?;
+    let mut eval = evaluate_with(source, ".", Projects::default())?;
     let start = Instant::now();
     let result = eval.observe(eval.root())?;
     let elapsed = start.elapsed();

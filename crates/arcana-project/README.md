@@ -25,13 +25,13 @@ The target directory must have its own `arcana.toml`.
 `Projects` supplies local dependencies to `arcana_resolver::Resolver`.
 Use `Projects::default()` to locate the toolchain libraries or pass a
 directory containing `core/`, `std/` and `test/` to `Projects::new`.
-For a declared name, discovery starts in the referring file's canonical
+For a declared name, discovery starts in the unit's canonical base
 directory and stops at the nearest `arcana.toml`.
 An invalid manifest or an undeclared name there ends the lookup.
 Projects can be nested, and a source reached through a symbolic link uses
 the project at its destination.
 
-Only files whose nearest project is the configured toolchain's canonical
+Only units whose nearest project is the configured toolchain's canonical
 `core` directory receive the private `native` dependency.
 `Dependencies::dependency` selects the runtime's native units for this name.
 The check uses the location of the nearest manifest, leaving its declarations

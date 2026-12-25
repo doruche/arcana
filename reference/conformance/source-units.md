@@ -70,6 +70,14 @@ Observe the result of each entry.
 | `if true then 42 else <unknown/earth.arc>` | `42` |
 | `world` | Unbound name in the application |
 
+The same cases apply to an in-memory entry with `app/` as its base
+directory.
+In particular, `<./main.arc>` still denotes the file `app/main.arc`.
+If that file contains `42`, the in-memory expression `<./main.arc> + 1`
+yields `43`.
+Without a base directory, demanding `<./main.arc>` or `<world/earth.arc>`
+produces an invalid reference error.
+
 Now give the application a dependency `lib`.
 The library's own `world` points to a different directory whose `earth.arc`
 also contains `arcanum null`.

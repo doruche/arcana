@@ -12,7 +12,7 @@ use arcana_source::SourceText;
 pub enum ErrorKind {
     /// A filesystem operation failed while resolving or reading a path.
     Io,
-    /// A reference has invalid contents or belongs to an in-memory entry.
+    /// A reference has invalid contents or lacks a resolution directory.
     InvalidReference,
     /// A named dependency could not be found in the referring environment.
     Dependency,

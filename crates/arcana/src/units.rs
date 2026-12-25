@@ -5,7 +5,7 @@ mod files;
 use std::collections::HashMap;
 use std::fmt;
 use std::ops::Index;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arcana_diagnostics::{Diagnostic, Note};
@@ -70,8 +70,31 @@ impl fmt::Debug for Origin {
     }
 }
 
+// A directory supplies a lookup context without assigning a file identity
+// to the in-memory entry.
+enum Input {
+    File(Arc<Path>),
+    Memory(Option<PathBuf>),
+}
+
+impl Input {
+    fn path(&self) -> Option<Arc<Path>> {
+        match self {
+            Self::File(path) => Some(path.clone()),
+            Self::Memory(_) => None,
+        }
+    }
+
+    fn directory(&self) -> Option<&Path> {
+        match self {
+            Self::File(path) => path.parent(),
+            Self::Memory(base) => base.as_deref(),
+        }
+    }
+}
+
 struct Source {
-    path: Option<Arc<Path>>,
+    input: Input,
     code: Unit,
 }
 
@@ -107,7 +130,7 @@ impl Units {
     }
 
     pub fn memory(&mut self, text: SourceText) -> Result<UnitId, Error> {
-        self.register(None, text)
+        self.register(Input::Memory(None), text)
     }
 
     pub fn root(&self, unit: UnitId) -> Site {
@@ -117,22 +140,22 @@ impl Units {
         }
     }
 
-    fn register(&mut self, path: Option<Arc<Path>>, text: SourceText) -> Result<UnitId, Error> {
+    fn register(&mut self, input: Input, text: SourceText) -> Result<UnitId, Error> {
         let ast = Parser::new(&text).parse().map_err(|error| {
-            Error::source_error(ErrorKind::Parse, path.clone(), Some(&text), vec![error])
+            Error::source_error(ErrorKind::Parse, input.path(), Some(&text), vec![error])
         })?;
         let code = analyze(&ast).map_err(|errors| {
-            Error::source_error(ErrorKind::Static, path.clone(), Some(&text), errors)
+            Error::source_error(ErrorKind::Static, input.path(), Some(&text), errors)
         })?;
         let id = UnitId(self.loaded.len());
-        self.loaded.push(Source { path, code });
+        self.loaded.push(Source { input, code });
         Ok(id)
     }
 
     pub fn origin(&self, site: Site) -> Origin {
         let source = &self.loaded[site.unit.0];
         Origin {
-            path: source.path.clone(),
+            path: source.input.path(),
             text: source.code.source().clone(),
             range: source.code[site.expr].range.clone(),
         }
@@ -141,7 +164,7 @@ impl Units {
     pub fn context(&self, error: Error, site: Site, message: impl Into<String>) -> Error {
         let source = &self.loaded[site.unit.0];
         error.with_context(
-            source.path.clone(),
+            source.input.path(),
             source.code.source().clone(),
             Note {
                 message: message.into(),
@@ -155,7 +178,7 @@ impl Units {
         let range = source.code[site.expr].range.clone();
         Error::source_error(
             kind,
-            source.path.clone(),
+            source.input.path(),
             Some(source.code.source()),
             vec![Diagnostic::error(message, range)],
         )

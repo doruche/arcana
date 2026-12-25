@@ -13,8 +13,16 @@ Other source units enter the table when evaluation reaches a file reference.
 `evaluate` starts in memory and has no filesystem origin.
 Demanding a reference there fails before any lookup.
 
+`evaluate_with` accepts in-memory source, a base directory and a provider.
+It validates and canonicalizes the directory at entry creation.
+For dependency lookup, the provider sees the same directory as it would for
+a file there, including the configured core project's access to native units.
+The entry has no file path and never occupies a key in the file cache.
+Its origins and diagnostics still refer to `<memory>`.
+[In-memory entry tests](../tests/units/memory.rs)
+
 The [file loader](../src/units/files.rs) passes the canonical directory
-of the referring file and the exact reference contents to the resolver.
+of the referring unit and the exact reference contents to the resolver.
 The resolver checks explicit file paths directly.
 For `<geo/cities.arc>` it asks the provider for the directory bound to
 `geo`, then checks the target file.
@@ -80,7 +88,7 @@ caller's unit and dependency environment.
 
 The [heap](../src/heap.rs) registers each root before demanding it,
 including the entry.
-A reference back to the entry therefore reaches the same cell.
+A reference back to a file entry therefore reaches the same cell.
 It can observe an already constructed record or encounter an unfinished
 computation, following the usual
 [cell transitions](evaluation.md#control-and-updates).

@@ -26,11 +26,38 @@ use units::{UnitId, Units};
 pub use value::{Arcanum, Identity, Record, View};
 
 /// Checks one in-memory entry and leaves its result deferred.
-/// A demanded source reference fails with [`ErrorKind::InvalidReference`]
-/// because this entry has no file origin. See [`load`] for a file entry.
+/// A demanded source reference fails with [`ErrorKind::InvalidReference`].
+/// Use [`evaluate_with`] to supply a base directory or [`load`] for a file entry.
 pub fn evaluate(source: impl Into<String>) -> Result<Evaluation, Error> {
     let mut units = Units::default();
     let entry = units.memory(SourceText::new(source))?;
+    Ok(Evaluation::new(units, entry))
+}
+
+/// Check in-memory source with a base directory and named dependencies.
+/// The directory must exist and is canonicalized when the entry is created.
+/// References are resolved on demand as for a file in that directory.
+/// The entry itself has no file identity and [`Origin::path`] returns `None`.
+///
+/// Use trusted source.
+/// As with [`load_with`], explicit paths can refer to files outside the
+/// base directory.
+///
+/// ```
+/// use arcana::{View, evaluate_with};
+/// use arcana_project::Projects;
+///
+/// let mut eval = evaluate_with("<core/main.arc>.type([1 / 0])", ".", Projects::default())?;
+/// assert!(matches!(eval.observe(eval.root())?, View::String(name) if &*name == "list"));
+/// # Ok::<(), arcana::Error>(())
+/// ```
+pub fn evaluate_with(
+    source: impl Into<String>,
+    directory: impl AsRef<Path>,
+    dependencies: impl Dependencies + 'static,
+) -> Result<Evaluation, Error> {
+    let mut units = Units::new(Resolver::new(dependencies));
+    let entry = units.memory_in(SourceText::new(source), directory.as_ref())?;
     Ok(Evaluation::new(units, entry))
 }
 

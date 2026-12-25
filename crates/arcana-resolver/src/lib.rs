@@ -33,7 +33,7 @@ pub enum Dependency {
     Native,
 }
 
-/// The dependencies available to each referring file.
+/// The dependencies available to each referring unit.
 /// A provider should give stable answers, including failures, for its lifetime.
 pub trait Dependencies: Send + Sync {
     /// Look up an NFC name from a canonical referring directory.

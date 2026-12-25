@@ -39,12 +39,12 @@ assert!(matches!(target, Target::File(_)));
 ## Lookups
 
 Use `file` for entry paths.
-Use `resolve` with the canonical directory of the referring file and the
+Use `resolve` with the referring unit’s canonical base directory and the
 exact text **inside** the angle brackets.
 
 | Content | Location |
 | --- | --- |
-| `./cities.arc` | Sibling of the referring file |
+| `./cities.arc` | File in the base directory |
 | `../cities.arc` | Parent of the referring directory |
 | `/data/cities.arc` | Native absolute path on Unix |
 | `geo/cities.arc` | Relative to the root returned for `geo` |
