@@ -195,8 +195,32 @@ impl Heap {
         id
     }
 
+    // Account for new backing stores where they enter the heap. Returning
+    // a shared result or reading an IR string never pays for another copy.
+    pub fn record(&mut self, fields: Arc<[(Arc<str>, Value)]>) -> Record {
+        self.remaining.buffer(size_of_val(fields.as_ref()));
+        Record::new(self.collection_id(), fields)
+    }
+
+    pub fn list(&mut self, items: Arc<[Value]>) -> List {
+        self.remaining.buffer(size_of_val(items.as_ref()));
+        List::stored(self.collection_id(), items)
+    }
+
+    pub fn text(&mut self, text: String) -> Arc<str> {
+        self.remaining.buffer(text.len());
+        text.into()
+    }
+
+    // Literal and arithmetic results can grow arbitrarily large. Native
+    // indices, lengths and scalar values always fit in a machine word.
+    pub fn computed_number(&mut self, number: Number) -> Data {
+        self.remaining.buffer(number.storage_bytes());
+        Data::Number(number)
+    }
+
     fn cell(&mut self, site: Site, state: State) -> CellId {
-        self.remaining.objects = self.remaining.objects.saturating_sub(1);
+        self.remaining.object();
         self.statistics.cells_allocated += 1;
         CellId(self.cells.insert(Cell { site, state }))
     }
@@ -221,11 +245,11 @@ impl Heap {
             Generator::Calls { len, .. } => *len,
             Generator::Entries(record) => record.len(),
             Generator::CodePoints(points) => {
-                self.allocated_buffer(size_of_val(points.as_ref()));
+                self.remaining.buffer(size_of_val(points.as_ref()));
                 points.len()
             },
         };
-        self.remaining.objects = self.remaining.objects.saturating_sub(1);
+        self.remaining.object();
         self.statistics.generators_allocated += 1;
         let slot = self.generators.insert(Generated {
             site,
@@ -254,10 +278,8 @@ impl Heap {
                 let (key, value) = record.fields[index].clone();
                 let cell = self.ready(site, Data::String(key));
                 let name = self.value(cell);
-                State::Ready(Ok(Data::Record(Record::new(
-                    self.collection_id(),
-                    Arc::from([("name".into(), name), ("value".into(), value)]),
-                ))))
+                let fields = Arc::from([("name".into(), name), ("value".into(), value)]);
+                State::Ready(Ok(Data::Record(self.record(fields))))
             },
         };
         let position = self.cell(site, state);

@@ -35,7 +35,7 @@ const MIN_BYTES: usize = 1024 * 1024;
 // Large native buffers and many small objects put different kinds of
 // pressure on the heap. Neither allowance is a hard allocation limit.
 pub(super) struct Allowance {
-    pub(super) objects: usize,
+    objects: usize,
     bytes: usize,
 }
 
@@ -44,6 +44,14 @@ impl Allowance {
         let objects = objects.max(MIN_INTERVAL);
         let bytes = bytes.max(MIN_BYTES).max(objects.saturating_mul(128));
         Self { objects, bytes }
+    }
+
+    pub(super) fn object(&mut self) {
+        self.objects = self.objects.saturating_sub(1);
+    }
+
+    pub(super) fn buffer(&mut self, bytes: usize) {
+        self.bytes = self.bytes.saturating_sub(bytes);
     }
 }
 
@@ -161,10 +169,6 @@ impl Heap {
         stats.heap = self.size();
         stats.peak_objects = stats.peak_objects.max(stats.heap.total());
         stats
-    }
-
-    pub fn allocated_buffer(&mut self, bytes: usize) {
-        self.remaining.bytes = self.remaining.bytes.saturating_sub(bytes);
     }
 
     pub fn due(&self) -> bool {

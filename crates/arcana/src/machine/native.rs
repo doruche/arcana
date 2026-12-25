@@ -186,10 +186,7 @@ impl Machine<'_> {
         // A field can reuse an existing, arbitrarily long string. Only
         // a changed spelling needs a new retained allocation.
         let name = match identifier::normalize(&name) {
-            Cow::Owned(normalized) if normalized != name.as_ref() => {
-                self.heap.allocated_buffer(normalized.len());
-                Arc::from(normalized)
-            },
+            Cow::Owned(normalized) if normalized != name.as_ref() => self.heap.text(normalized),
             _ => name,
         };
         if !names.insert(name.clone()) {
@@ -224,14 +221,8 @@ impl Machine<'_> {
         }
         Return(match scan.output {
             Output::Lists(parts) => Data::List(parts.finish(self.heap.collection_id())),
-            Output::Fields { fields, .. } => {
-                self.heap.allocated_buffer(size_of_val(fields.as_slice()));
-                Data::Record(Record::new(self.heap.collection_id(), fields.into()))
-            },
-            Output::Strings(text) | Output::Points(text) => {
-                self.heap.allocated_buffer(text.len());
-                Data::String(text.into())
-            },
+            Output::Fields { fields, .. } => Data::Record(self.heap.record(fields.into())),
+            Output::Strings(text) | Output::Points(text) => Data::String(self.heap.text(text)),
         })
     }
 

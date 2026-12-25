@@ -122,9 +122,9 @@ impl Heap {
     }
 
     fn scope(&mut self, owner: Thunk, bindings: Bindings) -> usize {
-        self.remaining.objects = self.remaining.objects.saturating_sub(1);
+        self.remaining.object();
         self.statistics.scopes_allocated += 1;
-        self.allocated_buffer(bindings.buffer_bytes());
+        self.remaining.buffer(bindings.buffer_bytes());
         self.scopes.insert(Scope {
             parent: owner.env,
             owner: owner.site.expr,
