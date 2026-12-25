@@ -247,3 +247,43 @@ fn a_doubled_generated_list_is_traced_by_storage_instead_of_logical_length() {
     eval.collect_garbage();
     assert_eq!(token(&mut eval, first).identity(), id);
 }
+
+#[test]
+fn discarded_update_targets_leave_their_error_context_on_the_stack() {
+    let source = "(|x| x)(outer()) where {
+        outer = || (|x| x)(inner()),
+        inner = || 1 / 0,
+    }";
+    for policy in [Disabled, Stress] {
+        let mut eval = entry(source, policy);
+        let error = eval.observe(eval.root()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::DivisionByZero);
+        let calls: Vec<_> = error
+            .context()
+            .map(|frame| &source[frame.note().range.clone()])
+            .collect();
+        assert_eq!(calls, ["outer()", "inner()"]);
+    }
+}
+
+#[test]
+fn a_retired_update_cannot_cancel_or_overwrite_the_next_slot_user() {
+    // Once 'arg' is demanded, only its pending update knows the argument
+    // slot. The newly allocated payload can reuse that slot under stress.
+    let source = "(|arg| arg)(arcanum 42)";
+    let mut normal = entry(source, Disabled);
+    let root = normal.root();
+    token(&mut normal, root);
+    let cost = normal.statistics().steps as usize;
+    for mut remaining in 0..=cost {
+        let mut eval = entry(source, Stress);
+        let root = eval.root();
+        let _ = eval.observe_with_budget(root, &mut remaining).unwrap();
+        eval.collect_garbage();
+        let result = token(&mut eval, root);
+        assert!(
+            matches!(eval.observe(result.payload()), Ok(View::Number(n)) if n.as_i64() == Some(42))
+        );
+        assert_eq!(result.identity(), token(&mut eval, root).identity());
+    }
+}

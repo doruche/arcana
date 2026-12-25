@@ -48,7 +48,17 @@ Rust owns buffers and code, but containers of handles still need tracing.
 | Ready cell | Closure environment, Arcanum payload or collection members in the result |
 | Scope | Lexical parent and bindings |
 | Generator | Function or source record and all materialized cells |
-| Control and frames | Pending update slots, environments, values, partial native results and comparison cursors |
+| Control and frames | Environments, values, partial native results and comparison cursors |
+
+A pending update is a weak reference.
+Its only use is to write back a result or cancel the computation.
+Any possible reader, including a recursive demand or a retry through a
+reachable task, keeps the cell alive independently.
+After marking, disconnect updates to unreachable cells before reclaiming
+their slots.
+The frames keep their source sites and still take the same return steps.
+Thus a chain of delayed calls can retain many frames while allowing their
+argument cells and environments to be collected.
 
 A cached error retains its own source locations and has no heap references.
 Comparison history stores serial numbers.

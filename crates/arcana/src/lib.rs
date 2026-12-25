@@ -144,7 +144,7 @@ impl Evaluation {
     /// Existing handles and their origins stay valid. Storage can be reused
     /// by later observations and may remain reserved by the allocator.
     pub fn collect_garbage(&mut self) {
-        self.heap.collect(|_| {});
+        self.heap.collect(|_| []);
     }
 
     /// Locates the expression associated with a handle without demanding it.

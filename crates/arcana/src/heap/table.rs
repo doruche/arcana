@@ -13,6 +13,10 @@ impl Marks {
         Self(vec![0; len.div_ceil(WIDTH)])
     }
 
+    pub fn contains(&self, i: usize) -> bool {
+        self.0[i / WIDTH] & (1 << (i % WIDTH)) != 0
+    }
+
     pub fn insert(&mut self, i: usize) -> bool {
         let word = &mut self.0[i / WIDTH];
         let mask = 1 << (i % WIDTH);

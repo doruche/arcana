@@ -82,7 +82,7 @@ impl Machine<'_> {
                 Frame::Update(update) => {
                     // Recover the delayed call at this sharing boundary
                     // without retaining a frame per local tail call.
-                    if let Some(site) = self.heap.expression_site(&update)
+                    if let Some(site) = update.expression
                         && matches!(self.units[site].kind, ExprKind::Call { .. })
                     {
                         error = self.units.delayed_call(error, site);
@@ -131,6 +131,10 @@ impl Machine<'_> {
                 self.heap.collect(|marker| {
                     next.trace(marker);
                     marker.stack(&self.stack);
+                    self.stack.iter_mut().filter_map(|frame| match frame {
+                        Frame::Update(update) => Some(update),
+                        _ => None,
+                    })
                 });
             }
             let stats = &mut self.heap.statistics;
@@ -493,7 +497,8 @@ impl Trace for Control {
 impl Trace for Frame {
     fn trace(&self, marker: &mut Marker) {
         match self {
-            Self::Update(update) => update.trace(marker),
+            // Updates are weak and considered after tracing the stack.
+            Self::Update(_) => {},
             Self::Branch(_, yes, no) => {
                 yes.trace(marker);
                 no.trace(marker);

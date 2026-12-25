@@ -149,6 +149,8 @@ The heap owns the cell states.
 When the heap starts a computation, the machine saves its `Update` in a
 frame before evaluating the task.
 Completing or cancelling the cell consumes that token.
+If the collector has disconnected a [dead target](collection.md#tracing),
+consuming its token leaves the heap unchanged.
 On success the machine completes the cell before resuming the surrounding
 operation, and on failure it completes each pending update as it unwinds.
 A completed observation leaves no cell evaluating.

@@ -114,7 +114,12 @@ enum State {
 
 /// Only starting a suspended computation can produce an update.
 /// The machine must complete or cancel the update exactly once.
-pub(crate) struct Update(usize);
+pub(crate) struct Update {
+    // The target can die while the stack still needs the call site for errors.
+    target: Option<usize>,
+    // Generated calls share the generator's site but do not rerun it.
+    pub expression: Option<Site>,
+}
 
 pub(crate) enum Demand {
     Start(Thunk, Update),
@@ -279,7 +284,10 @@ impl Heap {
             State::Suspended(task) => {
                 let task = *task;
                 cell.state = State::Evaluating(task);
-                let update = Update(position);
+                let update = Update {
+                    target: Some(position),
+                    expression: matches!(task, Task::Expression(_)).then_some(cell.site),
+                };
                 match task {
                     Task::Expression(env) => Demand::Start(
                         Thunk {
@@ -296,21 +304,20 @@ impl Heap {
         }
     }
 
-    // Generated elements share their generation site's location but do
-    // not evaluate that source expression again.
-    pub fn expression_site(&self, update: &Update) -> Option<Site> {
-        let cell = &self.cells[update.0];
-        matches!(cell.state, State::Evaluating(Task::Expression(_))).then_some(cell.site)
-    }
-
-    pub fn complete(&mut self, Update(position): Update, result: Result<Data, Error>) {
+    pub fn complete(&mut self, update: Update, result: Result<Data, Error>) {
+        let Some(position) = update.target else {
+            return;
+        };
         let cell = &mut self.cells[position];
         debug_assert!(matches!(cell.state, State::Evaluating(_)));
         cell.state = State::Ready(result);
     }
 
     /// An interrupted observation establishes no result for this cell.
-    pub fn cancel(&mut self, Update(position): Update) {
+    pub fn cancel(&mut self, update: Update) {
+        let Some(position) = update.target else {
+            return;
+        };
         let cell = &mut self.cells[position];
         let State::Evaluating(task) = cell.state else {
             unreachable!("each update corresponds to an active demand")

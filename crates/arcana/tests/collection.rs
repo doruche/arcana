@@ -201,3 +201,19 @@ fn closed_results_release_the_scope_of_a_large_consumed_argument() {
         check_accounting(&eval);
     }
 }
+
+#[test]
+fn a_pending_write_does_not_pin_an_unshared_argument() {
+    let mut eval = evaluate(
+        "go(20000) where {
+            go = |i| if i == 0 then true else take(go(i-1)),
+            take = |arg| arg,
+        }",
+    )
+    .unwrap();
+    assert!(matches!(eval.observe(eval.root()), Ok(View::Boolean(true))));
+    let stats = eval.statistics();
+    assert!(stats.cells_allocated >= 20_000);
+    assert!(stats.peak_objects < 10_000, "{stats:?}");
+    check_accounting(&eval);
+}

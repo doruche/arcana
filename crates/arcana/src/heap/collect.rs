@@ -181,15 +181,27 @@ impl Heap {
         }
     }
 
-    pub fn collect(&mut self, active: impl FnOnce(&mut Marker)) {
+    // Trace the active roots, then inspect the pending writes after all
+    // strong edges have been followed. The iterator borrows the same stack.
+    pub fn collect<'a, I>(&mut self, active: impl FnOnce(&mut Marker) -> I)
+    where
+        I: IntoIterator<Item = &'a mut Update>,
+    {
         let start = Instant::now();
         let before = self.size().total();
         let mut marker = Marker::new(self);
         for root in self.roots.values() {
             root.trace(&mut marker);
         }
-        active(&mut marker);
+        let updates = active(&mut marker);
         marker.drain(self);
+
+        // A write alone cannot make a result observable. Disconnect every
+        // dead target before the sweep can reuse its slot. Any reachable
+        // cell still retains the original task for cancellation.
+        for update in updates {
+            update.target = update.target.filter(|&i| marker.cells.contains(i));
+        }
 
         marker.sweep(self);
 
@@ -214,12 +226,6 @@ impl Trace for Value {
 impl Trace for GeneratorId {
     fn trace(&self, marker: &mut Marker) {
         marker.mark(Work::Generator(self.slot.get() - 1));
-    }
-}
-
-impl Trace for Update {
-    fn trace(&self, marker: &mut Marker) {
-        marker.mark(Work::Cell(self.0));
     }
 }
 
