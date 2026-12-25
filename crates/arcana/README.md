@@ -105,7 +105,10 @@ An observation can diverge.
 For optional work such as a diagnostic preview, use `observe_with_budget`
 to bound the number of interpreter steps and retry unfinished work later.
 A step can still perform expensive arithmetic or file I/O.
-The evaluation retains its storage until dropped.
+Automatic garbage collection reclaims unreachable computations.
+All returned handles remain valid in the same evaluation.
+A reachable generator keeps its materialized elements, including failures.
+A live graph or a large pending computation can still exhaust memory.
 Errors retain their causes and source locations independently.
 An invalid reference or unavailable name points to the reference itself.
 A manifest error identifies its own file and declaration.
@@ -116,3 +119,27 @@ diagnostic.
 `ErrorKind::InvalidArgument` reports a value of the required kind that an
 operation cannot accept, such as a negative list length.
 Use `format!("{error:#}")` to display long paths in full.
+
+## Measuring an evaluation
+
+`Evaluation::statistics` reports interpreter steps, peak stack depth, allocation
+counts, occupied heap slots and collection costs.
+Calling `collect_garbage` explicitly leaves just the objects reachable from
+the unit roots, without evaluating any of them.
+Reclaimed slots can be reused.
+Process memory also includes reserved space, source files and other buffers.
+
+```rust
+let mut eval = arcana::evaluate("f(42) where { f = |x| x }")?;
+let _ = eval.observe(eval.root())?;
+eval.collect_garbage();
+let stats = eval.statistics();
+assert_eq!(stats.heap.cells, 1);
+assert_eq!(stats.heap.scopes, 0);
+# Ok::<(), arcana::Error>(())
+```
+
+Use `set_collection_policy` to compare the default automatic policy with
+`CollectionPolicy::Disabled` or, for small inputs, `CollectionPolicy::Stress`.
+Stress mode collects before every interpreter transition.
+The policy has no effect on the interpreter step budget.

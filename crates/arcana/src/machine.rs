@@ -9,7 +9,7 @@ use std::sync::Arc;
 use arcana_ir::{BinaryOp, ExprId, ExprKind, UnaryOp};
 use arcana_resolver::Target;
 
-use crate::heap::{self, Heap, Thunk, Update};
+use crate::heap::{self, Heap, Marker, Thunk, Trace, Update};
 use crate::number::Arithmetic;
 use crate::units::{Site, Units};
 use crate::value::{Data, Function};
@@ -113,6 +113,16 @@ impl Machine<'_> {
                     return Ok(None);
                 }
                 *steps -= 1;
+            }
+            // No Rust local holds an unregistered temporary across this
+            // boundary. Never collect in the middle of a transition.
+            if self.heap.due() {
+                self.heap.collect(|marker| {
+                    next.trace(marker);
+                    for frame in &self.stack {
+                        frame.trace(marker);
+                    }
+                });
             }
             let stats = &mut self.heap.statistics;
             stats.steps = stats.steps.saturating_add(1);
@@ -450,5 +460,49 @@ impl Machine<'_> {
         };
         self.stack.push(frame);
         Ok(Eval(right))
+    }
+}
+
+impl Trace for Control {
+    fn trace(&self, marker: &mut Marker) {
+        match self {
+            Eval(thunk) => thunk.trace(marker),
+            Demand(value) => value.trace(marker),
+            Return(data) => data.trace(marker),
+        }
+    }
+}
+
+impl Trace for Frame {
+    fn trace(&self, marker: &mut Marker) {
+        match self {
+            Self::Update(update) => update.trace(marker),
+            Self::Branch(_, yes, no) => {
+                yes.trace(marker);
+                no.trace(marker);
+            },
+            Self::Call(Call::Source(thunk))
+            | Self::Collection(_, thunk)
+            | Self::Binary(_, _, thunk) => thunk.trace(marker),
+            Self::Native(_, step) => step.trace(marker),
+            Self::Index(_, list) => list.trace(marker),
+            Self::CompareLeft(comparison, right) => {
+                comparison.trace(marker);
+                right.trace(marker);
+            },
+            Self::CompareRight(comparison, left) => {
+                comparison.trace(marker);
+                left.trace(marker);
+            },
+            Self::Context(_, _)
+            | Self::Call(Call::Generated(_, _))
+            | Self::Select(_, _)
+            | Self::Negate(_)
+            | Self::Not(_)
+            | Self::Decipher(_)
+            | Self::Boolean(_)
+            | Self::Arithmetic(_, _, _)
+            | Self::Order(_, _, _) => {},
+        }
     }
 }

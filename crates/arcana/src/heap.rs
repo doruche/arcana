@@ -1,5 +1,12 @@
-//! Computations and lexical environments live as long as the evaluation.
+//! A non-moving, precisely traced heap of computations and environments.
 //! All recursion goes through table indices, including during destruction.
+
+mod collect;
+mod table;
+
+pub use collect::CollectionPolicy;
+pub(crate) use collect::{Marker, Trace};
+use table::Table;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -142,10 +149,12 @@ pub(crate) enum Demand {
 
 pub(crate) struct Heap {
     pub statistics: Statistics,
+    pub policy: CollectionPolicy,
+    remaining: usize,
     owner: Owner,
-    cells: Vec<Cell>,
-    generators: Vec<Generated>,
-    scopes: Vec<Scope>,
+    cells: Table<Cell>,
+    generators: Table<Generated>,
+    scopes: Table<Scope>,
     roots: HashMap<UnitId, Value>,
     next_identity: u64,
     next_collection: u64,
@@ -161,9 +170,11 @@ impl Heap {
         Self {
             owner: Owner(owner),
             statistics: Statistics::default(),
-            cells: Vec::new(),
-            generators: Vec::new(),
-            scopes: Vec::new(),
+            policy: CollectionPolicy::default(),
+            remaining: collect::MIN_INTERVAL,
+            cells: Table::new(),
+            generators: Table::new(),
+            scopes: Table::new(),
             roots: HashMap::new(),
             next_identity: 0,
             next_collection: 0,
@@ -198,13 +209,16 @@ impl Heap {
         id
     }
 
-    fn allocate(&mut self, site: Site, state: State) -> Value {
-        let location = Location::Cell(self.cells.len());
-        self.cells.push(Cell { site, state });
+    fn cell(&mut self, site: Site, state: State) -> usize {
+        self.remaining = self.remaining.saturating_sub(1);
         self.statistics.cells_allocated += 1;
+        self.cells.insert(Cell { site, state })
+    }
+
+    fn allocate(&mut self, site: Site, state: State) -> Value {
         Value {
             owner: self.owner,
-            location,
+            location: Location::Cell(self.cell(site, state)),
         }
     }
 
@@ -222,15 +236,16 @@ impl Heap {
             Generator::Entries(record) => record.len(),
             Generator::CodePoints(points) => points.len(),
         };
+        self.remaining = self.remaining.saturating_sub(1);
         self.statistics.generators_allocated += 1;
-        self.generators.push(Generated {
+        let slot = self.generators.insert(Generated {
             site,
             source,
             elements: HashMap::new(),
         });
         let id = GeneratorId {
             owner: self.owner,
-            slot: NonZeroUsize::new(self.generators.len()).unwrap(),
+            slot: NonZeroUsize::new(slot + 1).unwrap(),
         };
         List::generated(self.collection_id(), id, len)
     }
@@ -255,9 +270,7 @@ impl Heap {
                 ))))
             },
         };
-        let position = self.cells.len();
-        self.cells.push(Cell { site, state });
-        self.statistics.cells_allocated += 1;
+        let position = self.cell(site, state);
         self.generators[slot.get() - 1]
             .elements
             .insert(index, position);
@@ -343,7 +356,13 @@ impl Heap {
 
     pub fn lookup(&self, env: Env, binding: BindingId) -> Value {
         let mut current = env;
+        #[cfg(debug_assertions)]
+        let mut remaining = self.scopes.occupied();
         while let Some(index) = current.0 {
+            #[cfg(debug_assertions)]
+            {
+                remaining = remaining.checked_sub(1).expect("cyclic lexical parents");
+            }
             let scope = &self.scopes[index];
             if let Some(value) = scope.bindings.get(&binding) {
                 return *value;
@@ -354,10 +373,9 @@ impl Heap {
     }
 
     fn scope(&mut self, parent: Env, bindings: HashMap<BindingId, Value>) -> usize {
-        let index = self.scopes.len();
-        self.scopes.push(Scope { parent, bindings });
+        self.remaining = self.remaining.saturating_sub(1);
         self.statistics.scopes_allocated += 1;
-        index
+        self.scopes.insert(Scope { parent, bindings })
     }
 
     pub fn extend(&mut self, parent: Env, bindings: HashMap<BindingId, Value>) -> Env {

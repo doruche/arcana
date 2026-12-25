@@ -44,6 +44,8 @@ Open `target/doc/arcana/index.html` for the observation API.
   The [route example](../crates/arcana/examples/route.rs) uses the Rust API.
 - File loading uses the process's filesystem access and provides no sandbox
   or atomic snapshot.
-- An evaluation retains units, scopes and heap cells until dropped.
+- An evaluation retains checked units and all reachable computations.
+  [Garbage collection](../crates/arcana/docs/collection.md) reclaims
+  unreachable computations between interpreter transitions.
   Ordinary demands can diverge.
   An optional interpreter step budget leaves time and memory unbounded.

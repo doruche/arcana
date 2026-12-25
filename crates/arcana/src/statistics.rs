@@ -16,4 +16,33 @@ pub struct Statistics {
     pub scopes_allocated: u64,
     /// List generators allocated, independently of their logical lengths.
     pub generators_allocated: u64,
+    /// Occupied slots including unreachable objects awaiting collection.
+    pub heap: HeapSize,
+    /// Largest number of occupied slots before or between collections.
+    pub peak_objects: usize,
+    /// Completed automatic, stress and explicit collections.
+    pub collections: u64,
+    /// Total slots freed across all collections.
+    pub objects_reclaimed: u64,
+    /// Wall time spent tracing and sweeping, including explicit collections.
+    pub collection_time: std::time::Duration,
+}
+
+/// Currently occupied heap slots. After an explicit collection these are
+/// exactly the objects retained by the unit roots.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeapSize {
+    /// Suspended computations, completed results and pending updates.
+    pub cells: usize,
+    /// Lexical environments.
+    pub scopes: usize,
+    /// Deferred list descriptors.
+    pub generators: usize,
+}
+
+impl HeapSize {
+    /// Count occupied objects, excluding unused slots and Rust-owned buffers.
+    pub fn total(self) -> usize {
+        self.cells + self.scopes + self.generators
+    }
 }

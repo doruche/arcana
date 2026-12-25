@@ -218,7 +218,8 @@ Dropping a table releases its entries without recursively following lexical
 or member links.
 Errors can outlive the table and share tails of the same path.
 Dropping a path releases its unshared prefix iteratively.
-The evaluation retains all allocated cells, scopes and units until dropped,
-including intermediate work no longer reachable from an observed value.
+The [collector](collection.md) reclaims cells, scopes and generators that
+are unreachable from the unit roots and the current observation.
+Checked units and the results of file lookups persist for the evaluation.
 An external view can keep its own primitive data and member handles alive.
 Its handles require the original evaluation to make further observations.

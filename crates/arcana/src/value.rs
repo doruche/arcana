@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 use arcana_resolver::Native;
 use arcana_semantics::normalize_name;
 
-use crate::heap::{CollectionId, Owner, Thunk};
+use crate::heap::{CollectionId, Marker, Owner, Thunk, Trace};
 use crate::{List, Number, Value};
 
 #[cfg(test)]
@@ -241,5 +241,31 @@ impl Arcanum {
     /// Returns a handle without evaluating or recursively deciphering it.
     pub fn payload(&self) -> Value {
         self.payload
+    }
+}
+
+impl Trace for Data {
+    fn trace(&self, marker: &mut Marker) {
+        match self {
+            Self::Record(record) => record.trace(marker),
+            Self::List(list) => list.trace(marker),
+            Self::Function(Function::Closure(thunk)) => thunk.trace(marker),
+            Self::Arcanum(a) => a.payload.trace(marker),
+            Self::Null
+            | Self::Boolean(_)
+            | Self::Number(_)
+            | Self::String(_)
+            | Self::Function(Function::Native(_)) => {},
+        }
+    }
+}
+
+impl Trace for Record {
+    fn trace(&self, marker: &mut Marker) {
+        if marker.first_record(self.id) {
+            for (_, value) in self.iter() {
+                value.trace(marker);
+            }
+        }
     }
 }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::{
     Control, Data, Demand, Error, ErrorKind, Frame, List, Machine, Record, Return, Site, Value,
 };
-use crate::heap::CollectionId;
+use crate::heap::{CollectionId, Marker, Trace};
 use crate::units::Units;
 
 // Keep a cursor for each active parent. A generated list can have a
@@ -145,5 +145,24 @@ impl Machine<'_> {
             return Ok(Demand(a));
         }
         Ok(Return(Data::Boolean(equal != comparison.negate)))
+    }
+}
+
+impl Trace for Comparison {
+    fn trace(&self, marker: &mut Marker) {
+        // The expanded set contains permanent serial numbers, not handles.
+        for cursor in &self.path {
+            match &cursor.members {
+                Members::Lists(a, b) => {
+                    a.trace(marker);
+                    b.trace(marker);
+                },
+                Members::Records(a, b) => {
+                    for (_, value) in a.iter().chain(b) {
+                        value.trace(marker);
+                    }
+                },
+            }
+        }
     }
 }

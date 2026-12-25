@@ -17,10 +17,10 @@ use arcana_source::SourceText;
 
 pub use error::{Error, ErrorContext, ErrorKind};
 use heap::Heap;
-pub use heap::{CollectionId, Value};
+pub use heap::{CollectionId, CollectionPolicy, Value};
 pub use list::List;
 pub use number::Number;
-pub use statistics::Statistics;
+pub use statistics::{HeapSize, Statistics};
 pub use units::Origin;
 use units::{UnitId, Units};
 pub use value::{Arcanum, Identity, Record, View};
@@ -110,7 +110,7 @@ fn load_file(path: &Path, mut resolver: Resolver) -> Result<Evaluation, Error> {
 }
 
 /// One independent entry and all computations shared across its observations.
-/// The evaluation retains its storage until dropped.
+/// Reachable values, shared failures and checked units survive collection.
 pub struct Evaluation {
     units: Units,
     heap: Heap,
@@ -131,7 +131,20 @@ impl Evaluation {
 
     /// Snapshot the work so far without demanding any value.
     pub fn statistics(&self) -> Statistics {
-        self.heap.statistics
+        self.heap.statistics()
+    }
+
+    /// Change the automatic collection policy for subsequent observations.
+    /// The initial policy is [automatic](CollectionPolicy::Automatic).
+    pub fn set_collection_policy(&mut self, policy: CollectionPolicy) {
+        self.heap.policy = policy;
+    }
+
+    /// Reclaim unreachable computations without demanding any value.
+    /// Existing handles and their origins stay valid. Storage can be reused
+    /// by later observations and may remain reserved by the allocator.
+    pub fn collect_garbage(&mut self) {
+        self.heap.collect(|_| {});
     }
 
     /// Locates the expression associated with a handle without demanding it.
@@ -183,8 +196,17 @@ impl Evaluation {
         if !self.heap.owns(value) {
             return Err(Error::foreign_value());
         }
-        let result = machine::observe(&mut self.units, &mut self.heap, value, budget)?;
-        Ok(result.map(value::Data::view))
+        let collections = self.heap.statistics.collections;
+        let result = machine::observe(&mut self.units, &mut self.heap, value, budget);
+        // A large observation may drop most of its live set on the last
+        // return, failure or cancellation. Avoid rescanning for every small
+        // observation, particularly when walking a large shared result.
+        if self.heap.policy == CollectionPolicy::Automatic
+            && self.heap.statistics.collections != collections
+        {
+            self.collect_garbage();
+        }
+        Ok(result?.map(value::Data::view))
     }
 }
 

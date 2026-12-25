@@ -1,0 +1,141 @@
+//! Allocation and lifetime regressions use heap counts rather than wall time.
+
+use arcana::{CollectionPolicy, Evaluation, HeapSize, View, evaluate, evaluate_with};
+use arcana_project::Projects;
+
+fn check_accounting(eval: &Evaluation) {
+    let stats = eval.statistics();
+    assert_eq!(
+        stats.objects_reclaimed + stats.heap.total() as u64,
+        stats.cells_allocated + stats.scopes_allocated + stats.generators_allocated
+    );
+    assert!(stats.heap.total() <= stats.peak_objects);
+}
+
+#[test]
+fn tail_recursion_collects_during_one_demand_with_bounded_occupancy() {
+    let source = |n| format!("go({n}) where {{ go = |i| if i == 0 then true else go(i - 1) }}");
+    let mut eval = evaluate(source(100_000)).unwrap();
+    assert!(matches!(eval.observe(eval.root()), Ok(View::Boolean(true))));
+    let stats = eval.statistics();
+    assert!(stats.collections > 1);
+    assert!(stats.scopes_allocated >= 100_000);
+    assert!(stats.peak_objects < 20_000, "{stats:?}");
+    check_accounting(&eval);
+    eval.collect_garbage();
+    assert_eq!(
+        eval.statistics().heap,
+        HeapSize {
+            cells: 1,
+            scopes: 0,
+            generators: 0
+        }
+    );
+    check_accounting(&eval);
+}
+
+#[test]
+fn interrupts_can_be_retried_without_retaining_abandoned_activations() {
+    let mut eval = evaluate(
+        "{ x: go(0), y: 42 } where {
+        go = |i| if i < 0 then null else go(i + 1),
+    }",
+    )
+    .unwrap();
+    let View::Record(fields) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let x = fields.get("x").unwrap();
+    let mut footprint = None;
+    for _ in 0..20 {
+        let mut steps = 50_000;
+        assert!(eval.observe_with_budget(x, &mut steps).unwrap().is_none());
+        assert_eq!(steps, 0);
+        eval.collect_garbage();
+        let stats = eval.statistics();
+        assert_eq!(*footprint.get_or_insert(stats.heap), stats.heap);
+        assert!(stats.peak_objects < 20_000);
+        check_accounting(&eval);
+    }
+    let View::Number(n) = eval.observe(fields.get("y").unwrap()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(n.as_i64(), Some(42));
+}
+
+#[test]
+fn explicit_collection_discards_unreachable_cycles_and_preserves_failures() {
+    let mut eval = evaluate_with(
+        r#"{ ok: xs[0] == xs[0], bad: xs[1] } where {
+            xs = <core/list.arc>.generate(2, |i| if i == 0 then arcanum xs else 1 / 0),
+        }"#,
+        ".",
+        Projects::default(),
+    )
+    .unwrap();
+    eval.set_collection_policy(CollectionPolicy::Disabled);
+    let View::Record(fields) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let bad = fields.get("bad").unwrap();
+    let error = eval.observe(bad).unwrap_err();
+    eval.collect_garbage();
+    assert_eq!(eval.statistics().heap.generators, 1);
+    assert!(matches!(
+        eval.observe(fields.get("ok").unwrap()),
+        Ok(View::Boolean(true))
+    ));
+    assert_eq!(eval.statistics().collections, 1);
+    eval.collect_garbage();
+    let swept = eval.statistics();
+    assert_eq!(swept.heap.generators, 0);
+    assert_eq!(swept.collections, 2);
+    assert!(swept.objects_reclaimed > 0);
+    assert_eq!(
+        format!("{:#}", eval.observe(bad).unwrap_err()),
+        format!("{error:#}")
+    );
+    eval.collect_garbage();
+    assert_eq!(eval.statistics().heap, swept.heap);
+    check_accounting(&eval);
+}
+
+#[test]
+fn stress_and_disabled_modes_preserve_control_costs_and_can_switch_back() {
+    let source = "{ first: go(5), second: go(10000) } where {
+        go = |i| if i == 0 then 1 else go(i-1),
+    }";
+    let mut reference = None;
+    for policy in [CollectionPolicy::Disabled, CollectionPolicy::Stress] {
+        let mut eval = evaluate(source).unwrap();
+        eval.set_collection_policy(policy);
+        let View::Record(fields) = eval.observe(eval.root()).unwrap() else {
+            panic!()
+        };
+        let first = fields.get("first").unwrap();
+        assert!(matches!(eval.observe(first), Ok(View::Number(n)) if n.as_i64() == Some(1)));
+        let before = eval.statistics();
+        let cost = (
+            before.steps,
+            before.peak_stack_depth,
+            before.cells_allocated,
+            before.scopes_allocated,
+        );
+        assert_eq!(*reference.get_or_insert(cost), cost);
+        assert_eq!(
+            before.collections,
+            if policy == CollectionPolicy::Stress {
+                before.steps
+            } else {
+                0
+            }
+        );
+        eval.set_collection_policy(CollectionPolicy::Automatic);
+        let second = fields.get("second").unwrap();
+        assert!(matches!(eval.observe(second), Ok(View::Number(_))));
+        let after = eval.statistics();
+        assert!(after.collections > before.collections);
+        assert!(after.collections - before.collections < 100);
+        check_accounting(&eval);
+    }
+}

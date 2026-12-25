@@ -104,8 +104,10 @@ Arcana source composes computations and invokes functions.
 The consumer chooses which existing handles to observe.
 Each observation runs an [interpreter](../crates/arcana/docs/evaluation.md)
 over the checked IR with a fresh control stack.
-The evaluation shares a heap across observations, retaining completed
-values and failures.
+The evaluation shares a heap across observations.
+Its [collector](../crates/arcana/docs/collection.md) preserves completed
+values and failures for reachable computations, including every handle
+obtained by a consumer.
 
 Consider a consumer reading `{ answer: 42, other: x } where { x = x }`.
 Observing the root yields a record with both field handles.

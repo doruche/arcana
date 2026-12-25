@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crate::Value;
-use crate::heap::{CollectionId, GeneratorId};
+use crate::heap::{CollectionId, GeneratorId, Marker, Trace};
 
 /// An ordered sequence of handles. Reading a handle demands no element.
 #[derive(Clone)]
@@ -197,5 +197,48 @@ impl List {
     /// Yields element handles in index order.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Value> + DoubleEndedIterator {
         (0..self.len()).map(|i| self.get(i).unwrap())
+    }
+}
+
+impl Trace for List {
+    fn trace(&self, marker: &mut Marker) {
+        self.items.trace(marker);
+    }
+}
+
+impl Trace for Parts {
+    fn trace(&self, marker: &mut Marker) {
+        for piece in &self.pending {
+            piece.trace(marker);
+        }
+    }
+}
+
+impl Trace for Items {
+    fn trace(&self, marker: &mut Marker) {
+        // Traverse physical pieces. A few joins can represent a list with
+        // exponentially many logical members or a shared generated range.
+        let mut next = Some(self);
+        let mut pending = Vec::new();
+        while let Some(piece) = next {
+            match piece {
+                Self::Generated(id, _) => id.trace(marker),
+                Self::Stored(values) => {
+                    if marker.first_piece(values) {
+                        for value in values.iter() {
+                            value.trace(marker);
+                        }
+                    }
+                },
+                Self::Joined(branch) => {
+                    if marker.first_piece(branch) {
+                        pending.push(&branch.right);
+                        next = Some(&branch.left);
+                        continue;
+                    }
+                },
+            }
+            next = pending.pop();
+        }
     }
 }

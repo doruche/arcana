@@ -10,7 +10,7 @@ use arcana_syntax::identifier;
 use super::{
     Control, Data, Error, ErrorKind, Frame, List, Machine, Number, Record, Return, Site, Value,
 };
-use crate::heap::Generator;
+use crate::heap::{Generator, Marker, Trace};
 use crate::list::Parts;
 
 pub(super) fn arity(id: Native) -> usize {
@@ -267,5 +267,40 @@ impl Machine<'_> {
         }
         scan.index += 1;
         Ok(self.advance(site, scan))
+    }
+}
+
+impl Trace for Step {
+    fn trace(&self, marker: &mut Marker) {
+        match self {
+            Self::First(_, Some(other)) => other.trace(marker),
+            Self::First(_, None) => {},
+            Self::Lookup { record, has: _ } => record.trace(marker),
+            Self::Member(scan) => scan.trace(marker),
+            Self::Name(scan, value) => {
+                scan.trace(marker);
+                value.trace(marker);
+            },
+        }
+    }
+}
+
+impl Trace for Scan {
+    fn trace(&self, marker: &mut Marker) {
+        let Self {
+            input,
+            index: _,
+            output,
+        } = self;
+        input.trace(marker);
+        match output {
+            Output::Lists(parts) => parts.trace(marker),
+            Output::Fields { fields, names: _ } => {
+                for (_, value) in fields {
+                    value.trace(marker);
+                }
+            },
+            Output::Strings(_) | Output::Points(_) => {},
+        }
     }
 }
