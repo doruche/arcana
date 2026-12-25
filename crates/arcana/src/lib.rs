@@ -5,6 +5,7 @@ mod heap;
 mod list;
 mod machine;
 mod number;
+mod statistics;
 mod units;
 mod value;
 
@@ -19,6 +20,7 @@ use heap::Heap;
 pub use heap::{CollectionId, Value};
 pub use list::List;
 pub use number::Number;
+pub use statistics::Statistics;
 pub use units::Origin;
 use units::{UnitId, Units};
 pub use value::{Arcanum, Identity, Record, View};
@@ -98,6 +100,11 @@ impl Evaluation {
     /// Returns a handle to the entry's result without evaluating it.
     pub fn root(&self) -> Value {
         self.root
+    }
+
+    /// Snapshot the work so far without demanding any value.
+    pub fn statistics(&self) -> Statistics {
+        self.heap.statistics
     }
 
     /// Locates the expression associated with a handle without demanding it.

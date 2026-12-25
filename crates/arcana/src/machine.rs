@@ -114,6 +114,9 @@ impl Machine<'_> {
                 }
                 *steps -= 1;
             }
+            let stats = &mut self.heap.statistics;
+            stats.steps = stats.steps.saturating_add(1);
+            stats.peak_stack_depth = stats.peak_stack_depth.max(self.stack.len());
             next = match next {
                 Demand(value) => self.demand(value)?,
                 Eval(thunk) => self.eval(thunk)?,

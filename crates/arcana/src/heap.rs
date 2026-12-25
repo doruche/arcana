@@ -11,7 +11,7 @@ use arcana_ir::{BindingId, BindingKind, ExprId, ExprKind};
 
 use crate::units::{Site, UnitId, Units};
 use crate::value::Data;
-use crate::{Arcanum, Error, Identity, List, Number, Record};
+use crate::{Arcanum, Error, Identity, List, Number, Record, Statistics};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Owner(u64);
@@ -141,6 +141,7 @@ pub(crate) enum Demand {
 }
 
 pub(crate) struct Heap {
+    pub statistics: Statistics,
     owner: Owner,
     cells: Vec<Cell>,
     generators: Vec<Generated>,
@@ -159,6 +160,7 @@ impl Heap {
             .expect("evaluation identifiers exhausted");
         Self {
             owner: Owner(owner),
+            statistics: Statistics::default(),
             cells: Vec::new(),
             generators: Vec::new(),
             scopes: Vec::new(),
@@ -199,6 +201,7 @@ impl Heap {
     fn allocate(&mut self, site: Site, state: State) -> Value {
         let location = Location::Cell(self.cells.len());
         self.cells.push(Cell { site, state });
+        self.statistics.cells_allocated += 1;
         Value {
             owner: self.owner,
             location,
@@ -219,6 +222,7 @@ impl Heap {
             Generator::Entries(record) => record.len(),
             Generator::CodePoints(points) => points.len(),
         };
+        self.statistics.generators_allocated += 1;
         self.generators.push(Generated {
             site,
             source,
@@ -253,6 +257,7 @@ impl Heap {
         };
         let position = self.cells.len();
         self.cells.push(Cell { site, state });
+        self.statistics.cells_allocated += 1;
         self.generators[slot.get() - 1]
             .elements
             .insert(index, position);
@@ -351,6 +356,7 @@ impl Heap {
     fn scope(&mut self, parent: Env, bindings: HashMap<BindingId, Value>) -> usize {
         let index = self.scopes.len();
         self.scopes.push(Scope { parent, bindings });
+        self.statistics.scopes_allocated += 1;
         index
     }
 

@@ -100,3 +100,28 @@ The [runtime tests](../crates/arcana/tests/generated.rs) use ring lengths
 and marker positions to predict which member determines a comparison.
 They also vary the order of observations and check which Arcanum identities
 a closure shares across calls.
+
+## Runtime measurements
+
+The [runtime example](../crates/arcana/examples/runtime.rs) measures one
+observation in a fresh evaluation and checks the result.
+Build it once and run the same binary for each sample.
+
+```sh
+cargo build --release --locked -p arcana --example runtime
+target/release/examples/runtime tail 100000
+target/release/examples/runtime fold 100000
+target/release/examples/runtime any 100000
+target/release/examples/runtime string 100000
+target/release/examples/runtime merge 8000
+target/release/examples/runtime ring 1000
+target/release/examples/runtime clique 100
+```
+
+The sizes count recursive calls, list elements, Unicode scalars, fields per
+record or graph nodes, respectively.
+Observation time includes loading demanded libraries and excludes checking
+the entry.
+Use an OS profiler for peak resident memory.
+The interpreter counts allocations of logical objects, not their byte sizes.
+Compare medians across repeated runs with the same profile and platform.
