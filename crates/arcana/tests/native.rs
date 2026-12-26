@@ -202,13 +202,20 @@ fn reporting_an_error_retains_the_call_site_and_allows_other_observations() {
 fn generated_cells_have_origins_independent_updates_and_stable_aliases() {
     let mut eval = entry(
         "[xs, <rt/list/concat>([xs, xs])] where {
-            xs = <rt/list/generate>(3, f),
+            xs = if true then <rt/list/generate>(3, f) else null,
             f = |i| if i == 0 then xs[0] else arcanum i,
         }",
     );
     let View::List(root) = eval.observe(eval.root()).unwrap() else {
         panic!()
     };
+    // The suspension originates at the conditional. Generated elements
+    // and their index arguments originate at the operation it selects.
+    let source = eval.origin(root.get(0).unwrap()).unwrap();
+    assert_eq!(
+        source.source_text().slice(source.range()),
+        Some("if true then <rt/list/generate>(3, f) else null")
+    );
     let [xs, joined] = [0, 1].map(|i| {
         let View::List(list) = eval.observe(root.get(i).unwrap()).unwrap() else {
             panic!()
@@ -230,6 +237,10 @@ fn generated_cells_have_origins_independent_updates_and_stable_aliases() {
         let View::Arcanum(token) = eval.observe(joined.get(i).unwrap()).unwrap() else {
             panic!()
         };
+        assert_eq!(
+            eval.origin(token.payload()).unwrap().range(),
+            origin.range()
+        );
         token.identity()
     });
     assert_eq!(first, again);

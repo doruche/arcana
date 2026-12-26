@@ -183,6 +183,30 @@ fn exhausted_work_budgets_stop_large_transitions_before_allocation() {
 }
 
 #[test]
+fn a_literal_estimate_uses_the_selected_digits_only() {
+    let large = "9".repeat(65_536);
+    let mut eval = evaluate(format!(
+        "[if true then 007 else {large}, if false then 007 else {large}]"
+    ))
+    .unwrap();
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let mut work = 128;
+    assert!(matches!(
+        eval.observe_with_budget(items.get(0).unwrap(), &mut work),
+        Ok(Some(View::Number(n))) if n.as_i64() == Some(7)
+    ));
+    let mut work = 128;
+    assert!(
+        eval.observe_with_budget(items.get(1).unwrap(), &mut work)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(work, 0);
+}
+
+#[test]
 fn interruption_during_rapid_growth_allows_an_unlimited_retry() {
     use arcana::evaluate_with;
     use arcana_project::Projects;
