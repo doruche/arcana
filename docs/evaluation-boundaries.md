@@ -206,16 +206,14 @@ selected arm called a function in a different file.
 The combined request remains an experiment.
 
 Source ownership can also vary within one call.
-In a [test runner](../crates/arcana-test/README.md) experiment, an entry
-supplied one argument, a second file supplied another and a third file
-defined the callback used by a list generator.
-Each file contained the same spelling `<./token.arc>` in a different
-directory.
-All three references reached different Arcanums in the same returned
-record.
-The generated index kept the source of the generation call.
-Dropping the report and collecting before reading its retained details
-preserved those distinctions.
+In a [runner test](../crates/arcana-test/tests/runner.rs),
+the entry supplies one argument, a second file supplies another and a third
+file defines the callback used by a list generator.
+Each file contains the same spelling `<./token.arc>` in a different directory.
+The test drops the report and collects garbage before reading the retained
+failure details.
+The three references still reach distinct Arcanums in the same record.
+The generated index keeps the source of the generation call.
 A single current file for the entire call would lose them.
 
 These examples also constrain the timing of a pass.

@@ -187,6 +187,69 @@ fn one_evaluation_shares_the_model_across_files_and_retains_the_call_origin() {
 }
 
 #[test]
+fn generated_case_details_preserve_origins_across_files_and_collection() {
+    let dir = tempdir().unwrap();
+    let generate = "<core/list.arc>.generate(1, make(<./token.arc>))";
+    let file = |name: &str| dir.path().join(name).join("main.arc");
+    for (name, source) in [
+        (
+            "entry",
+            "<../producer/main.arc>(<../model/main.arc>(<./token.arc>))[0]",
+        ),
+        ("producer", &format!("|make| {generate}")),
+        (
+            "model",
+            "|a| |b| |i| arcanum {
+                check: false,
+                details: { entry: a, producer: b, model: <./token.arc>, index: i },
+            }",
+        ),
+    ] {
+        fs::create_dir(dir.path().join(name)).unwrap();
+        fs::write(file(name), source).unwrap();
+    }
+    let mut eval = load_with(file("entry"), Projects::default()).unwrap();
+    let report = run(&mut eval, Mode::Run, None);
+    let Outcome::Failed {
+        details: Some(details),
+        ..
+    } = report.entries[0].outcome
+    else {
+        panic!("{report:?}")
+    };
+    drop(report);
+    eval.collect_garbage();
+
+    // Only the retained details will demand these three relative references.
+    let View::Record(fields) = eval.observe(details).unwrap() else {
+        panic!()
+    };
+    let mut identities = std::collections::HashSet::new();
+    for name in ["entry", "producer", "model"] {
+        fs::write(dir.path().join(name).join("token.arc"), "arcanum null").unwrap();
+        let value = fields.get(name).unwrap();
+        let origin = eval.origin(value).unwrap();
+        assert_eq!(origin.path().unwrap(), file(name).canonicalize().unwrap());
+        assert_eq!(
+            origin.source_text().slice(origin.range()),
+            Some("<./token.arc>")
+        );
+        let View::Arcanum(token) = eval.observe(value).unwrap() else {
+            panic!()
+        };
+        assert!(identities.insert(token.identity()));
+    }
+    let index = fields.get("index").unwrap();
+    let origin = eval.origin(index).unwrap();
+    assert_eq!(
+        origin.path().unwrap(),
+        file("producer").canonicalize().unwrap()
+    );
+    assert_eq!(origin.source_text().slice(origin.range()), Some(generate));
+    assert!(matches!(eval.observe(index), Ok(View::Number(n)) if n.as_i64() == Some(0)));
+}
+
+#[test]
 fn diagnostics_remain_deferred_on_success_and_failure() {
     let dir = tempdir().unwrap();
     let file = dir.path().join("suite.arc");
