@@ -11,9 +11,12 @@ fn compile(text: &str) -> Unit {
 #[test]
 fn a_recursive_alias_has_code_but_a_forwarded_operand_reuses_the_local() {
     let unit = compile("[a, b, arcanum a] where { a = b, b = a }");
+    let group = &unit[unit.root().code];
     let Action::LetRec {
-        definitions, body, ..
-    } = &unit[unit.root().code].action
+        definitions,
+        body,
+        save,
+    } = &group.action
     else {
         panic!()
     };
@@ -26,6 +29,10 @@ fn a_recursive_alias_has_code_but_a_forwarded_operand_reuses_the_local() {
         assert!(matches!(code.action, Action::Force(id) if id == local));
         assert!(unit.captures(template.captures).eq([local]));
     }
+    // Each alias captures one binding. The body captures both, even
+    // though it reads `a` twice.
+    assert_eq!(save.len(), 2);
+    assert_eq!(group.template_captures(), 4);
     let Action::Return(Form::List(items)) = &unit[*body].action else {
         panic!()
     };

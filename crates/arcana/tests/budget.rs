@@ -275,6 +275,41 @@ fn one_delayed_element_can_require_a_wide_environment() {
 }
 
 #[test]
+fn entering_a_recursive_group_accounts_for_the_body_before_allocation() {
+    const BUDGET: usize = 40;
+    let names: Vec<_> = (0..256).map(|i| format!("x{i}")).collect();
+    let definitions: String = names.iter().map(|x| format!("{x} = 1,")).collect();
+    let mut closed = evaluate(format!("[] where {{ {definitions} }}")).unwrap();
+    let mut work = BUDGET;
+    assert!(matches!(
+        closed.observe_with_budget(closed.root(), &mut work),
+        Ok(Some(View::List(xs))) if xs.is_empty()
+    ));
+
+    // The same budget cannot cover projecting 128 bindings for the body.
+    // Stop before allocating any of the group's cells.
+    let mut eval = evaluate(format!(
+        "[{}] where {{ {definitions} }}",
+        names[..128].join(",")
+    ))
+    .unwrap();
+    let before = eval.statistics();
+    let mut work = BUDGET;
+    assert!(
+        eval.observe_with_budget(eval.root(), &mut work)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(work, 0);
+    let after = eval.statistics();
+    assert_eq!(after.cells_allocated, before.cells_allocated);
+    assert_eq!(after.scopes_allocated, before.scopes_allocated);
+
+    eval.collect_garbage();
+    assert!(matches!(eval.observe(eval.root()), Ok(View::List(xs)) if xs.len() == 128));
+}
+
+#[test]
 fn resuming_a_call_checks_the_work_to_delay_its_arguments() {
     // Each of two arguments captures the same 1,024 bindings. The union
     // fits the budget, but preparing those arguments would exceed it.
