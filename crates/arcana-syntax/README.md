@@ -2,7 +2,7 @@
 
 This crate defines the syntax of a single source unit.
 `arcana-parser` builds the tree and reports tokens as it reads them.
-`UnaryOp` and `BinaryOp` name the operations shared by syntax and IR.
+`UnaryOp` and `BinaryOp` name the operations shared by syntax and Bound IR.
 The parser decides grouping and distinguishes prefix negation from binary
 subtraction even though both use the same token.
 

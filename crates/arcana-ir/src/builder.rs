@@ -69,9 +69,9 @@ impl Builder {
             root,
             expressions: self.expressions,
             bindings,
-            lexical: Default::default(),
+            positions: Vec::new(),
         };
-        unit.lexical = check::structure(&unit);
+        unit.positions = check::structure(&unit);
         unit
     }
 }

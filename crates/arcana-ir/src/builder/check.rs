@@ -2,26 +2,24 @@
 
 use arcana_source::TextRange;
 
-use crate::{
-    BindingId, BindingKind, BindingPosition, Captures, ExprId, ExprKind, Lexical, Name, Unit,
-};
+use crate::{BindingId, BindingKind, BindingPosition, ExprId, ExprKind, Name, Unit};
 
-pub(super) fn structure(unit: &Unit) -> Lexical {
-    let mut parents = vec![None; unit.expressions.len()];
+pub(super) fn structure(unit: &Unit) -> Vec<BindingPosition> {
+    let mut attached = vec![false; unit.expressions.len()];
     let mut positions = vec![None; unit.bindings.len()];
-    parents[unit.root.index()] = Some(unit.root);
+    attached[unit.root.index()] = true;
 
     // Children precede their parent in storage. In reverse order, a node
     // must already be attached and all enclosing scopes must be known.
     for (index, expr) in unit.expressions.iter().enumerate().rev() {
-        assert!(parents[index].is_some(), "detached IR expression");
+        assert!(attached[index], "detached IR expression");
         let text = unit.text(&expr.range);
         assert!(!text.is_empty(), "empty IR expression range");
         let mut parts = Parts {
             unit,
             parent: ExprId::new(index),
             remaining: expr.range.clone(),
-            parents: &mut parents,
+            attached: &mut attached,
             positions: &mut positions,
         };
         match &expr.kind {
@@ -103,62 +101,17 @@ pub(super) fn structure(unit: &Unit) -> Lexical {
             },
         }
     }
-    let positions: Vec<_> = positions
+    positions
         .into_iter()
         .map(|p| p.expect("detached binding"))
-        .collect();
-    let captures = captures(unit, &positions, parents);
-    Lexical {
-        positions,
-        captures,
-    }
-}
-
-// Keep the two outermost distinct declarations in each subtree. Children
-// precede their parents, so an enclosing declaration has a larger owner
-// index than all local declarations. If two declarations lie outside a
-// subtree the expression needs multiple bindings, whatever the others are.
-fn captures(
-    unit: &Unit,
-    positions: &[BindingPosition],
-    parents: Vec<Option<ExprId>>,
-) -> Vec<Captures> {
-    let owner = |id: BindingId| positions[id.0].owner.index();
-    let mut uses = vec![[None; 2]; parents.len()];
-    let mut captures = Vec::with_capacity(parents.len());
-    for (i, parent) in parents.into_iter().enumerate() {
-        if let ExprKind::Reference(binding) = unit.expressions[i].kind {
-            uses[i][0] = Some(binding);
-        }
-        let mut outer = uses[i].into_iter().flatten().filter(|&id| owner(id) > i);
-        let free = [outer.next(), outer.next()];
-        captures.push(match free {
-            [None, _] => Captures::None,
-            [Some(id), None] => Captures::One(id),
-            [Some(_), Some(_)] => Captures::Multiple,
-        });
-
-        let [first, second] = &mut uses[parent.expect("attached expression").index()];
-        for id in free.into_iter().flatten() {
-            if *first == Some(id) || *second == Some(id) {
-                continue;
-            }
-            if first.is_none_or(|a| owner(id) > owner(a)) {
-                *second = *first;
-                *first = Some(id);
-            } else if second.is_none_or(|b| owner(id) > owner(b)) {
-                *second = Some(id);
-            }
-        }
-    }
-    captures
+        .collect()
 }
 
 struct Parts<'a> {
     unit: &'a Unit,
     parent: ExprId,
     remaining: TextRange,
-    parents: &'a mut [Option<ExprId>],
+    attached: &'a mut [bool],
     positions: &'a mut [Option<BindingPosition>],
 }
 
@@ -177,9 +130,10 @@ impl Parts<'_> {
             "IR child must precede its parent"
         );
         assert!(
-            self.parents[child.index()].replace(self.parent).is_none(),
+            !self.attached[child.index()],
             "IR expression used more than once"
         );
+        self.attached[child.index()] = true;
         self.accept(&self.unit[child].range);
     }
 

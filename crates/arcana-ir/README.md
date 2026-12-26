@@ -1,6 +1,7 @@
 # arcana-ir
 
-A `Unit` represents one statically valid source unit.
+Bound IR represents the lexical structure of one statically valid source unit.
+A `Unit` preserves the source ranges of expressions and declarations.
 It owns the expression and binding tables and retains a shared handle to
 the original `SourceText`.
 It can outlive both the syntax tree and the caller's source handle.
@@ -17,11 +18,6 @@ another unit or after a source edit.
 Their iteration order has no evaluation semantics.
 `binding_position(id)` gives the owning lambda or `where` expression and
 the declaration's position in its parameter or definition list.
-`captures(expr)` reports whether the expression needs zero, one or several
-enclosing lexical bindings, including references inside nested functions.
-In the single-binding case it also identifies the declaration.
-Even a closed expression can demand a source reference or create a fresh
-Arcanum on each evaluation.
 
 ```rust
 use arcana_ir::{BindingKind, ExprId, ExprKind, Unit};

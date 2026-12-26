@@ -67,17 +67,6 @@ pub struct BindingPosition {
     pub index: usize,
 }
 
-/// Free lexical bindings of an expression, including nested functions.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Captures {
-    /// All references are bound inside the expression.
-    None,
-    /// Every free reference resolves to this binding.
-    One(BindingId),
-    /// At least two distinct bindings are required.
-    Multiple,
-}
-
 #[derive(Debug)]
 pub struct Binding {
     pub name: Name,
@@ -156,13 +145,7 @@ pub struct Unit {
     root: ExprId,
     expressions: Vec<Expr>,
     bindings: Vec<Binding>,
-    lexical: Lexical,
-}
-
-#[derive(Default)]
-struct Lexical {
     positions: Vec<BindingPosition>,
-    captures: Vec<Captures>,
 }
 
 impl Unit {
@@ -190,13 +173,7 @@ impl Unit {
 
     /// Locate a declaration independently of the builder's allocation order.
     pub fn binding_position(&self, id: BindingId) -> BindingPosition {
-        self.lexical.positions[id.0]
-    }
-
-    /// Classify the lexical environment needed by an expression, including
-    /// the free references of any functions nested inside it.
-    pub fn captures(&self, id: ExprId) -> Captures {
-        self.lexical.captures[id.index()]
+        self.positions[id.0]
     }
 
     /// Retrieves the original spelling of a range from this unit.

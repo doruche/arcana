@@ -1,5 +1,5 @@
 use arcana_ir::builder::Builder;
-use arcana_ir::{BindingKind, Captures, ExprKind, Name};
+use arcana_ir::{BindingKind, ExprKind, Name};
 use arcana_source::SourceText;
 
 #[test]
@@ -27,9 +27,6 @@ fn recursive_definitions_can_refer_to_their_own_declaration() {
     assert_eq!(unit[x].kind, BindingKind::Definition { value });
     assert_eq!(unit.bindings().len(), 1);
     assert_eq!(unit.expressions().len(), 3);
-    assert_eq!(unit.captures(root), Captures::None);
-    assert_eq!(unit.captures(value), Captures::One(x));
-    assert_eq!(unit.captures(body), Captures::One(x));
     assert_eq!(unit.binding_position(x).owner, root);
     assert_eq!(unit.binding_position(x).index, 0);
 }
@@ -129,7 +126,7 @@ fn a_shared_binding_does_not_allow_shared_expression_occurrences() {
 }
 
 #[test]
-fn positions_and_free_references_are_independent_of_emission_order() {
+fn binding_positions_are_independent_of_emission_order() {
     let mut builder = Builder::new(&SourceText::new("|x,y| [|z| x, y, |w| w]"));
     let mut param = |name: &str, i| {
         let id = builder.declare(Name {
@@ -174,11 +171,4 @@ fn positions_and_free_references_are_independent_of_emission_order() {
         let p = unit.binding_position(id);
         assert_eq!((p.owner, p.index), (owner, index));
     }
-    assert_eq!(unit.captures(outer), Captures::None);
-    assert_eq!(unit.captures(inner), Captures::None);
-    assert_eq!(unit.captures(capture), Captures::One(x));
-    assert_eq!(unit.captures(body), Captures::Multiple);
-    assert_eq!(unit.captures(read_w), Captures::One(w));
-    assert_eq!(unit.captures(read_x), Captures::One(x));
-    assert_eq!(unit.captures(read_y), Captures::One(y));
 }

@@ -1,10 +1,10 @@
-# Resolving names and building IR
+# Resolving names and building Bound IR
 
 [`analyze`](../src/lib.rs) walks one
 [syntax tree](../../arcana-syntax/README.md) twice.
 The first walk resolves every lexical use and checks uniqueness.
 Only a successful check starts the second walk, which emits expressions
-for the [IR unit](../../arcana-ir/README.md).
+for the [Bound IR unit](../../arcana-ir/README.md).
 
 ## Resolving names
 
@@ -45,11 +45,12 @@ the resolver sorts diagnostics by their starting offset before returning.
 ## Lowering expressions
 
 The [second walk](../src/lower.rs) processes expressions on exit.
-An `ExprMap` associates each syntax occurrence with its resulting IR ID.
+An `ExprMap` associates each syntax occurrence with its Bound IR expression ID.
 A call retrieves the callee and each argument by syntax node, preserving
 argument order.
-A grouping node reuses the inner ID, so the IR preserves the grouping and
-the inner expression's precise range.
+A grouping node reuses the inner ID.
+Bound IR preserves the grouping through the tree shape and keeps the inner
+expression's precise range.
 
 At a reference the walk reads the binding ID recorded for that range.
 At a lambda or `where` it completes the reserved bindings, attaching
