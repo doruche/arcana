@@ -370,7 +370,8 @@ fn a_doubled_generated_list_is_traced_by_storage_instead_of_logical_length() {
 #[test]
 fn discarded_update_targets_leave_their_error_context_on_the_stack() {
     let source = "(|x| x)(outer()) where {
-        outer = || (|x| x)(inner()),
+        outer = || (|x| x)(if true then middle() else 0),
+        middle = || (|x| x)(inner()),
         inner = || 1 / 0,
     }";
     for policy in [Disabled, Stress] {
@@ -381,6 +382,8 @@ fn discarded_update_targets_leave_their_error_context_on_the_stack() {
             .context()
             .map(|frame| &source[frame.note().range.clone()])
             .collect();
+        // The delayed conditional owns the middle update. Its selected
+        // call has no separate sharing boundary or local call note.
         assert_eq!(calls, ["outer()", "inner()"]);
     }
 }

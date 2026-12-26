@@ -256,6 +256,47 @@ fn a_deferred_conditional_has_an_origin_distinct_from_the_selected_branch() {
 }
 
 #[test]
+fn reentry_reports_the_whole_suspended_definition_after_branch_selection() {
+    let files = Files::new();
+    let source = "[x, x] where { x = if true then (if false then 0 else x) else null }";
+    let mut eval = files.entry(source);
+    eval.set_collection_policy(arcana::CollectionPolicy::Stress);
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    for i in [1, 0] {
+        let handle = items.get(i).unwrap();
+        let error = eval.observe(handle).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::CyclicDemand);
+        let range = error.diagnostics()[0].range.clone();
+        assert_eq!(
+            &source[range.clone()],
+            "if true then (if false then 0 else x) else null"
+        );
+        assert_eq!(eval.origin(handle).unwrap().range(), range);
+        assert!(sites(&error).is_empty());
+        eval.collect_garbage();
+    }
+}
+
+#[test]
+fn a_file_root_and_its_demand_for_a_foreign_argument_have_distinct_locations() {
+    let files = Files::new();
+    let source = "if false then <./missing> else <./use>(1 / 0)";
+    files.write("use", "|x| if true then x else 0");
+    let mut eval = files.entry(source);
+    let root = eval.root();
+    let error = eval.observe(root).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::DivisionByZero);
+    assert_eq!(&source[eval.origin(root).unwrap().range()], source);
+    assert_eq!(&source[error.diagnostics()[0].range.clone()], "1 / 0");
+    assert_eq!(
+        sites(&error),
+        [("main.arc", "<./use>(1 / 0)"), ("use", "x")]
+    );
+}
+
+#[test]
 fn local_call_notes_follow_the_delayed_expression() {
     let files = Files::new();
     let mut eval = files.entry(
