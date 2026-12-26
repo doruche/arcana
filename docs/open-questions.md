@@ -153,34 +153,45 @@ Timing and memory use depend on the platform and allocator.
 
 ### Executing Computation IR
 
-The following comparison uses automatic collection on both revisions.
-Each pair was measured again with the same machine, toolchain and sampling
-method as above, using the same Arcana libraries for both interpreters.
+All three revisions ran with automatic collection and the same Arcana
+libraries, using the machine, toolchain and sampling method above.
 The baseline at `cd66d40` interprets Bound IR directly.
-The second column of results includes lowering any files loaded on demand.
-As above, each entry gives **peak RSS in MiB / observation time in ms**.
+The first Computation IR interpreter at `e5a9316` computes capture plans
+while walking the checked tree.
+The [revised compiler](../crates/arcana-computation/docs/lowering.md)
+at `314a201` computes them from the emitted code.
+Its runtime also shares static function definitions and separates source
+sites from executable entries.
+The timed observation includes compiling any files loaded on demand.
+Each entry gives **peak RSS in MiB / observation time in ms**.
 
-| Workload | Bound IR (`cd66d40`) | First Computation IR (`e5a9316`) |
-| --- | ---: | ---: |
-| `tail 100000` | 3.23 / 43.71 | 3.36 / 54.25 |
-| `fold 100000` | 85.98 / 162.94 | 109.95 / 217.28 |
-| `any 100000` | 46.25 / 122.68 | 47.22 / 178.93 |
-| `string 100000` | 29.14 / 111.29 | 34.92 / 166.77 |
-| `merge 8000` | 26.73 / 14.20 | 26.41 / 19.25 |
-| `ring 1000` | 8.58 / 77.38 | 7.28 / 131.47 |
-| `clique 100` | 7.02 / 79.91 | 7.58 / 152.50 |
-| `stack 160000` | 31.08 / 108.40 | 31.69 / 124.24 |
-| `join 160000` | 27.81 / 324.08 | 25.02 / 429.75 |
-| `buffers 300` | 4.72 / 7.14 | 4.92 / 7.08 |
+| Workload | Bound IR (`cd66d40`) | First Computation IR (`e5a9316`) | Revised (`314a201`) |
+| --- | ---: | ---: | ---: |
+| `tail 100000` | 3.23 / 44.14 | 3.39 / 54.27 | 3.33 / 50.81 |
+| `fold 100000` | 86.02 / 156.87 | 109.94 / 212.41 | 107.05 / 203.50 |
+| `any 100000` | 46.28 / 121.25 | 47.22 / 176.85 | 48.42 / 166.03 |
+| `string 100000` | 28.84 / 107.60 | 35.14 / 168.29 | 34.70 / 155.52 |
+| `merge 8000` | 26.53 / 14.27 | 26.58 / 19.28 | 27.45 / 18.65 |
+| `ring 1000` | 8.64 / 77.43 | 7.55 / 134.59 | 7.80 / 125.46 |
+| `clique 100` | 7.11 / 80.70 | 7.64 / 154.07 | 7.73 / 143.49 |
+| `stack 160000` | 31.09 / 111.03 | 31.67 / 125.08 | 31.88 / 121.56 |
+| `join 160000` | 27.91 / 324.90 | 25.19 / 430.35 | 25.77 / 418.17 |
+| `buffers 300` | 4.73 / 6.92 | 4.91 / 7.14 | 5.00 / 7.06 |
 
-All ten workloads checked their answers and took the same number of machine
-steps in both interpreters.
-Observation took 1.15 to 1.91 times as long in nine workloads.
-The buffer conversion times were close.
+All ten workloads checked their answers and took the same number of
+machine steps across the three revisions.
+The revised interpreter still took about 1.3 times as long as the Bound IR
+interpreter for `fold` and 1.8 times as long for `clique`.
+The two Computation IR versions allocated the same number of scopes in
+each workload.
+For `fold` both allocated 600,024 scopes, compared with 300,006 in the
+Bound IR interpreter.
+
 The [retention example](#what-should-an-environment-retain) measures live
 heap slots after collection.
 Peak process memory also covers code, the pending stack, temporary objects
 and backing storage.
-It rose by about 24 MiB for `fold` and fell for `ring` and `join`.
+Relative to the first Computation IR version, peak RSS fell by about
+3 MiB for `fold` and rose by about 1 MiB for `any`.
 These measurements cover the entire change, including environment storage.
 They do not isolate the cost of any single part of the interpreter.

@@ -14,11 +14,10 @@ across visits.
 Only the work pending in the current observation needs a control stack.
 The [toolchain](architecture.md) implements this design with two IRs and
 an explicit machine.
-The working recommendation is to keep both interfaces and the current
-demand and update protocol.
-Treat Computation IR as an executable plan for one checked unit.
-Its source locations and precomputed captures need special care if it
-becomes the input to a rewriting pass.
+The revised implementation keeps both interfaces and the demand and
+update protocol.
+It separates the source of a handle from the operation that produces its
+value, then derives capture plans from the executable code.
 The alternatives below were tested in separate copies of the runtime.
 
 ## Which information belongs together?
@@ -175,7 +174,8 @@ cell.
 A runtime experiment instead redirected execution on entry, keeping the
 original site for the cell, re-entry errors and pending update.
 Both approaches preserved these observations.
-Neither needs to resolve a reference in the unused branch.
+Both still checked names in the unused branch and left any file references
+there unopened.
 The [compiler](../crates/arcana-computation/docs/lowering.md#traversal) now
 selects the arm during lowering, after checking both branches.
 The template of a deferred conditional keeps the original site and names
@@ -196,6 +196,14 @@ without inspecting an action.
 The [machine](../crates/arcana/docs/evaluation.md#failure-context)
 uses the origin of a suspended expression to identify a delayed call.
 The runtime still decides when to add a note and how to avoid duplicates.
+
+Repeating the combined request experiment on `314a201` preserved the
+failure paths across 248 programs and 3,000 generated inputs.
+Restoring the old instruction check in that experiment broke four Rust
+tests.
+Besides dropping the model calls, it added a note at a conditional whose
+selected arm called a function in a different file.
+The combined request remains an experiment.
 
 Source ownership can also vary within one call.
 In a [test runner](../crates/arcana-test/README.md) experiment, an entry
@@ -221,6 +229,17 @@ This requires the code to retain its tree of structural children and its
 lexical scopes.
 It does not establish that a rewrite preserves sharing, source locations
 or demand order.
+
+The extra traversal also removed the need to keep a map of pending
+instructions while walking the source tree.
+To compare lowering alone, we reused the checked units of 33 library,
+test and example files and lowered the set 100 times per process.
+The median time per set over five interleaved release runs fell from
+0.42 ms at `69c6b27` to 0.20 ms at `314a201`.
+This includes dropping the generated units.
+The [observation measurements](open-questions.md#executing-computation-ir)
+exclude lowering the entry unit and include loading and compiling any
+dependencies demanded during execution.
 
 ## What must outlive an interrupted observation?
 
