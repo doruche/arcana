@@ -76,7 +76,7 @@ After lowering, the evaluator can drop the AST and the bound tables.
 A template tells the evaluator which code to run when a cell is demanded.
 Its origin identifies the source expression that produced the handle.
 The operation it runs has its own source site for diagnostics.
-A literal or source reference carries the exact range of text to read.
+An integer or source reference carries the exact range of text to read.
 These distinctions let an operation change without moving the origin of
 a deferred result or changing the spelling of a literal.
 
@@ -110,8 +110,14 @@ transfers handles and which choices the interpreter can make about storage.
 
 ## Source units
 
-The AST and both IRs preserve the range of a source reference and its
-exact contents.
+The AST and Bound IR preserve the range and exact contents of every
+source reference.
+Use Bound IR to enumerate all references in a checked unit.
+Computation IR retains those ranges for the `Load` operations it emits.
+For example, `if true then 42 else <./missing.arc>` contains a reference
+in Bound IR.
+After [branch selection](../crates/arcana-computation/docs/lowering.md#traversal),
+only the integer operation remains in Computation IR.
 The frontend can check the referring unit without opening the target.
 An unused reference can name a missing or invalid file.
 

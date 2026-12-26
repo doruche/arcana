@@ -87,6 +87,14 @@ and a delayed argument together.
 The [rebuilding test](../src/inputs.rs) changes a read in the generated
 code without changing any source locations and checks all three plans.
 
+After a rewrite, the structural edges must still form a tree.
+Every read must fall within the scope of its declaration.
+For example, in `[|x| x, || null]`, the traversal visits the declaration of
+`x` before the second function.
+That function still cannot read `x`.
+Recomputing captures assumes that the code already satisfies these
+[invariants](../README.md#invariants).
+
 A function with many parameters can return many nested functions that all
 use those parameters.
 Storing one flat array of locals per closure would take 100 million
@@ -154,7 +162,13 @@ This skips long stretches of local declarations or repeated reads between
 two free names, even when many nested plans overlap.
 
 The indexes and plans use linear space.
-Building the counts takes logarithmic time per event or query.
+A count query takes logarithmic time.
+Inserting an event takes amortized logarithmic time, including the linear
+work each time the table doubles.
+Enumerating a plan can visit many blocks to find one free local.
+For example, in `|a0, …| || |b0, …| a0` with 1,023 parameters in each
+named group, the iterator inspects 56 events to find the middle function's
+only capture.
 The [index test](../src/captures.rs) compares every interval of short
 predecessor sequences with a direct scan.
 The [capture tests](../tests/captures.rs) derive the expected sets from

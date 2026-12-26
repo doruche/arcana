@@ -219,8 +219,14 @@ pub struct Unit {
 }
 
 impl Unit {
-    // Only publish a unit once all capture plans and totals have been
-    // derived from the final code. Assembly can leave these fields empty.
+    // The root template must reach every entry exactly once through
+    // structural edges. Recursive references go through locals.
+    // Number fresh locals in declaration order within each group, above
+    // every enclosing local. Force and Reuse must name locals in scope.
+    // A declaration seen in a previous sibling does not qualify.
+    //
+    // Input analysis assumes these invariants and replaces all capture
+    // plans and totals, so assembly can leave those fields empty.
     fn from_code(
         source: SourceText,
         mut root: Template,
