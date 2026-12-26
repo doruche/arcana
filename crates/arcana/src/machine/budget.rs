@@ -31,9 +31,12 @@ fn extra(units: &Units, next: &Control, frame: Option<&Frame>) -> usize {
             extra.saturating_add(code.template_captures() / MEMBERS)
         },
         Control::Return(data) => match (frame, data) {
-            (Some(Frame::Continue(site, _, Continuation::Apply(args))), Data::Function(_)) => {
+            (Some(Frame::Continue(_, _, Continuation::Apply(args))), Data::Function(_)) => {
                 // Each suspended argument saves its own set of locals.
-                args.len().saturating_add(units[*site].template_captures()) / MEMBERS
+                args.operands()
+                    .len()
+                    .saturating_add(args.template_captures())
+                    / MEMBERS
             },
             (Some(Frame::Native(_, step)), Data::String(s)) => step.string_work(s.len()) / BYTES,
             (Some(Frame::CompareRight(_, Data::Record(a))), Data::Record(b))

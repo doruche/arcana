@@ -6,12 +6,12 @@ use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use arcana_computation::Local;
+use arcana_computation::Lambda;
 use arcana_resolver::Native;
 use arcana_semantics::normalize_name;
 
 use crate::heap::{CollectionId, Env, Marker, Owner, Trace};
-use crate::units::Site;
+use crate::units::UnitId;
 use crate::{List, Number, Value};
 
 #[cfg(test)]
@@ -22,8 +22,8 @@ mod tests;
 #[derive(Clone)]
 pub(crate) enum Function {
     Closure {
-        parameters: Arc<[Local]>,
-        body: Site,
+        unit: UnitId,
+        lambda: Arc<Lambda>,
         env: Env,
     },
     Native(Native),

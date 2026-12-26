@@ -24,7 +24,7 @@ pub(super) fn emit(out: &mut impl Write, unit: &Unit) -> io::Result<()> {
                 write!(out, "eval {first:?} save {} then ", captures(unit, *save))?;
                 if let Continuation::Apply(args) = then {
                     write!(out, "Apply ")?;
-                    operands(out, unit, args)?;
+                    operands(out, unit, args.operands())?;
                 } else {
                     write!(out, "{then:?}")?;
                 }
@@ -33,8 +33,14 @@ pub(super) fn emit(out: &mut impl Write, unit: &Unit) -> io::Result<()> {
                 write!(out, "return ")?;
                 match form {
                     Form::Integer => write!(out, "Integer({:?})", unit.text(&code.range))?,
-                    Form::Function { parameters, body } => {
-                        write!(out, "Function {parameters:?} -> {}", template(unit, *body))?;
+                    Form::Function(lambda) => {
+                        write!(
+                            out,
+                            "Function {:?} -> {:?} {}",
+                            lambda.parameters,
+                            lambda.body,
+                            captures(unit, lambda.captures)
+                        )?;
                     },
                     Form::List(items) => {
                         write!(out, "List ")?;

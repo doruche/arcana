@@ -50,7 +50,7 @@ fn check(input: &str) {
             .find(|(_, c)| &c.range == range)
             .unwrap();
         let local = match &owner.action {
-            Action::Return(Form::Function { parameters, .. }) => parameters[position.index],
+            Action::Return(Form::Function(lambda)) => lambda.parameters[position.index],
             Action::LetRec { definitions, .. } => definitions[position.index].0,
             _ => panic!("missing scope at {range:?}"),
         };
@@ -89,9 +89,7 @@ fn check(input: &str) {
     for (_, code) in unit.computations() {
         match &code.action {
             // Include parameter declarations when finding a closure's free locals.
-            Action::Return(Form::Function { body, .. }) => {
-                verify(body.captures, code.range.clone())
-            },
+            Action::Return(Form::Function(lambda)) => verify(lambda.captures, code.range.clone()),
             Action::Return(Form::Arcanum(value)) => operand(value),
             Action::Return(Form::Record(fields)) => fields.iter().for_each(|(_, v)| operand(v)),
             Action::Return(Form::List(items)) => items.iter().for_each(operand),
@@ -105,7 +103,7 @@ fn check(input: &str) {
                 // Only reads following the first input can belong to the continuation.
                 verify(*save, unit[*first].range.end..code.range.end);
                 if let Continuation::Apply(args) = then {
-                    args.iter().for_each(operand);
+                    args.operands().iter().for_each(operand);
                 }
             },
             _ => {},

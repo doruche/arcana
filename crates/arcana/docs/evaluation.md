@@ -61,7 +61,9 @@ Projecting an environment keeps only those cells.
 For instance, in `|i, prev| [i + k]` the delayed element needs `i` and `k`.
 Keeping `prev` as well could retain a chain of previous calls.
 
-A closure carries its body site, parameters and captured environment.
+A closure identifies a unit and pairs a shared function definition with its
+own captured environment.
+The definition groups parameters, the body code ID and its capture plan.
 After checking the callee and arity, the machine prepares the arguments in
 the caller's unit and extends the closure's environment with the parameters.
 Entering the body switches to the unit containing the lambda.
@@ -183,7 +185,9 @@ The estimates use existing lengths, digit counts and capture counts.
 Even a single delayed element can need many different bindings.
 While waiting for a callee the machine saves the union of its arguments'
 free locals.
-When preparing the arguments it estimates each template separately.
+The argument list itself records the total across its individual templates.
+This lets the machine estimate the cost of preparing arguments without
+looking up the instruction that started the call.
 Costs can overestimate the work if several templates reuse an environment.
 Inspecting the shape of a generated list remains cheap regardless of its
 logical length.

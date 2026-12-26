@@ -6,7 +6,7 @@
 //! Nested functions can all use the same large set of outer variables.
 //! Store a start and a count per plan instead of duplicating that set.
 
-use super::{Action, Continuation, Form, Local, Operand};
+use super::{Action, Form, Local, Operand};
 
 /// An environment projection. Use [`super::Unit::captures`] to read it.
 #[derive(Clone, Copy, Debug)]
@@ -26,18 +26,21 @@ impl Capture {
     }
 }
 
+pub(super) fn operand(op: &Operand) -> usize {
+    match op {
+        Operand::Reuse(_) => 0,
+        Operand::Delay(template) => template.captures.len(),
+    }
+}
+
 // Precompute the total over the direct templates. A budgeted observer
 // need not walk a wide definition, argument or member list to estimate it.
 pub(super) fn templates(action: &Action) -> usize {
-    let operand = |op: &Operand| match op {
-        Operand::Reuse(_) => 0,
-        Operand::Delay(template) => template.captures.len(),
-    };
     match action {
         Action::Return(form) => match form {
             Form::List(items) => items.iter().map(operand).sum(),
             Form::Record(fields) => fields.iter().map(|(_, op)| operand(op)).sum(),
-            Form::Function { body, .. } => body.captures.len(),
+            Form::Function(lambda) => lambda.captures.len(),
             Form::Arcanum(value) => operand(value),
             Form::Null | Form::Boolean(_) | Form::String(_) | Form::Integer => 0,
         },
@@ -48,10 +51,6 @@ pub(super) fn templates(action: &Action) -> usize {
                 .sum::<usize>()
                 + body.captures.len()
         },
-        Action::Eval {
-            then: Continuation::Apply(args),
-            ..
-        } => args.iter().map(operand).sum(),
         Action::Load { .. } | Action::Force(_) | Action::Eval { .. } => 0,
     }
 }

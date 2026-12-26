@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use arcana_computation::Operand;
+use arcana_computation::Arguments;
 
 use super::{
     Bindings, Control, Data, Env, Error, ErrorKind, Eval, Frame, Function, Heap, Machine, Number,
@@ -12,7 +12,7 @@ use super::{
 use crate::heap::CellId;
 
 pub(super) enum Call {
-    Source(Site, Env, Arc<[Operand]>),
+    Source(Site, Env, Arc<Arguments>),
     Generated(Site, usize),
 }
 
@@ -32,7 +32,7 @@ impl Call {
         expected: usize,
     ) -> Result<impl FnMut(usize) -> CellId + 'a, Error> {
         let count = match &self {
-            Self::Source(_, _, arguments) => arguments.len(),
+            Self::Source(_, _, arguments) => arguments.operands().len(),
             Self::Generated(..) => 1,
         };
         if count != expected {
@@ -43,8 +43,8 @@ impl Call {
             ));
         }
         Ok(move |i| match &self {
-            Self::Source(site, env, operands) => {
-                Bindings::new(units, site.unit, *env).operand(heap, operands[i])
+            Self::Source(site, env, arguments) => {
+                Bindings::new(units, site.unit, *env).operand(heap, arguments.operands()[i])
             },
             Self::Generated(site, index) => {
                 heap.ready(*site, Data::Number(Number::natural(*index)))
@@ -58,20 +58,23 @@ impl Machine<'_> {
         let site = call.site();
         match callee {
             Data::Function(Function::Native(id)) => self.start_native(call, id),
-            Data::Function(Function::Closure {
-                parameters,
-                body,
-                env,
-            }) => {
+            Data::Function(Function::Closure { unit, lambda, env }) => {
+                let parameters = &lambda.parameters;
                 let arguments = call.arguments(self.units, self.heap, parameters.len())?;
                 let cells = (0..parameters.len()).map(arguments);
                 let bindings = parameters.iter().copied().zip(cells).collect();
                 let env = self.heap.extend(env, bindings);
-                if site.unit != body.unit {
+                if site.unit != unit {
                     self.stack
                         .push(Frame::Context(site, "function called here"));
                 }
-                Ok(Eval(Thunk { site: body, env }))
+                Ok(Eval(Thunk {
+                    site: Site {
+                        unit,
+                        code: lambda.body,
+                    },
+                    env,
+                }))
             },
             _ => Err(self.mismatch(site, "function", &callee)),
         }

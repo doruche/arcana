@@ -5,17 +5,17 @@ use super::*;
 use crate::units::Units;
 use crate::value::Data;
 
-fn parameters(count: usize) -> (Site, Arc<[Local]>) {
+fn parameters(count: usize) -> (Site, Box<[Local]>) {
     let names = (0..count).map(|i| format!("x{i}")).collect::<Vec<_>>();
     let mut units = Units::default();
     let id = units
         .memory(SourceText::new(format!("|{}| null", names.join(","))))
         .unwrap();
     let site = units.root(id);
-    let Action::Return(Form::Function { parameters, .. }) = &units[site].action else {
+    let Action::Return(Form::Function(lambda)) = &units[site].action else {
         panic!()
     };
-    (site, parameters.clone())
+    (site, lambda.parameters.clone())
 }
 
 fn scope(heap: &Heap, env: Env) -> &Scope {

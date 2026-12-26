@@ -52,7 +52,7 @@ fn each_call_owns_a_continuation_and_its_arguments_stay_lazy() {
         panic!()
     };
     assert!(unit.captures(*save).next().is_none());
-    let [Operand::Delay(arg)] = outer.as_ref() else {
+    let [Operand::Delay(arg)] = outer.operands() else {
         panic!()
     };
     assert!(matches!(
@@ -75,7 +75,31 @@ fn each_call_owns_a_continuation_and_its_arguments_stay_lazy() {
     };
     assert!(matches!(unit[*callee].action, Action::Force(id) if id == f));
     assert!(unit.captures(*save).eq([x]));
-    assert!(matches!(inner.as_ref(), [Operand::Reuse(id)] if *id == x));
+    assert!(matches!(inner.operands(), [Operand::Reuse(id)] if *id == x));
+}
+
+#[test]
+fn waiting_for_a_callee_and_preparing_arguments_use_different_capture_counts() {
+    let unit = compile("|f, x, y| f(x, [x, y], [x, x])");
+    let Action::Return(Form::Function(lambda)) = &unit[unit.root()].action else {
+        panic!()
+    };
+    let call = &unit[lambda.body];
+    let Action::Eval {
+        save,
+        then: Continuation::Apply(args),
+        ..
+    } = &call.action
+    else {
+        panic!()
+    };
+    assert!(
+        unit.captures(*save)
+            .eq(lambda.parameters[1..].iter().copied())
+    );
+    assert_eq!(call.template_captures(), 0);
+    // Forward x once, capture x and y for [x, y], then x once for [x, x].
+    assert_eq!(args.template_captures(), 3);
 }
 
 #[test]
@@ -109,17 +133,17 @@ fn deep_closures_share_a_large_static_set_of_free_locals() {
         .collect::<Vec<_>>()
         .join(",");
     let unit = compile(&format!("|{names}| {}[{names}]", "|| ".repeat(n)));
-    let Action::Return(Form::Function { parameters, body }) = &unit[unit.root()].action else {
+    let Action::Return(Form::Function(lambda)) = &unit[unit.root()].action else {
         panic!()
     };
-    assert_eq!(parameters.len(), n);
-    assert!(unit.captures(body.captures).next().is_none());
-    let Action::Return(Form::Function { body: nested, .. }) = unit[body.code].action else {
+    assert_eq!(lambda.parameters.len(), n);
+    assert!(unit.captures(lambda.captures).next().is_none());
+    let Action::Return(Form::Function(nested)) = &unit[lambda.body].action else {
         panic!()
     };
     let mut captured: Vec<_> = unit.captures(nested.captures).collect();
     captured.sort_unstable();
-    assert_eq!(captured, parameters.as_ref());
+    assert_eq!(captured, lambda.parameters.as_ref());
     assert_eq!(unit.computations().len(), n + 2);
 }
 
@@ -162,19 +186,19 @@ fn declaration_and_capture_order_follow_the_tree_even_if_tables_do_not() {
         },
     );
     let unit = lower(&builder.finish(root));
-    let Action::Return(Form::Function { parameters, body }) = &unit[unit.root()].action else {
+    let Action::Return(Form::Function(lambda)) = &unit[unit.root()].action else {
         panic!()
     };
-    let &[x, y] = parameters.as_ref() else {
+    let &[x, y] = lambda.parameters.as_ref() else {
         panic!()
     };
-    let Action::Eval { first, save, .. } = unit[body.code].action else {
+    let Action::Eval { first, save, .. } = unit[lambda.body].action else {
         panic!()
     };
-    let Action::Return(Form::Function { parameters, body }) = &unit[first].action else {
+    let Action::Return(Form::Function(lambda)) = &unit[first].action else {
         panic!()
     };
-    assert!(x < y && y < parameters[0]);
-    assert!(unit.captures(body.captures).eq([x]));
+    assert!(x < y && y < lambda.parameters[0]);
+    assert!(unit.captures(lambda.captures).eq([x]));
     assert!(unit.captures(save).eq([y]));
 }

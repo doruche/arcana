@@ -180,10 +180,10 @@ impl Machine<'_> {
                         self.heap.computed_number(Number::literal(digits))
                     },
                     Form::String(value) => Data::String(value.clone()),
-                    Form::Function { parameters, body } => Data::Function(Function::Closure {
-                        parameters: parameters.clone(),
-                        body: bindings.site(body.code),
-                        env: bindings.capture(self.heap, body.captures),
+                    Form::Function(lambda) => Data::Function(Function::Closure {
+                        unit: site.unit,
+                        lambda: lambda.clone(),
+                        env: bindings.capture(self.heap, lambda.captures),
                     }),
                     Form::Record(fields) => {
                         let fields = fields

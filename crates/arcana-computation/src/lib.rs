@@ -64,10 +64,41 @@ pub enum Form {
     List(Vec<Operand>),
     Record(Vec<(Arc<str>, Operand)>),
     Arcanum(Operand),
-    Function {
-        parameters: Arc<[Local]>,
-        body: Template,
-    },
+    Function(Arc<Lambda>),
+}
+
+/// The immutable definition shared by all closures of one lambda.
+/// Capture the free locals when creating a closure. Supply the parameter
+/// handles only when entering the body.
+#[derive(Debug)]
+pub struct Lambda {
+    pub parameters: Box<[Local]>,
+    pub captures: Capture,
+    pub body: CodeId,
+}
+
+/// The argument list waiting for a callee. Preparing the operands can
+/// capture a local several times even though the continuation saves it once.
+#[derive(Debug)]
+pub struct Arguments {
+    operands: Box<[Operand]>,
+    captures: usize,
+}
+
+impl Arguments {
+    fn new(operands: Box<[Operand]>) -> Self {
+        let captures = operands.iter().map(captures::operand).sum();
+        Self { operands, captures }
+    }
+
+    pub fn operands(&self) -> &[Operand] {
+        &self.operands
+    }
+
+    /// Total number of bindings carried by all newly delayed arguments.
+    pub fn template_captures(&self) -> usize {
+        self.captures
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -92,7 +123,7 @@ pub enum Order {
 /// operand. Check callability and arity before preparing arguments.
 #[derive(Clone, Debug)]
 pub enum Continuation {
-    Apply(Arc<[Operand]>),
+    Apply(Arc<Arguments>),
     Branch {
         yes: CodeId,
         no: CodeId,
@@ -159,8 +190,8 @@ pub struct Computation {
 
 impl Computation {
     /// Total number of bindings captured by the direct templates of this
-    /// action. A call prepares its argument templates on successful entry
-    /// to `Apply`. The separate `save` plan gives the continuation's needs.
+    /// action, excluding any continuation. See [`Arguments::template_captures`]
+    /// for the work done at application.
     pub fn template_captures(&self) -> usize {
         self.template_captures
     }

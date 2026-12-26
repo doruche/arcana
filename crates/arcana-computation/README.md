@@ -24,16 +24,16 @@ use arcana_source::SourceText;
 let source = SourceText::new("|f, x| f(x)");
 let ast = Parser::new(&source).parse().unwrap();
 let code = lower(&analyze(&ast).unwrap());
-let Action::Return(Form::Function { parameters, body }) = &code[code.root()].action
+let Action::Return(Form::Function(lambda)) = &code[code.root()].action
 else { panic!() };
-let [f, x] = [parameters[0], parameters[1]];
-assert!(code.captures(body.captures).next().is_none());
+let [f, x] = [lambda.parameters[0], lambda.parameters[1]];
+assert!(code.captures(lambda.captures).next().is_none());
 
 let Action::Eval { first, save, then: Continuation::Apply(args) } =
-    &code[body.code].action else { panic!() };
+    &code[lambda.body].action else { panic!() };
 assert!(matches!(code[*first].action, Action::Force(name) if name == f));
 assert!(code.captures(*save).eq([x]));
-assert!(matches!(args[0], Operand::Reuse(name) if name == x));
+assert!(matches!(args.operands()[0], Operand::Reuse(name) if name == x));
 ```
 
 The function needs no outer bindings when constructed.

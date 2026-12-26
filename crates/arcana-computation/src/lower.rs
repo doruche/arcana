@@ -2,13 +2,14 @@
 //! Never follow a reference to a definition while lowering.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use arcana_ir::{self as bound, BinaryOp, BindingId, BindingKind, ExprId, ExprKind, UnaryOp};
 
 use super::captures;
 use super::{
-    Action, Arithmetic, Capture, CodeId, Computation, Continuation, Form, Local, Operand, Order,
-    Template, Unit,
+    Action, Arguments, Arithmetic, Capture, CodeId, Computation, Continuation, Form, Local,
+    Operand, Order, Template, Unit,
 };
 
 /// Lower a bound unit without evaluating expressions or resolving files.
@@ -188,13 +189,11 @@ impl Compiler {
             )),
             Lambda { parameters, body } => {
                 // Only the locals free in the whole lambda are captured.
-                Return(Form::Function {
+                Return(Form::Function(Arc::new(super::Lambda {
                     parameters: parameters.iter().map(|id| self.locals[id]).collect(),
-                    body: Template {
-                        code: self.emit(*body).code,
-                        captures,
-                    },
-                })
+                    captures,
+                    body: self.emit(*body).code,
+                })))
             },
             Where { body, definitions } => Action::LetRec {
                 definitions: definitions
@@ -222,7 +221,7 @@ impl Compiler {
             },
             Call { callee, arguments } => {
                 let args = arguments.iter().map(|&id| self.operand(id)).collect();
-                self.eval(*callee, Continuation::Apply(args))
+                self.eval(*callee, Continuation::Apply(Arc::new(Arguments::new(args))))
             },
             If {
                 condition,
