@@ -208,6 +208,12 @@ The call in `c5` saves `l0` for its argument while `c0` demands `f`.
 The function body in `c2` reuses the argument handle for the first element
 and delays a fresh Arcanum construction for the second.
 Each ID is local to this unit.
+
+The range next to a code ID locates the operation.
+When an entry or delayed handle originates elsewhere, `origin` gives that
+expression's range.
+For example, `if true then 007 else 0` produces one integer operation.
+Its digits occupy `13..16`, while the root originates at `0..23`.
 The inspection formats may change as the toolchain evolves.
 
 ## Errors

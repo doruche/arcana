@@ -26,18 +26,28 @@ pub fn lower(input: &bound::Unit) -> Unit {
     let mut stack = vec![Visit::Enter(input.root())];
     while let Some(visit) = stack.pop() {
         match visit {
-            Visit::Enter(id) => {
-                stack.push(Visit::Exit(id, compiler.uses.position()));
+            Visit::Enter(origin) => {
+                let operation = select(input, origin);
+                stack.push(Visit::Exit {
+                    origin,
+                    operation,
+                    start: compiler.uses.position(),
+                });
                 let first = stack.len();
-                compiler.enter(id, |child| stack.push(Visit::Enter(child)));
+                compiler.enter(operation, |child| stack.push(Visit::Enter(child)));
                 stack[first..].reverse();
             },
-            Visit::Exit(id, start) => {
+            Visit::Exit {
+                origin,
+                operation,
+                start,
+            } => {
                 let captures = compiler.uses.plan(start);
-                let action = compiler.action(id, captures);
+                let action = compiler.action(operation, captures);
                 compiler.pending.insert(
-                    id,
+                    origin,
                     Pending {
+                        operation,
                         action,
                         captures,
                         end: compiler.uses.position(),
@@ -59,12 +69,32 @@ pub fn lower(input: &bound::Unit) -> Unit {
 
 enum Visit {
     Enter(ExprId),
-    Exit(ExprId, usize),
+    Exit {
+        origin: ExprId,
+        operation: ExprId,
+        start: usize,
+    },
+}
+
+// The entire source has already been checked. Select before indexing
+// lexical reads so every enclosing projection sees the surviving uses.
+fn select(input: &bound::Unit, mut id: ExprId) -> ExprId {
+    while let ExprKind::If {
+        condition,
+        consequent,
+        alternative,
+    } = input[id].kind
+        && let ExprKind::Boolean(test) = input[condition].kind
+    {
+        id = if test { consequent } else { alternative };
+    }
+    id
 }
 
 // A reference can become either a force or a reused operand. Wait for
 // the enclosing operation to decide before giving it a code ID.
 struct Pending {
+    operation: ExprId,
     action: Action,
     captures: Capture,
     end: usize,
@@ -147,8 +177,10 @@ impl Compiler<'_> {
     }
 
     fn emit(&mut self, id: ExprId) -> CodeId {
-        let Pending { action, .. } = self.pending.remove(&id).expect("lowered child");
-        let site = self.site(id);
+        let Pending {
+            operation, action, ..
+        } = self.pending.remove(&id).expect("lowered child");
+        let site = self.site(operation);
         let code = CodeId(self.code.len());
         self.code.push(Computation {
             site,
@@ -159,10 +191,19 @@ impl Compiler<'_> {
     }
 
     fn delay(&mut self, id: ExprId) -> Template {
-        let captures = self.pending[&id].captures;
+        let Pending {
+            operation,
+            captures,
+            ..
+        } = self.pending[&id];
         let code = self.emit(id);
+        let origin = if operation == id {
+            self.code[code.0].site
+        } else {
+            self.site(id)
+        };
         Template {
-            origin: self.code[code.0].site,
+            origin,
             code,
             captures,
         }

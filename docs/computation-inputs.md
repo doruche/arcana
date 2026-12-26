@@ -37,8 +37,9 @@ The callee can ignore the first argument, even if asking for it would fail.
 The three sets in the table describe which handles must be available.
 An implementation can satisfy them without building three separate arrays.
 
-A [`Template`](../crates/arcana-computation/src/lib.rs) pairs code with the
-locals to carry from the current environment.
+A [`Template`](../crates/arcana-computation/src/lib.rs) gives a deferred
+computation its origin, entry code and the locals to carry from the
+current environment.
 The enclosing operation supplies the rest of the contract.
 
 - A delayed operand gets a fresh cell on each execution.
@@ -77,18 +78,21 @@ Observe the root function, call `Evaluation::collect_garbage` and read
 | --- | --- | --- |
 | `\|\| 42` | None | `42` |
 | `\|\| (42 where { dead = xs })` | `xs` | `42` |
-| `\|\| (if true then 42 else xs)` | `xs` | `42` |
+| `\|\| (if true then 42 else xs)` | None | `42` |
 
-With the current libraries the first function left 44 heap slots occupied.
-The other two kept 50,047 slots alive through a single input.
-Shrinking an environment entry still leaves that edge to the list.
+The first and third functions each left 44 heap slots occupied.
+The second kept 50,047 slots alive through a single input.
+Before [literal branch selection](../crates/arcana-computation/docs/lowering.md#traversal),
+the third function also retained 50,047 slots.
+In this case changing which code is emitted removes an edge to the list.
+Shrinking an environment entry would still leave that edge.
 
 An experimental lowering pass followed references from the checked root.
 It visited a `where` body immediately and visited a definition only on the
 first reference to it.
 This removed even mutually recursive groups with no incoming path.
 The second function could then release the list.
-Both branches remained reachable in the third example.
+That experiment alone kept both branches in the third example.
 
 This experiment also changed the correspondence between source definitions
 and emitted code.
@@ -98,7 +102,7 @@ would need to account for omitted definitions when matching declarations
 and reads by source range.
 All 216 definitions in the 33 library, test and example files examined
 were reachable by this criterion.
-The current compiler keeps every definition.
+The compiler keeps every definition of each group it emits.
 
 ## How should the machine carry inputs?
 

@@ -182,6 +182,8 @@ fn closed_results_release_the_scope_of_a_large_consumed_argument() {
     // result should keep the generated range or its memoized elements.
     for result in [
         "|| 1",
+        "|| if true then 1 else xs",
+        "[if false then xs else 1]",
         "[1, 2, 3]",
         "arcanum (2 + 3)",
         "(|x| || x)(1)",

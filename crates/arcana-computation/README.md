@@ -59,6 +59,12 @@ Each [`Operand`] specifies how to obtain a handle.
 A definition always has its own template, even in `a where { a = b, b = a }`.
 Both aliases need a place to record a pending demand or a failure.
 
+When an `if` tests a literal Boolean, lowering emits only the selected arm.
+Static analysis has already checked both arms.
+For example, `[x, if true then x else null]` forwards the handle for `x`
+once and creates a separate delayed computation for the conditional.
+Its code forces `x`, and the unused branch contributes no inputs.
+
 A code entry can execute many times.
 Sharing a result belongs to a dynamic computation.
 Two invocations of `|| arcanum 0` create different identities even though
@@ -66,7 +72,7 @@ they run the same code with the same empty environment.
 
 ## Invariants
 
-- Code IDs, [`Local`] names and [`Capture`] plans belong to one unit.
+- Code and site IDs, [`Local`] names and [`Capture`] plans belong to one unit.
   Keep each with its originating unit.
   The order of [`Unit::computations`] has no execution semantics.
 - Each group introduces fresh locals in declaration order after all its

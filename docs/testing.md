@@ -111,8 +111,9 @@ that result with the binding selected by the resolver.
 
 The [capture test](../crates/arcana-computation/tests/captures.rs) nests
 expressions inside different scopes and waiting operations.
-It uses source ranges to find each free reference and checks the exact
-set of captured locals and the bindings needed by each recursive body.
+It excludes source ranges discarded by literal branch selection, then
+uses the remaining references to check the exact set of captured locals
+and the bindings needed by each recursive body.
 Compare `arcana inspect bound` and `arcana inspect computation` on the same
 input to follow a reference through lowering.
 

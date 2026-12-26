@@ -186,6 +186,25 @@ fn earlier_frontend_errors_prevent_semantic_output() {
 }
 
 #[test]
+fn computation_inspection_distinguishes_origins_from_selected_operations() {
+    let args = ["inspect", "computation", "-"];
+    let input = b"if true then [if true then 007 else null] else <./missing>";
+    let output = run(&args, input);
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "root c1 origin 0..58\n\
+         c0\t27..30\treturn Integer(\"007\")\n\
+         c1\t13..41\treturn List [delay c0 origin 14..40 []]\n"
+    );
+
+    let invalid = run(&args, b"if true then 007 else x");
+    assert!(!invalid.status.success());
+    assert!(invalid.stdout.is_empty());
+    assert_eq!(invalid.stderr, b"<stdin>:1:23: error: unbound name 'x'\n");
+}
+
+#[test]
 fn bound_output_connects_each_reference_with_its_binding() {
     let input = b"x where { x = 1 }";
     let output = run(&["inspect", "bound", "-"], input);

@@ -65,6 +65,60 @@ fn call_sites_describe_the_source_of_a_suspension() {
 }
 
 #[test]
+fn selecting_a_literal_branch_preserves_its_delay_and_removes_unused_inputs() {
+    let unit = compile("|f, x, y| || f(x, if true then (if false then y else x) else null)");
+    let Action::Return(Form::Function(outer)) = &unit[unit.root().code].action else {
+        panic!()
+    };
+    let &[f, x, _] = outer.parameters.as_ref() else {
+        panic!()
+    };
+    let Action::Return(Form::Function(inner)) = &unit[outer.body].action else {
+        panic!()
+    };
+    assert!(unit.captures(inner.captures).eq([f, x]));
+    let Action::Eval {
+        save,
+        then: Continuation::Apply(args),
+        ..
+    } = &unit[inner.body].action
+    else {
+        panic!()
+    };
+    assert!(unit.captures(*save).eq([x]));
+    let &[Operand::Reuse(direct), Operand::Delay(selected)] = args.operands() else {
+        panic!()
+    };
+    assert_eq!(direct, x);
+    assert_eq!(args.template_captures(), 1);
+    assert!(unit.captures(selected.captures).eq([x]));
+    let origin = &unit[selected.origin];
+    assert_eq!(
+        unit.text(&origin.range),
+        "if true then (if false then y else x) else null"
+    );
+    let code = &unit[selected.code];
+    assert!(matches!(code.action, Action::Force(local) if local == x));
+    assert_eq!(unit.text(&unit[code.site].range), "x");
+    assert_eq!(unit.computations().len(), 5);
+}
+
+#[test]
+fn a_selected_call_keeps_the_conditional_as_the_delayed_origin() {
+    let unit = compile("if false then <missing> else (|| 1 / 0)()");
+    let root = unit.root();
+    let code = &unit[root.code];
+    assert!(!unit[root.origin].is_call);
+    assert!(unit[code.site].is_call);
+    assert_eq!(unit.text(&unit[code.site].range), "(|| 1 / 0)()");
+    assert!(
+        !unit
+            .computations()
+            .any(|(_, c)| matches!(c.action, Action::Load { .. }))
+    );
+}
+
+#[test]
 fn each_call_owns_a_continuation_and_its_arguments_stay_lazy() {
     let unit = compile("f(x)(1/0) where { x = null, f = |a| |b| a }");
     let Action::LetRec {

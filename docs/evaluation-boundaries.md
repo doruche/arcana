@@ -176,7 +176,12 @@ A runtime experiment instead redirected execution on entry, keeping the
 original site for the cell, re-entry errors and pending update.
 Both approaches preserved these observations.
 Neither needs to resolve a reference in the unused branch.
-Static checking must still cover both branches.
+The [compiler](../crates/arcana-computation/docs/lowering.md#traversal) now
+selects the arm during lowering, after checking both branches.
+The template of a deferred conditional keeps the original site and names
+the selected code directly.
+This needs no extra instruction or cell and excludes reads in the unused
+branch from enclosing capture plans.
 
 There is another dependency even when the ranges stay exactly the same.
 The first interpreter recognized a delayed call by matching an `Eval` with

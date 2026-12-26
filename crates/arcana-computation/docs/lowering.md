@@ -15,6 +15,15 @@ Bound IR stores children before parents, but siblings can be interleaved
 and binding IDs can be allocated in any order.
 The traversal uses the child lists in source order.
 
+Before visiting children, choose the operation for this expression.
+For an `if` whose condition is a literal Boolean, follow the selected arm.
+Repeat for nested literal tests.
+The compiler keeps the original expression as the possible origin of a
+delayed handle.
+Only the surviving operation contributes declarations and reads.
+A variable, a call or any other computation used as a condition retains
+the branch and both alternatives.
+
 On entry to a lambda or `where`, allocate a local for every declaration
 before visiting any child.
 References and their targets can now use the same local, including a

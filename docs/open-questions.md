@@ -160,7 +160,7 @@ The baseline at `cd66d40` interprets Bound IR directly.
 The second column of results includes lowering any files loaded on demand.
 As above, each entry gives **peak RSS in MiB / observation time in ms**.
 
-| Workload | Bound IR (`cd66d40`) | Computation IR |
+| Workload | Bound IR (`cd66d40`) | First Computation IR (`e5a9316`) |
 | --- | ---: | ---: |
 | `tail 100000` | 3.23 / 43.71 | 3.36 / 54.25 |
 | `fold 100000` | 85.98 / 162.94 | 109.95 / 217.28 |
