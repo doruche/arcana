@@ -1,6 +1,12 @@
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
+const CHECKED_STAGES: &[&[&str]] = &[
+    &["check", "-"],
+    &["inspect", "bound", "-"],
+    &["inspect", "computation", "-"],
+];
+
 fn run(args: &[&str], bytes: &[u8]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_arcana"))
         .env_remove("CLICOLOR_FORCE")
@@ -150,7 +156,7 @@ fn syntax_inspection_skips_static_checks_and_ir_requires_them() {
         assert!(output.stderr.is_empty());
     }
 
-    for args in [&["check", "-"][..], &["inspect", "ir", "-"]] {
+    for args in CHECKED_STAGES {
         let output = run(args, input);
         assert_eq!(output.status.code(), Some(1));
         assert!(output.stdout.is_empty());
@@ -170,7 +176,7 @@ fn earlier_frontend_errors_prevent_semantic_output() {
         let syntax = run(&["inspect", "ast", "-"], input);
         assert_eq!(syntax.status.code(), Some(1));
         assert!(!String::from_utf8_lossy(&syntax.stderr).contains("unbound"));
-        for args in [&["check", "-"][..], &["inspect", "ir", "-"]] {
+        for args in CHECKED_STAGES {
             let output = run(args, input);
             assert_eq!(output.status.code(), Some(1));
             assert_eq!(output.stderr, syntax.stderr);
@@ -180,10 +186,14 @@ fn earlier_frontend_errors_prevent_semantic_output() {
 }
 
 #[test]
-fn ir_output_connects_each_reference_with_its_binding() {
-    let output = run(&["inspect", "ir", "-"], b"x where { x = 1 }");
+fn bound_output_connects_each_reference_with_its_binding() {
+    let input = b"x where { x = 1 }";
+    let output = run(&["inspect", "bound", "-"], input);
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
+    let alias = run(&["inspect", "ir", "-"], input);
+    assert!(alias.status.success());
+    assert_eq!(alias.stdout, output.stdout);
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         "root e2\n\
@@ -195,8 +205,9 @@ fn ir_output_connects_each_reference_with_its_binding() {
 }
 
 #[test]
-fn ir_output_preserves_decimal_and_reference_spellings() {
-    let output = run(&["inspect", "ir", "-"], "[000, <\r\n猫>, <>]".as_bytes());
+fn both_irs_preserve_decimal_and_reference_spellings_without_loading_targets() {
+    let input = "[000, <\r\n猫>, <>]".as_bytes();
+    let output = run(&["inspect", "bound", "-"], input);
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
     assert_eq!(
@@ -207,4 +218,45 @@ fn ir_output_preserves_decimal_and_reference_spellings() {
          e2\t15..17\tSourceRef { content: \"\", content_range: 16..16 }\n\
          e3\t0..18\tList([e0, e1, e2])\n"
     );
+    let output = run(&["inspect", "computation", "-"], input);
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "root c3\n\
+         c0\t1..4\treturn Integer(\"000\")\n\
+         c1\t6..13\tload \"\\r\\n猫\" 7..12\n\
+         c2\t15..17\tload \"\" 16..16\n\
+         c3\t0..18\treturn List [delay c0 [], delay c1 [], delay c2 []]\n"
+    );
+}
+
+#[test]
+fn computation_output_shows_what_each_delay_and_continuation_keeps() {
+    let input = b"f(x) where { x = 000, f = |a| [a, arcanum x] }";
+    let output = run(&["inspect", "computation", "-"], input);
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "root c6\n\
+         c0\t0..1\tforce l1\n\
+         c1\t34..43\treturn Arcanum reuse l0\n\
+         c2\t30..44\treturn List [reuse l2, delay c1 [l0]]\n\
+         c3\t17..20\treturn Integer(\"000\")\n\
+         c4\t26..44\treturn Function [l2] -> c2 [l0]\n\
+         c5\t0..4\teval c0 save [l0] then Apply [reuse l0]\n\
+         c6\t0..46\tletrec {l0 = c3 [], l1 = c4 [l0]} in c5 [l1, l0]\n"
+    );
+}
+
+#[test]
+fn nested_continuations_show_locals_for_each_pending_operation() {
+    let input = b"|p, f, g, x, y| (if p then f else g)(x, y, x + y)";
+    let output = run(&["inspect", "computation", "-"], input);
+    assert!(output.status.success());
+    let code = String::from_utf8(output.stdout).unwrap();
+    assert!(code.contains("save [l1, l2] then Branch"));
+    assert!(code.contains("save [l3, l4] then Apply [reuse l3, reuse l4, delay c5 [l3, l4]]"));
+    assert!(code.contains("save [l4] then Arithmetic"));
 }

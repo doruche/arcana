@@ -10,10 +10,13 @@ pub(crate) enum Emit {
     /// Show the parsed expression tree and source ranges.
     Ast,
     /// Show expressions and resolved bindings after static checks.
-    Ir,
+    #[value(alias = "ir")]
+    Bound,
+    /// Show deferred work, demands and the locals each computation needs.
+    Computation,
 }
 
-pub(super) fn ir(output: &mut impl Write, unit: &Unit) -> io::Result<()> {
+pub(super) fn bound(output: &mut impl Write, unit: &Unit) -> io::Result<()> {
     writeln!(output, "root {:?}", unit.root())?;
     for (id, binding) in unit.bindings() {
         writeln!(

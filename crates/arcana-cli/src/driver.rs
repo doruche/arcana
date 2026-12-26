@@ -1,3 +1,4 @@
+mod computation;
 mod emit;
 
 use std::fs;
@@ -80,8 +81,11 @@ fn inspect(
             Ok(unit) => unit,
             Err(errors) => return Ok(errors),
         };
-        if let Some(Emit::Ir) = emit {
-            emit::ir(output, &unit)?;
+        drop(ast);
+        if let Some(Emit::Bound) = emit {
+            emit::bound(output, &unit)?;
+        } else if let Some(Emit::Computation) = emit {
+            computation::emit(output, &arcana_computation::lower(&unit))?;
         }
     }
     Ok(Vec::new())

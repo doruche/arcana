@@ -13,7 +13,7 @@ doc = false
 
 [dependencies]
 arcana.workspace = true
-arcana-test.workspace = true
+arcana-computation.workspace = true
 arcana-diagnostics.workspace = true
 arcana-ir.workspace = true
 arcana-parser.workspace = true
@@ -22,6 +22,7 @@ arcana-resolver.workspace = true
 arcana-semantics.workspace = true
 arcana-source.workspace = true
 arcana-syntax.workspace = true
+arcana-test.workspace = true
 annotate-snippets = "0.12.18"
 anstream = "1"
 clap = { version = "4", features = ["derive", "wrap_help"] }

@@ -88,6 +88,7 @@ dependencies = [
  "annotate-snippets",
  "anstream",
  "arcana",
+ "arcana-computation",
  "arcana-diagnostics",
  "arcana-ir",
  "arcana-parser",

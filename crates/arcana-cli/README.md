@@ -150,12 +150,13 @@ source reference lookup.
 | `check` | Static analysis | None |
 | `inspect tokens` | Parsing | Tokens as the parser reads them |
 | `inspect ast` | Parsing | Syntax tree with source ranges |
-| `inspect ir` | Static analysis | Resolved expressions and bindings |
+| `inspect bound` | Static analysis | Resolved expressions and bindings |
+| `inspect computation` | Lowering | Demands, deferred work and captured locals |
 
 ```sh
 printf 'x where { x = y, y = 42 }' | target/debug/arcana check -
 printf '城市 <= <=猫>' | target/debug/arcana inspect tokens -
-printf 'x where { x = 1 }' | target/debug/arcana inspect ir -
+printf 'x where { x = 1 }' | target/debug/arcana inspect bound -
 ```
 
 The token example prints each token's original half-open byte range, kind,
@@ -167,7 +168,8 @@ and quoted spelling.
 10..16	SourceRef	"<=猫>"
 ```
 
-The IR example prints the root ID followed by bindings and expressions.
+`inspect bound` prints the root ID followed by bindings and expressions.
+`inspect ir` is an alias for this command.
 
 ```text
 root e2
@@ -178,9 +180,35 @@ e2	0..17	Where { body: e0, definitions: [b0] }
 ```
 
 Here `e0` refers to `b0`, whose right-hand side is `e1`.
+The AST display uses `n` IDs for syntax nodes, including grouping nodes.
+
+Use `inspect computation` to see which parts of an expression can run later.
+
+```sh
+printf 'f(x) where { x = 000, f = |a| [a, arcanum x] }' | \
+  target/debug/arcana inspect computation -
+```
+
+```text
+root c6
+c0	0..1	force l1
+c1	34..43	return Arcanum reuse l0
+c2	30..44	return List [reuse l2, delay c1 [l0]]
+c3	17..20	return Integer("000")
+c4	26..44	return Function [l2] -> c2 [l0]
+c5	0..4	eval c0 save [l0] then Apply [reuse l0]
+c6	0..46	letrec {l0 = c3 [], l1 = c4 [l0]} in c5 [l1, l0]
+```
+
+Start at the root `c6`.
+Its `letrec` binds locals `l0` and `l1` to the computations for `x` and `f`.
+A list of locals immediately following a code ID gives its captures.
+For example, `c4 [l0]` keeps `x` available to the function.
+The call in `c5` saves `l0` for its argument while `c0` demands `f`.
+The function body in `c2` reuses the argument handle for the first element
+and delays a fresh Arcanum construction for the second.
 Each ID is local to this unit.
 The inspection formats may change as the toolchain evolves.
-The AST display uses `n` IDs for syntax nodes, including grouping nodes.
 
 ## Errors
 
@@ -199,8 +227,9 @@ For example, `[1 2, <a>]` prints tokens through `2`, where the parser expected
 a comma or closing bracket.
 `check` and the other inspection stages leave stdout empty on a frontend error.
 
-After successful parsing, `check` and `inspect ir` report static errors in
-source order, with a note on the first occurrence of each duplicate.
+After successful parsing, `check`, `inspect bound` and `inspect computation`
+report static errors in source order, with a note on the first occurrence of
+each duplicate.
 Try checking a duplicate parameter and an unbound name on standard input.
 
 ```sh
