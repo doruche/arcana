@@ -1,4 +1,4 @@
-# Evaluating a checked unit
+# Evaluating a compiled unit
 
 The [library](../README.md) retains one heap and one
 [unit table](source-units.md) per evaluation.
@@ -12,7 +12,7 @@ See the [language rules](../../../reference/dynamic-semantics.md).
 
 | Type | Meaning |
 | --- | --- |
-| `Site` | One expression in a particular IR unit |
+| `Site` | A code entry in one compiled unit |
 | `CellId` | A computation slot in this heap |
 | `Env` | An empty environment, one captured cell or a lexical scope |
 | `Thunk` | A site together with the environment in which to evaluate it |
@@ -32,8 +32,7 @@ Two calls can evaluate the same site in the same environment and still
 produce distinct results.
 For example, `make() == make() where { make = || arcanum 0 }` is false.
 Memoization belongs to a dynamically allocated cell.
-An expression ID, even together with its environment, cannot serve as
-the key.
+Using the site and environment as a cache key would merge those identities.
 
 Conversely, two different cells can return the same Arcanum.
 The identity is part of the result and survives selection, passing an
@@ -42,50 +41,40 @@ Ordinary handles expose no equality operation to the consumer.
 
 ## Where work is deferred
 
-The [heap](../src/heap.rs) stores environments and cells in flat tables.
-The [IR](../../arcana-ir/README.md) records each binding's declaring
-expression and position in the parameter or definition list.
-A [scope](../src/heap/scope.rs) stores cell IDs in this order, with a
-single binding kept inline.
-The cells can belong to other source units.
-Each lexical parent stays within the same unit.
+[Computation IR](../../arcana-computation/README.md) supplies the code
+for one source unit.
+The [machine](../src/machine/bindings.rs) interprets lexical names in the
+environment of that code.
+Each name maps to a cell ID.
+An argument cell can belong to a different source unit.
 
-A closure captures the environment at the lambda site.
-The [IR builder](../../arcana-ir/src/builder/check.rs) classifies an
-expression by the number of distinct bindings it needs from outside.
-This includes references inside nested functions and definitions.
-
-| Free bindings | Environment to retain |
-| --- | --- |
-| None | Empty |
-| One | The binding's cell, still deferred |
-| Several | The enclosing scope chain |
-
-A lookup walks lexical parents until it reaches the declaring expression,
-then reads the corresponding slot.
-If the chain ends in a single captured cell, every reference reaching that
-point must denote that cell.
-Any more local declaration has already been checked.
-Suspended expressions and pending right operands use the same capture rule.
-For example, in `|a, b| a + b`, keeping the cell for `b` suffices while the
-machine waits for `a`.
-Looking up the cell leaves its contents untouched.
-
-On application, the machine checks the callee and arity, delays the
-arguments in the caller's unit and environment, then extends the captured
-environment with parameter bindings.
-An argument handle can refer to a computation in a different unit.
-
-A shared `delay` operation handles arguments, collection members and
+The same two operand forms serve call arguments, collection members and
 Arcanum payloads.
-The heap looks up the IR expression using the thunk's own unit and
-expression IDs.
-A lexical reference can reuse the existing binding's handle.
-Any other expression gets a fresh suspended cell.
-A `where` block first reserves a cell for every definition, including
-definitions whose right-hand sides are references.
-It then captures the bindings for each cell from the extended environment.
-This permits forward references and recursive definitions.
+`Reuse` looks up the binding's cell and forwards its handle.
+`Delay` allocates a cell with a code site and a captured environment.
+Neither operation reads the cell's result.
+
+A [capture plan](../../arcana-computation/docs/lowering.md#computing-free-locals)
+names exactly the free locals of a piece of code, including reads in nested
+functions and definitions.
+Projecting an environment keeps only those cells.
+For instance, in `|i, prev| [i + k]` the delayed element needs `i` and `k`.
+Keeping `prev` as well could retain a chain of previous calls.
+
+A closure carries its body site, parameters and captured environment.
+After checking the callee and arity, the machine prepares the arguments in
+the caller's unit and extends the closure's environment with the parameters.
+Entering the body switches to the unit containing the lambda.
+
+A `LetRec` first reserves a cell for every definition, including those
+whose right-hand sides are references.
+It then fills in the environments from the entire group.
+It projects that same extended environment for the body and enters the
+body directly.
+This also releases outer bindings needed only to create a suspension.
+In `a where { a = b, b = a }` the body needs only `a`.
+The cell for `a` already retains `b`, which in turn retains `a`.
+A reference to `a` as a collection member would reuse that cell.
 
 Constructing a record or list stores the resulting handles once.
 For example, `p.token == p.token where { p = { token: arcanum 0 } }` is true.
@@ -94,7 +83,7 @@ Reconstructing the record at each selection would change the result.
 
 ## Native calls and generated elements
 
-The same [call frame](../src/machine/call.rs) applies a function from a
+The same [call operation](../src/machine/call.rs) applies a function from a
 source call or a generated element.
 After the arity check, a closure receives the delayed arguments as parameter
 bindings.
@@ -140,23 +129,31 @@ The machine repeatedly takes one of three actions.
 
 | Action | Next step |
 | --- | --- |
-| `Eval(thunk)` | Inspect the IR expression and return data, demand a cell or evaluate a child. |
+| `Eval(thunk)` | Execute one Computation IR action at this site in this environment. |
 | `Demand(value)` | Inspect a shared cell and follow the state rules below. |
 | `Return(data)` | Resume the top frame or finish the observation if the stack is empty. |
 
-A frame records the operation waiting for a result.
-For instance, an index operation waits for a list before scheduling its
-index expression.
-It then demands the selected element directly.
-A branch evaluates the selected expression without leaving a pending
-operation for the unselected branch.
+When a code entry requests its first input with `Action::Eval`, the
+machine pushes a `Continue` frame holding the site, the saved environment
+and the continuation.
+The first input still runs in the current environment.
+The saved one can be smaller.
+While waiting for a callee, the frame needs only the argument expressions'
+free locals.
+A call with no arguments saves an empty environment.
+A conditional saves the union of the two branches' free locals.
 
-After the left operand returns, the machine matches every binary operator
-explicitly.
+A successful return enters the continuation with one outer value.
+A branch chooses the next site and leaves no extra frame.
+An index operation checks that it has a list and holds that list in an
+`Index` frame while requesting the index.
+The frame then demands the selected element directly.
+
+[Lowering](../../arcana-computation/docs/lowering.md#demands-and-continuations)
+classifies operators by how they use that first value.
 For example, `false and (1 / 0)` returns immediately and `false + (1 / 0)`
 fails the numeric check before scheduling the division.
 Only the five arithmetic operations can enter an arithmetic frame.
-Adding an operator requires deciding how to demand its operands.
 
 Each cell retains its original site throughout the following transitions.
 
@@ -180,9 +177,14 @@ A completed observation leaves no cell evaluating.
 For `observe_with_budget` the machine [estimates work](../src/machine/budget.rs)
 before each transition.
 Every step consumes at least one unit.
-Constructing wide collections, copying large strings, converting Unicode
-scalars and working with large integers can consume more.
-The estimates use existing lengths and digit counts.
+Constructing wide collections, capturing environments, copying strings,
+converting Unicode scalars and working with large integers can consume more.
+The estimates use existing lengths, digit counts and capture counts.
+Even a single delayed element can need many different bindings.
+While waiting for a callee the machine saves the union of its arguments'
+free locals.
+When preparing the arguments it estimates each template separately.
+Costs can overestimate the work if several templates reuse an environment.
 Inspecting the shape of a generated list remains cheap regardless of its
 logical length.
 
@@ -212,6 +214,9 @@ A successful return discards the frame.
 On failure each context frame prepends a note as the machine unwinds.
 An update for a delayed call also records the call site unless it is
 already the primary diagnostic or the next note.
+This check uses the code entry that started the update.
+A branch that later enters a call shares the branch's update and adds no
+separate local call note.
 This identifies a failing model constructor such as `leg(cove, 0)` even
 if its precondition calls `core.require` in another unit.
 Using the existing update keeps local tail calls free of extra frames.
@@ -268,6 +273,6 @@ Errors can outlive the table and share tails of the same path.
 Dropping a path releases its unshared prefix iteratively.
 The [collector](collection.md) reclaims cells, scopes and generators that
 are unreachable from the unit roots and the current observation.
-Checked units and the results of file lookups persist for the evaluation.
+Compiled units and the results of file lookups persist for the evaluation.
 An external view can keep its own primitive data and member handles alive.
 Its handles require the original evaluation to make further observations.

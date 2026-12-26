@@ -46,7 +46,7 @@ Rust owns buffers and code, but containers of handles still need tracing.
 | --- | --- |
 | Suspended or evaluating cell | Original lexical environment or generator function, also needed on cancellation |
 | Ready cell | Closure environment, Arcanum payload or collection members in the result |
-| Scope | Lexical parent and bindings |
+| Scope | Older run of bindings and cells in this run |
 | Generator | Function or source record and all materialized cells |
 | Control and frames | Environments, values, partial native results and comparison cursors |
 
@@ -73,6 +73,37 @@ Trace the backing stores of stored slices and joined branches once per
 collection, including unfinished concatenations.
 Never iterate a generated range just to mark it.
 Records likewise need only one visit per construction.
+
+### Environments
+
+A [scope](../src/heap/scope.rs) holds a sorted run of local names and
+cell IDs, with a link to older bindings.
+An empty capture needs no slot and a single captured cell fits inline.
+New declarations have larger local IDs than their enclosing declarations.
+Extending an environment merges adjacent runs while the older run belongs
+to the same or a smaller power-of-two size class.
+This bounds the number of links by the number of bits in a slice length.
+A lookup picks the run by its smallest local and searches within it.
+
+The capture plan specifies a subset of the environment, with no duplicates.
+If the counts match, the machine can reuse the environment directly.
+Otherwise projection looks up the selected cells and sorts them by local.
+Small subsets fit in one run.
+For wide subsets, preserve run boundaries where they allow storage sharing.
+Many closures can need the same wide set of outer cells together with a
+different parameter on each call.
+Keeping the wide run separate lets them share its storage.
+The heap pools equal arrays of at least 16 bindings.
+Equality compares both names and cell IDs.
+It never compares values or merges independent computations.
+
+The marker follows each scope's parent and visits a shared array only once.
+The pool contributes no roots.
+After sweeping scopes, discard arrays held only by the pool before any
+freed cell slot can be reused.
+[Storage and lifetime tests](../src/heap/scope/tests.rs)
+
+### Slot reuse
 
 The [slot tables](../src/heap/table.rs) keep an occupancy bitmap.
 A sweep compares it to the new marks one word at a time and drops only
@@ -111,8 +142,8 @@ The [measurement workloads](../../../docs/testing.md#runtime-measurements)
 show how to compare policies in the same build.
 
 A long-lived list may accumulate a large set of materialized elements.
-A closure needing multiple bindings can retain a whole lexical scope.
-Pending continuations are also roots.
+A captured binding can itself retain an arbitrarily large graph.
+Pending continuations also retain their saved environments or operands.
 Collection cannot bound memory when the live set itself keeps growing.
 
 ## Extending the evaluator

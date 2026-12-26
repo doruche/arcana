@@ -110,7 +110,7 @@ fn load_file(path: &Path, mut resolver: Resolver) -> Result<Evaluation, Error> {
 }
 
 /// One independent entry and all computations shared across its observations.
-/// Reachable values, shared failures and checked units survive collection.
+/// Reachable values, shared failures and compiled units survive collection.
 pub struct Evaluation {
     units: Units,
     heap: Heap,
@@ -121,7 +121,7 @@ pub struct Evaluation {
 impl Evaluation {
     fn new(units: Units, entry: UnitId) -> Self {
         let mut heap = Heap::new();
-        let root = heap.root(&units, entry);
+        let root = heap.root(units.root(entry));
         Self {
             units,
             heap,

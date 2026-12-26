@@ -2,7 +2,7 @@
 //! amount of work. These estimates use existing lengths without traversing
 //! values, forcing a member, constructing a buffer or inspecting digits.
 
-use super::{Control, Data, ExprKind, Frame, Units};
+use super::{Action, Continuation, Control, Data, Form, Frame, Units};
 
 // One step covers a small batch. These weights are heuristics for
 // optional work, independent of the collector's scheduling heuristics.
@@ -19,17 +19,22 @@ fn extra(units: &Units, next: &Control, frame: Option<&Frame>) -> usize {
     match next {
         Control::Demand(_) => 0,
         Control::Eval(thunk) => {
-            let expr = &units[thunk.site];
-            match &expr.kind {
-                ExprKind::List(items) => items.len() / MEMBERS,
-                ExprKind::Record(fields) => fields.len() / MEMBERS,
-                ExprKind::Where { definitions, .. } => definitions.len() / MEMBERS,
-                ExprKind::Call { arguments, .. } => arguments.len() / MEMBERS,
-                ExprKind::Integer => arithmetic(expr.range.len()),
+            let code = &units[thunk.site];
+            let extra = match &code.action {
+                Action::Return(Form::List(items)) => items.len() / MEMBERS,
+                Action::Return(Form::Record(fields)) => fields.len() / MEMBERS,
+                Action::LetRec { definitions, .. } => definitions.len() / MEMBERS,
+                Action::Return(Form::Integer) => arithmetic(code.range.len()),
+                Action::Eval { save, .. } => return save.len() / MEMBERS,
                 _ => 0,
-            }
+            };
+            extra.saturating_add(code.template_captures() / MEMBERS)
         },
         Control::Return(data) => match (frame, data) {
+            (Some(Frame::Continue(site, _, Continuation::Apply(args))), Data::Function(_)) => {
+                // Each suspended argument saves its own set of locals.
+                args.len().saturating_add(units[*site].template_captures()) / MEMBERS
+            },
             (Some(Frame::Native(_, step)), Data::String(s)) => step.string_work(s.len()) / BYTES,
             (Some(Frame::CompareRight(_, Data::Record(a))), Data::Record(b))
                 if a.len() == b.len() =>
@@ -44,9 +49,10 @@ fn extra(units: &Units, next: &Control, frame: Option<&Frame>) -> usize {
             (Some(Frame::Arithmetic(_, _, a) | Frame::Order(_, _, a)), Data::Number(b)) => {
                 arithmetic(a.storage_bytes().saturating_add(b.storage_bytes()))
             },
-            (Some(Frame::Negate(_) | Frame::Index(_, _)), Data::Number(n)) => {
+            (Some(Frame::Continue(_, _, Continuation::Negate)), Data::Number(n)) => {
                 n.storage_bytes() / BYTES
             },
+            (Some(Frame::Index(_, _)), Data::Number(n)) => n.storage_bytes() / BYTES,
             _ => 0,
         },
     }

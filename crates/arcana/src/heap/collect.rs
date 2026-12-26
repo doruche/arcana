@@ -137,6 +137,7 @@ impl Marker {
     fn sweep(self, heap: &mut Heap) {
         heap.cells.sweep(self.cells);
         heap.scopes.sweep(self.scopes);
+        heap.pool.prune();
         heap.generators.sweep(self.generators);
         // Charging only for surviving slots can cause quadratic retracing
         // of deep control stacks or a growing DAG of shared list pieces.
@@ -237,7 +238,7 @@ impl Trace for Env {
     fn trace(&self, marker: &mut Marker) {
         match self {
             Self::Empty => {},
-            Self::One(value) => value.trace(marker),
+            Self::One(_, value) => value.trace(marker),
             Self::Scope(i) => marker.mark(Work::Scope(*i)),
         }
     }

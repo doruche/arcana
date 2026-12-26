@@ -195,6 +195,96 @@ fn delayed_arguments_can_cross_back_into_the_calling_unit() {
 }
 
 #[test]
+fn a_forwarded_argument_and_a_local_alias_keep_their_own_origins() {
+    let files = Files::new();
+    let body = "|x| ({ direct: x, alias: y } where { y = x })";
+    files.write("wrap", body);
+    let mut eval = files.entry("<./wrap>(1 / 0)");
+    let View::Record(fields) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let direct = fields.get("direct").unwrap();
+    let alias = fields.get("alias").unwrap();
+    let origin = eval.origin(direct).unwrap();
+    assert!(origin.path().unwrap().ends_with("main.arc"));
+    assert_eq!(origin.source_text().slice(origin.range()), Some("1 / 0"));
+    let local = eval.origin(alias).unwrap();
+    assert!(local.path().unwrap().ends_with("wrap"));
+    assert_eq!(local.range().start, body.rfind('x').unwrap());
+
+    let via = eval.observe(alias).unwrap_err();
+    assert_eq!(via.kind(), ErrorKind::DivisionByZero);
+    assert!(via.path().unwrap().ends_with("main.arc"));
+    assert_eq!(sites(&via), [("wrap", "x")]);
+    assert_eq!(via.context().next().unwrap().note().range, local.range());
+    let cause = eval.observe(direct).unwrap_err();
+    assert_eq!(cause.diagnostics(), via.diagnostics());
+    assert!(sites(&cause).is_empty());
+}
+
+#[test]
+fn a_deferred_conditional_has_an_origin_distinct_from_the_selected_branch() {
+    let files = Files::new();
+    let source = "[x, if true then x else null, if true then 1 / 0 else null]
+                  where { x = arcanum (if false then 0 else 007) }";
+    let mut eval = files.entry(source);
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let [direct, branch, bad] = [0, 1, 2].map(|i| items.get(i).unwrap());
+    let origin = |v| &source[eval.origin(v).unwrap().range()];
+    assert_eq!(origin(direct), "arcanum (if false then 0 else 007)");
+    assert_eq!(origin(branch), "if true then x else null");
+    assert_eq!(origin(bad), "if true then 1 / 0 else null");
+
+    let error = eval.observe(bad).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::DivisionByZero);
+    assert_eq!(&source[error.diagnostics()[0].range.clone()], "1 / 0");
+    let [via, original] = [branch, direct].map(|v| {
+        let View::Arcanum(token) = eval.observe(v).unwrap() else {
+            panic!()
+        };
+        token
+    });
+    assert_eq!(via.identity(), original.identity());
+    let payload = via.payload();
+    assert_eq!(
+        &source[eval.origin(payload).unwrap().range()],
+        "if false then 0 else 007"
+    );
+    assert!(matches!(eval.observe(payload), Ok(View::Number(n)) if n.as_i64() == Some(7)));
+}
+
+#[test]
+fn local_call_notes_follow_the_delayed_expression() {
+    let files = Files::new();
+    let mut eval = files.entry(
+        "[fail(), if true then fail() else 0, fail() where {}, (fail()), id(fail())]
+         where { fail = || 1 / 0, id = |x| x }",
+    );
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let mut failure = |i| {
+        let error = eval.observe(items.get(i).unwrap()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::DivisionByZero);
+        error
+    };
+    // Grouping preserves the call. A branch or a where body enters the
+    // call without delaying it separately.
+    for i in [0, 3] {
+        assert_eq!(sites(&failure(i)), [("main.arc", "fail()")]);
+    }
+    for i in [1, 2] {
+        assert!(sites(&failure(i)).is_empty());
+    }
+    assert_eq!(
+        sites(&failure(4)),
+        [("main.arc", "id(fail())"), ("main.arc", "fail()")]
+    );
+}
+
+#[test]
 fn long_cross_unit_failures_can_outlive_the_heap_and_be_dropped_iteratively() {
     let files = Files::new();
     files.write("odd", "|n| <./even>(n - 1)");

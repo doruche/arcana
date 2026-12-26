@@ -67,8 +67,8 @@ dependencies = [
 name = "arcana"
 version = "0.0.1"
 dependencies = [
+ "arcana-computation",
  "arcana-diagnostics",
- "arcana-ir",
  "arcana-parser",
  "arcana-project",
  "arcana-resolver",

@@ -1,21 +1,20 @@
 //! One observation runs an explicit stack of demands and continuations.
 //! The stack is empty between requests. The heap survives success and failure.
 
+mod bindings;
 mod budget;
 mod call;
 mod equality;
 mod native;
 
-use std::sync::Arc;
-
-use arcana_ir::{BinaryOp, ExprId, ExprKind, UnaryOp};
+use arcana_computation::{Action, Arithmetic, Continuation, Form, Order};
 use arcana_resolver::Target;
 
-use crate::heap::{self, Heap, Marker, Thunk, Trace, Update};
-use crate::number::Arithmetic;
+use crate::heap::{self, Env, Heap, Marker, Thunk, Trace, Update};
 use crate::units::{Site, Units};
 use crate::value::{Data, Function};
 use crate::{Error, ErrorKind, List, Number, Record, Value};
+use bindings::Bindings;
 use call::Call;
 use equality::Comparison;
 
@@ -30,19 +29,13 @@ use Control::{Demand, Eval, Return};
 enum Frame {
     Update(Update),
     Context(Site, &'static str),
-    Branch(Thunk, ExprId, ExprId),
-    Call(Call),
+    Continue(Site, Env, Continuation),
+    Generate(Site, usize),
     Native(Site, native::Step),
-    Select(Site, Arc<str>),
-    Collection(Site, Thunk),
     Index(Site, List),
-    Negate(Site),
-    Not(Site),
-    Decipher(Site),
-    Binary(Site, BinaryOp, Thunk),
     Boolean(Site),
     Arithmetic(Site, Arithmetic, Number),
-    Order(Site, fn(&Number, &Number) -> bool, Number),
+    Order(Site, Order, Number),
     CompareLeft(Box<Comparison>, Value),
     CompareRight(Box<Comparison>, Data),
 }
@@ -88,9 +81,7 @@ impl Machine<'_> {
                 Frame::Update(update) => {
                     // Recover the delayed call at this sharing boundary
                     // without retaining a frame per local tail call.
-                    if let Some(site) = update.expression
-                        && matches!(self.units[site].kind, ExprKind::Call { .. })
-                    {
+                    if let Some(site) = update.expression {
                         error = self.units.delayed_call(error, site);
                     }
                     self.heap.complete(update, Err(error.clone()));
@@ -165,7 +156,7 @@ impl Machine<'_> {
             )),
             heap::Demand::Generate(site, generator, index, update) => {
                 self.stack.push(Frame::Update(update));
-                self.stack.push(Frame::Call(Call::Generated(site, index)));
+                self.stack.push(Frame::Generate(site, index));
                 Ok(self.demand_from(site, generator, "generator demanded here"))
             },
             heap::Demand::Start(thunk, update) => {
@@ -177,104 +168,146 @@ impl Machine<'_> {
 
     fn eval(&mut self, thunk: Thunk) -> Result<Control, Error> {
         let Thunk { site, env } = thunk;
-        let unit = &self.units[site.unit];
-        let expr = &unit[site.expr];
-        let child = |id| thunk.child(id);
-        Ok(match &expr.kind {
-            ExprKind::Null => Return(Data::Null),
-            ExprKind::Boolean(value) => Return(Data::Boolean(*value)),
-            ExprKind::Integer => Return(
-                self.heap
-                    .computed_number(Number::literal(unit.text(&expr.range))),
-            ),
-            ExprKind::String(value) => Return(Data::String(value.clone())),
-            ExprKind::Reference(id) => {
-                let value = self.heap.lookup(env, unit.binding_position(*id));
+        let bindings = Bindings::new(self.units, site.unit, env);
+        let code = &self.units[site];
+        Ok(match &code.action {
+            Action::Return(form) => {
+                let data = match form {
+                    Form::Null => Data::Null,
+                    Form::Boolean(value) => Data::Boolean(*value),
+                    Form::Integer => {
+                        let digits = self.units[site.unit].text(&code.range);
+                        self.heap.computed_number(Number::literal(digits))
+                    },
+                    Form::String(value) => Data::String(value.clone()),
+                    Form::Function { parameters, body } => Data::Function(Function::Closure {
+                        parameters: parameters.clone(),
+                        body: bindings.site(body.code),
+                        env: bindings.capture(self.heap, body.captures),
+                    }),
+                    Form::Record(fields) => {
+                        let fields = fields
+                            .iter()
+                            .map(|(name, operand)| {
+                                let value = bindings.delay(self.heap, *operand);
+                                (name.clone(), value)
+                            })
+                            .collect();
+                        Data::Record(self.heap.record(fields))
+                    },
+                    Form::List(items) => {
+                        let items = items
+                            .iter()
+                            .map(|&item| bindings.delay(self.heap, item))
+                            .collect();
+                        Data::List(self.heap.list(items))
+                    },
+                    Form::Arcanum(operand) => {
+                        let payload = bindings.delay(self.heap, *operand);
+                        Data::Arcanum(self.heap.arcanum(payload))
+                    },
+                };
+                Return(data)
+            },
+            Action::Force(local) => {
+                let value = self.heap.value(self.heap.binding(env, *local));
                 self.demand_from(site, value, "binding demanded here")
             },
-            ExprKind::SourceRef { content_range } => {
-                match self.units.resolve(site, content_range.clone())? {
-                    Target::Native(id) => Return(Data::Function(Function::Native(id))),
-                    Target::File(path) => {
-                        self.stack.push(Frame::Context(site, "referenced here"));
-                        let target = self.units.file(path)?;
-                        Demand(self.heap.root(self.units, target))
-                    },
-                }
+            Action::Load { content } => match self.units.resolve(site, content.clone())? {
+                Target::Native(id) => Return(Data::Function(Function::Native(id))),
+                Target::File(path) => {
+                    self.stack.push(Frame::Context(site, "referenced here"));
+                    let target = self.units.file(path)?;
+                    Demand(self.heap.root(self.units.root(target)))
+                },
             },
-            ExprKind::Lambda { .. } => Return(Data::Function(Function::Closure(
-                thunk.capture(self.units, self.heap),
-            ))),
-            ExprKind::Where { body, definitions } => {
-                let env = self.heap.recursive(self.units, thunk, definitions);
+            Action::LetRec { body, definitions } => Eval(Thunk {
+                site: bindings.site(body.code),
+                env: bindings.recursive(self.heap, definitions, body.captures),
+            }),
+            Action::Eval { first, save, then } => {
+                let saved = bindings.capture(self.heap, *save);
+                self.stack.push(Frame::Continue(site, saved, then.clone()));
                 Eval(Thunk {
+                    site: bindings.site(*first),
                     env,
-                    ..child(*body)
                 })
             },
-            ExprKind::Record(fields) => {
-                let fields = fields
-                    .iter()
-                    .map(|field| {
-                        let value = self.heap.delay(self.units, child(field.value));
-                        (field.name.normalized.clone(), value)
-                    })
-                    .collect();
-                Return(Data::Record(self.heap.record(fields)))
+        })
+    }
+
+    // A static continuation has the first outer value and the saved
+    // locals. Work that needs another value leaves a dynamic frame.
+    fn proceed(
+        &mut self,
+        site: Site,
+        env: Env,
+        then: Continuation,
+        data: Data,
+    ) -> Result<Control, Error> {
+        let eval = |code| {
+            Eval(Thunk {
+                site: Site { code, ..site },
+                env,
+            })
+        };
+        Ok(match then {
+            Continuation::Apply(args) => self.call(Call::Source(site, env, args), data)?,
+            Continuation::Branch { yes, no } => match data {
+                Data::Boolean(test) => eval(if test { yes } else { no }),
+                _ => return Err(self.mismatch(site, "Boolean condition", &data)),
             },
-            ExprKind::List(items) => {
-                let items = items
-                    .iter()
-                    .map(|&id| self.heap.delay(self.units, child(id)))
-                    .collect();
-                Return(Data::List(self.heap.list(items)))
-            },
-            ExprKind::Prefix { op, operand } => {
-                let operand = child(*operand);
-                let frame = match op {
-                    UnaryOp::Arcanum => {
-                        let payload = self.heap.delay(self.units, operand);
-                        return Ok(Return(Data::Arcanum(self.heap.arcanum(payload))));
-                    },
-                    UnaryOp::Negate => Frame::Negate(site),
-                    UnaryOp::Not => Frame::Not(site),
-                    UnaryOp::Decipher => Frame::Decipher(site),
+            Continuation::Select(name) => {
+                let Data::Record(fields) = data else {
+                    return Err(self.mismatch(site, "record", &data));
                 };
-                self.stack.push(frame);
-                Eval(operand)
+                self.select(site, fields, &name)?
             },
-            ExprKind::Binary { op, left, right } => {
-                self.stack.push(Frame::Binary(
-                    site,
-                    *op,
-                    child(*right).capture(self.units, self.heap),
-                ));
-                Eval(child(*left))
+            Continuation::Index(index) => {
+                let Data::List(list) = data else {
+                    return Err(self.mismatch(site, "list", &data));
+                };
+                self.stack.push(Frame::Index(site, list));
+                eval(index)
             },
-            ExprKind::Call { callee, .. } => {
-                self.stack.push(Frame::Call(Call::Source(thunk)));
-                Eval(child(*callee))
+            Continuation::Negate => {
+                let n = self.number(site, data)?.negated();
+                Return(self.heap.computed_number(n))
             },
-            ExprKind::If {
-                condition,
-                consequent,
-                alternative,
-            } => {
+            Continuation::Not => match data {
+                Data::Boolean(value) => Return(Data::Boolean(!value)),
+                _ => return Err(self.mismatch(site, "Boolean operand", &data)),
+            },
+            Continuation::Decipher => match data {
+                Data::Arcanum(value) => {
+                    self.demand_from(site, value.payload(), "payload demanded here")
+                },
+                _ => return Err(self.mismatch(site, "Arcanum", &data)),
+            },
+            Continuation::ShortCircuit { stop_on, right } => {
+                let Data::Boolean(value) = data else {
+                    return Err(self.mismatch(site, "Boolean operand", &data));
+                };
+                if value == stop_on {
+                    return Ok(Return(data));
+                }
+                self.stack.push(Frame::Boolean(site));
+                eval(right)
+            },
+            Continuation::Arithmetic { op, right } => {
+                let left = self.number(site, data)?;
+                self.stack.push(Frame::Arithmetic(site, op, left));
+                eval(right)
+            },
+            Continuation::Order { op, right } => {
+                let left = self.number(site, data)?;
+                self.stack.push(Frame::Order(site, op, left));
+                eval(right)
+            },
+            Continuation::Equal { negate, right } => {
                 self.stack
-                    .push(Frame::Branch(thunk, *consequent, *alternative));
-                Eval(child(*condition))
-            },
-            ExprKind::FieldAccess { record, name } => {
-                self.stack
-                    .push(Frame::Select(site, name.normalized.clone()));
-                Eval(child(*record))
-            },
-            ExprKind::Index { collection, index } => {
-                self.stack.push(Frame::Collection(
-                    site,
-                    child(*index).capture(self.units, self.heap),
-                ));
-                Eval(child(*collection))
+                    .push(Frame::CompareRight(Comparison::new(site, negate), data));
+                eval(right)
             },
         })
     }
@@ -286,41 +319,10 @@ impl Machine<'_> {
                 Return(data)
             },
             Frame::Context(..) => Return(data),
-            Frame::Branch(caller, yes, no) => match data {
-                Data::Boolean(test) => Eval(caller.child(if test { yes } else { no })),
-                _ => return Err(self.mismatch(caller.site, "Boolean condition", &data)),
-            },
-            Frame::Call(call) => self.call(call, data)?,
+            Frame::Continue(site, env, then) => self.proceed(site, env, then, data)?,
+            Frame::Generate(site, index) => self.call(Call::Generated(site, index), data)?,
             Frame::Native(site, step) => self.native(site, step, data)?,
-            Frame::Select(site, name) => {
-                let Data::Record(fields) = data else {
-                    return Err(self.mismatch(site, "record", &data));
-                };
-                self.select(site, fields, &name)?
-            },
-            Frame::Collection(site, index) => {
-                let Data::List(list) = data else {
-                    return Err(self.mismatch(site, "list", &data));
-                };
-                self.stack.push(Frame::Index(site, list));
-                Eval(index)
-            },
             Frame::Index(site, list) => self.index(site, list, data)?,
-            Frame::Negate(site) => {
-                let n = self.number(site, data)?.negated();
-                Return(self.heap.computed_number(n))
-            },
-            Frame::Not(site) => match data {
-                Data::Boolean(value) => Return(Data::Boolean(!value)),
-                _ => return Err(self.mismatch(site, "Boolean operand", &data)),
-            },
-            Frame::Decipher(site) => match data {
-                Data::Arcanum(value) => {
-                    self.demand_from(site, value.payload(), "payload demanded here")
-                },
-                _ => return Err(self.mismatch(site, "Arcanum", &data)),
-            },
-            Frame::Binary(site, op, right) => self.binary(site, op, data, right)?,
             Frame::Boolean(site) => match data {
                 Data::Boolean(_) => Return(data),
                 _ => return Err(self.mismatch(site, "Boolean operand", &data)),
@@ -332,9 +334,14 @@ impl Machine<'_> {
                 })?;
                 Return(self.heap.computed_number(result))
             },
-            Frame::Order(site, compare, left) => {
+            Frame::Order(site, op, left) => {
                 let right = self.number(site, data)?;
-                Return(Data::Boolean(compare(&left, &right)))
+                Return(Data::Boolean(match op {
+                    Order::Less => left < right,
+                    Order::LessEqual => left <= right,
+                    Order::Greater => left > right,
+                    Order::GreaterEqual => left >= right,
+                }))
             },
             Frame::CompareLeft(comparison, right) => {
                 self.stack.push(Frame::CompareRight(comparison, data));
@@ -388,41 +395,6 @@ impl Machine<'_> {
         })?;
         Ok(self.demand_from(site, value, "element selected here"))
     }
-
-    fn binary(
-        &mut self,
-        site: Site,
-        op: BinaryOp,
-        left: Data,
-        right: Thunk,
-    ) -> Result<Control, Error> {
-        use BinaryOp::*;
-
-        let number = |data| self.number(site, data);
-        let frame = match op {
-            And | Or => {
-                let Data::Boolean(value) = left else {
-                    return Err(self.mismatch(site, "Boolean operand", &left));
-                };
-                if matches!((op, value), (And, false) | (Or, true)) {
-                    return Ok(Return(left));
-                }
-                Frame::Boolean(site)
-            },
-            Equal | NotEqual => Frame::CompareRight(Comparison::new(site, op == NotEqual), left),
-            Add => Frame::Arithmetic(site, Arithmetic::Add, number(left)?),
-            Subtract => Frame::Arithmetic(site, Arithmetic::Subtract, number(left)?),
-            Multiply => Frame::Arithmetic(site, Arithmetic::Multiply, number(left)?),
-            Divide => Frame::Arithmetic(site, Arithmetic::Divide, number(left)?),
-            Remainder => Frame::Arithmetic(site, Arithmetic::Remainder, number(left)?),
-            Less => Frame::Order(site, Number::lt, number(left)?),
-            LessEqual => Frame::Order(site, Number::le, number(left)?),
-            Greater => Frame::Order(site, Number::gt, number(left)?),
-            GreaterEqual => Frame::Order(site, Number::ge, number(left)?),
-        };
-        self.stack.push(frame);
-        Ok(Eval(right))
-    }
 }
 
 impl Trace for Control {
@@ -440,9 +412,7 @@ impl Trace for Frame {
         match self {
             // Updates are weak and considered after tracing the stack.
             Self::Update(_) => {},
-            Self::Branch(caller, _, _) => caller.trace(marker),
-            Self::Call(call) => call.trace(marker),
-            Self::Collection(_, thunk) | Self::Binary(_, _, thunk) => thunk.trace(marker),
+            Self::Continue(_, env, _) => env.trace(marker),
             Self::Native(_, step) => step.trace(marker),
             Self::Index(_, list) => list.trace(marker),
             Self::CompareLeft(comparison, right) => {
@@ -453,12 +423,7 @@ impl Trace for Frame {
                 comparison.trace(marker);
                 left.trace(marker);
             },
-            Self::Context(_, _)
-            | Self::Select(_, _)
-            | Self::Negate(_)
-            | Self::Not(_)
-            | Self::Decipher(_)
-            | Self::Boolean(_) => {},
+            Self::Context(_, _) | Self::Generate(_, _) | Self::Boolean(_) => {},
             Self::Arithmetic(_, _, n) | Self::Order(_, _, n) => n.trace(marker),
         }
     }

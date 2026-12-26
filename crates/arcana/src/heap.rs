@@ -8,7 +8,7 @@ mod table;
 pub use collect::CollectionPolicy;
 pub(crate) use collect::{Marker, Trace};
 use scope::Scope;
-pub(crate) use scope::{Bindings, Env, Thunk};
+pub(crate) use scope::{Env, Thunk};
 use table::Table;
 
 use std::collections::HashMap;
@@ -17,7 +17,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::units::{Site, UnitId, Units};
+use crate::units::{Site, UnitId};
 use crate::value::Data;
 use crate::{Arcanum, Error, Identity, List, Number, Record, Statistics};
 
@@ -26,7 +26,7 @@ pub(crate) struct Owner(u64);
 
 /// Lexical bindings always point to cells. A generator index can be
 /// selected and demanded but cannot enter a scope directly.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub(crate) struct CellId(usize);
 
 /// An opaque handle to a computation in one [`crate::Evaluation`].
@@ -141,6 +141,7 @@ pub(crate) struct Heap {
     cells: Table<Cell>,
     generators: Table<Generated>,
     scopes: Table<Scope>,
+    pool: scope::Pool,
     roots: HashMap<UnitId, Value>,
     next_identity: u64,
     next_collection: u64,
@@ -161,6 +162,7 @@ impl Heap {
             cells: Table::new(),
             generators: Table::new(),
             scopes: Table::new(),
+            pool: scope::Pool::default(),
             roots: HashMap::new(),
             next_identity: 0,
             next_collection: 0,
@@ -232,8 +234,16 @@ impl Heap {
         }
     }
 
-    fn suspend(&mut self, thunk: Thunk) -> CellId {
+    pub fn suspend(&mut self, thunk: Thunk) -> CellId {
         self.cell(thunk.site, State::Suspended(Task::Expression(thunk.env)))
+    }
+
+    /// Finish a recursive group within the transition that reserved it.
+    pub fn set_environment(&mut self, cell: CellId, env: Env) {
+        let State::Suspended(Task::Expression(slot)) = &mut self.cells[cell.0].state else {
+            unreachable!("only a fresh suspension can receive its environment")
+        };
+        *slot = env;
     }
 
     pub fn ready(&mut self, site: Site, value: Data) -> CellId {
@@ -355,12 +365,13 @@ impl Heap {
 
     /// Register a unit's root before its first demand. A back edge can
     /// reach the same computation while its first demand is in progress.
-    pub fn root(&mut self, units: &Units, unit: UnitId) -> Value {
+    pub fn root(&mut self, site: Site) -> Value {
+        let unit = site.unit;
         if let Some(&root) = self.roots.get(&unit) {
             return root;
         }
         let cell = self.suspend(Thunk {
-            site: units.root(unit),
+            site,
             env: Env::default(),
         });
         let root = self.value(cell);

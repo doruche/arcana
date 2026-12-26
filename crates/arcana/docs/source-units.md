@@ -1,6 +1,6 @@
 # Loading and sharing source units
 
-An [evaluation](evaluation.md) holds a table of checked units and a heap.
+An [evaluation](evaluation.md) holds a table of compiled units and a heap.
 All entry points check the entire entry before returning an evaluation.
 Other source units enter the table when evaluation reaches a file reference.
 [Language rules](../../../reference/source-units.md)
@@ -62,7 +62,7 @@ Each layer remembers results under its own keys.
 | --- | --- | --- |
 | Projects | Directory, declaring manifest or declared target path | Boundary, declarations or dependency root, including failures |
 | Resolver | Requested file path spelling | Canonical path or lookup error |
-| Unit table | Canonical file path | Checked `UnitId` or a read, decoding or frontend error |
+| Unit table | Canonical file path | Compiled `UnitId` or a read, decoding or frontend error |
 | Heap | `UnitId` | Shared root handle |
 
 The resolver uses `OsString` to preserve spelling differences.
@@ -71,7 +71,7 @@ a successful request for `a`.
 The resolver checks the requested path before canonicalizing it.
 A failed lookup reserves no canonical target.
 
-Two routes to the same canonical file share one checked unit.
+Two routes to the same canonical file share one compiled unit.
 They can include dependency aliases, file references and symbolic links.
 Hard links with distinct canonical paths have separate entries and can
 have different origins.
@@ -80,11 +80,20 @@ A spelling first requested later can see a changed filesystem.
 
 ## Entering a unit
 
-The [unit table](../src/units.rs) pairs each checked IR unit with its
-origin and assigns it a `UnitId`.
-A `Site` combines this ID with a unit-local expression ID.
-When a function demands an argument, its site can lead back to the
-caller's unit and dependency environment.
+The [unit table](../src/units.rs) assigns each compiled unit a `UnitId`.
+Registration parses and checks the source, then
+[lowers](../../arcana-computation/docs/lowering.md) the result.
+The table retains the origin and Computation IR, including the source buffer.
+The syntax tree and Bound IR tables can be dropped.
+
+A `Site` combines the unit ID with a unit-local `CodeId`.
+The entry's range locates the expression in the original source.
+A closure runs its body in the defining unit.
+A deferred argument keeps its caller's site, so demanding it can lead back
+to the caller's source and dependency environment.
+Forwarding a local as an operand preserves the existing cell's site.
+An alias introduced by `where` gets its own cell at the right-hand side.
+[Origin and context tests](../tests/units/context.rs)
 
 The [heap](../src/heap.rs) registers each root before demanding it,
 including the entry.

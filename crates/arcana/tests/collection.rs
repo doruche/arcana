@@ -280,11 +280,12 @@ fn wide_argument_lists_account_for_storage_even_when_all_arguments_alias() {
 }
 
 #[test]
-fn a_single_capture_does_not_retain_the_previous_argument_chain() {
-    for result in ["|| i", "[i + 1]"] {
+fn capturing_some_bindings_does_not_retain_the_previous_argument_chain() {
+    for result in ["|| i", "[i + 1]", "|| i + k", "[i + k]"] {
         let mut eval = evaluate(format!(
             "go(20000, null) where {{
                 go = |i, previous| if i == 0 then previous else go(i - 1, {result}),
+                k = 1,
             }}"
         ))
         .unwrap();
@@ -295,11 +296,64 @@ fn a_single_capture_does_not_retain_the_previous_argument_chain() {
         assert!(stats.peak_objects < 10000, "{result}: {stats:?}");
         check_accounting(&eval);
         match view {
-            View::Function => assert_eq!(result, "|| i"),
+            View::Function => assert!(result.starts_with("||")),
             View::List(xs) => assert!(matches!(
                 eval.observe(xs.get(0).unwrap()), Ok(View::Number(n)) if n.as_i64() == Some(2)
             )),
             other => panic!("unexpected result {other:?}"),
         }
+    }
+}
+
+#[test]
+fn waiting_for_a_condition_or_callee_releases_a_consumed_local_list() {
+    for (pending, done) in [
+        ("if go(i-1) then true else false", "true"),
+        ("go(i-1)()", "|| done"),
+        ("go(i-1)(k)", "|x| if x == 1 then done else null"),
+    ] {
+        // Demand all members before recursing. Keeping xs while waiting for
+        // the first input would retain at least 64 * 256 element cells.
+        let source = format!(
+            "go(64) where {{
+                go = |i| if i == 0 then done else
+                    (if xs == xs then {pending} else null
+                        where {{ xs = <core/list.arc>.range(0, 256) }}),
+                done = {done}, k = 1,
+            }}"
+        );
+        let mut eval = evaluate_with(source, ".", Projects::default()).unwrap();
+        let result = eval.observe(eval.root()).unwrap();
+        match result {
+            View::Function => assert_ne!(done, "true"),
+            View::Boolean(true) => assert_eq!(done, "true"),
+            other => panic!("unexpected result {other:?}"),
+        }
+        eval.collect_garbage();
+        let stats = eval.statistics();
+        assert!(stats.peak_stack_depth >= 64);
+        assert!(stats.cells_allocated > 64 * 256);
+        assert!(stats.peak_objects < 10_000, "{pending}: {stats:?}");
+        assert_eq!(stats.heap.generators, 0);
+        check_accounting(&eval);
+    }
+}
+
+#[test]
+fn entering_nested_bodies_drops_bindings_used_only_by_definitions() {
+    // Unused cycles can span multiple scopes. Only x is needed once
+    // the definitions have been connected.
+    for group in [
+        " where { a = [b, x], b = a }",
+        " where { a = [b, x] } where { b = c, c = b }",
+    ] {
+        let source = format!("x{} where {{ x = 42 }}", group.repeat(10_000));
+        let mut eval = evaluate(source).unwrap();
+        assert!(matches!(eval.observe(eval.root()), Ok(View::Number(n)) if n.as_i64() == Some(42)));
+        eval.collect_garbage();
+        let stats = eval.statistics();
+        assert!(stats.peak_objects < 10_000, "{group}: {stats:?}");
+        assert_eq!(stats.heap.total(), 1);
+        check_accounting(&eval);
     }
 }

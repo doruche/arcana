@@ -33,6 +33,8 @@ fn token(eval: &mut Evaluation, value: Value) -> Arcanum {
 fn temporary_operands_survive_while_only_the_machine_can_reach_them() {
     for source in [
         "(|x| || x)(42)() == 42",
+        // The closure reads every parameter out of order. Two positions alias.
+        "(|x,y,z| || [z,x,y])(a,a,b)() == [b,a,a] where { a = arcanum 1, b = arcanum 1 }",
         // The caller's environment is needed after the callee or condition returns.
         "(|x| make()(x))(42) == 42 where { make = || |y| y }",
         "(|x| if (|b| b)(true) then x else 0)(42) == 42",
@@ -68,6 +70,30 @@ fn temporary_operands_survive_while_only_the_machine_can_reach_them() {
             assert!(
                 matches!(result, Ok(View::Boolean(true))),
                 "{source}: {result:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn overlapping_captures_keep_each_input_and_share_the_common_one() {
+    let source = "(|x,y,z| [[y,x], [z,y]])(arcanum 1, arcanum 2, arcanum 3)";
+    for policy in [Disabled, Stress] {
+        let mut eval = entry(source, policy);
+        let root = eval.root();
+        let [left, right] = members(&mut eval, root);
+        // Only the two delayed lists retain the arguments. Neither list
+        // covers all three, and each reads its inputs in reverse order.
+        eval.collect_garbage();
+        let [z, y] = members(&mut eval, right);
+        let shared = token(&mut eval, y);
+        eval.collect_garbage();
+        let [again, x] = members(&mut eval, left);
+        assert_eq!(token(&mut eval, again).identity(), shared.identity());
+        for (item, expected) in [(x, 1), (y, 2), (z, 3)] {
+            let payload = token(&mut eval, item).payload();
+            assert!(
+                matches!(eval.observe(payload), Ok(View::Number(n)) if n.as_i64() == Some(expected))
             );
         }
     }
@@ -151,6 +177,97 @@ fn cached_unit_roots_keep_identity_and_the_right_failure_suffix() {
     }
     eval.collect_garbage();
     assert_eq!(token(&mut eval, last).identity(), id);
+}
+
+#[test]
+fn wide_cross_unit_calls_share_arguments_and_keep_results_distinct() {
+    const N: usize = 32;
+    let dir = tempdir().unwrap();
+    let names = (0..N).map(|i| format!("x{i}")).collect::<Vec<_>>();
+    let definitions = (0..N)
+        .map(|i| format!("x{i} = arcanum {i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let forward = names.join(",");
+    let reverse = names.into_iter().rev().collect::<Vec<_>>().join(",");
+    // Matching local numbers can refer to different names in each unit.
+    // Two calls pass the same cells in order, one passes them in reverse.
+    let main = dir.path().join("main");
+    fs::write(
+        &main,
+        format!(
+            "[[{forward}], <./f>({forward}), <./f>({reverse}), <./f>({forward})]
+             where {{ {definitions} }}"
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("f"),
+        format!("|{reverse}| arcanum [{forward}]"),
+    )
+    .unwrap();
+
+    for policy in [Disabled, Stress] {
+        let mut eval = load(&main).unwrap();
+        eval.set_collection_policy(policy);
+        let root = eval.root();
+        let [original, first, flipped, again] = members(&mut eval, root);
+        let [a, b, c] = [first, flipped, again].map(|v| token(&mut eval, v));
+        assert_ne!(a.identity(), c.identity());
+        eval.collect_garbage();
+        let [xs, ys, zs, ws] =
+            [original, a.payload(), b.payload(), c.payload()].map(|v| members::<N>(&mut eval, v));
+        for i in 0..N {
+            let expected = token(&mut eval, xs[i]).identity();
+            for item in [ys[N - 1 - i], zs[i], ws[N - 1 - i]] {
+                let origin = eval.origin(item).unwrap();
+                assert!(origin.path().unwrap().ends_with("main"));
+                assert_eq!(origin.range(), eval.origin(xs[i]).unwrap().range());
+                assert_eq!(token(&mut eval, item).identity(), expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn retry_needs_the_original_inputs_even_after_the_continuation_has_used_them() {
+    for source in [
+        "(|flag| [if flag then 42 else 0, [false]])(true)",
+        "(|x| [x + 2, [1]])(40)",
+    ] {
+        let mut normal = entry(source, Disabled);
+        let root = normal.root();
+        let [answer, _] = members(&mut normal, root);
+        let mut remaining = usize::MAX;
+        normal
+            .observe_with_budget(answer, &mut remaining)
+            .unwrap()
+            .unwrap();
+        let cost = usize::MAX - remaining;
+
+        for limit in 0..cost {
+            let mut eval = entry(source, Stress);
+            let root = eval.root();
+            let [answer, sibling] = members(&mut eval, root);
+            let mut budget = limit;
+            assert!(
+                eval.observe_with_budget(answer, &mut budget)
+                    .unwrap()
+                    .is_none()
+            );
+
+            // After the branch or addition has read its first input,
+            // only the restartable task may still need that cell.
+            // Let another observation reuse any prematurely freed slot.
+            eval.set_collection_policy(Disabled);
+            let [_] = members(&mut eval, sibling);
+            eval.collect_garbage();
+            assert!(
+                matches!(eval.observe(answer), Ok(View::Number(n)) if n.as_i64() == Some(42)),
+                "{source}, budget {limit}"
+            );
+        }
+    }
 }
 
 #[test]

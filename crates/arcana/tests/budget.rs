@@ -39,6 +39,46 @@ fn every_interruption_point_allows_retry_with_lexical_scope_and_sharing_intact()
 }
 
 #[test]
+fn the_first_uninterrupted_demand_identifies_a_cycle_of_aliases() {
+    let source = "[a, b] where { a = b, b = a }";
+    for limit in 0..100 {
+        let mut eval = evaluate(source).unwrap();
+        eval.set_collection_policy(arcana::CollectionPolicy::Stress);
+        let View::List(items) = eval.observe(eval.root()).unwrap() else {
+            panic!()
+        };
+        let [a, b] = [0, 1].map(|i| items.get(i).unwrap());
+        let [a_rhs, b_rhs] = [a, b].map(|v| eval.origin(v).unwrap().range());
+        assert_eq!(&source[a_rhs.clone()], "b");
+        assert_eq!(&source[b_rhs.clone()], "a");
+
+        // Switching to b after cancellation must find both definitions
+        // suspended. Once either demand reaches the cycle, both save it.
+        let mut steps = limit;
+        let attempt = eval.observe_with_budget(a, &mut steps);
+        let cause = match &attempt {
+            Ok(None) => b_rhs,
+            Err(error) => {
+                assert_eq!(error.kind(), ErrorKind::CyclicDemand);
+                assert_eq!(error.diagnostics()[0].range, a_rhs);
+                a_rhs
+            },
+            Ok(Some(_)) => panic!("the cycle cannot produce a value"),
+        };
+        eval.collect_garbage();
+        for value in [b, a] {
+            let error = eval.observe(value).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::CyclicDemand);
+            assert_eq!(error.diagnostics()[0].range, cause);
+        }
+        if attempt.is_err() {
+            return;
+        }
+    }
+    panic!("cycle never detected");
+}
+
+#[test]
 fn interrupted_demand_does_not_poison_a_real_error_or_other_observations() {
     let mut eval = evaluate(
         "{ loop: f(), bad: x, ok: false } where {
@@ -173,4 +213,64 @@ fn interruption_during_rapid_growth_allows_an_unlimited_retry() {
             assert!(matches!(view, View::Number(n) if n.numerator().bits() == (1 << 17) + 1));
         }
     }
+}
+
+#[test]
+fn one_delayed_element_can_require_a_wide_environment() {
+    let names: Vec<_> = (0..2048).map(|i| format!("x{i}")).collect();
+    let definitions: String = names.iter().map(|x| format!("{x} = 1,")).collect();
+    let mut eval = evaluate(format!(
+        "{{ narrow: [{}] }} where {{ {definitions} }}",
+        names.join(" + ")
+    ))
+    .unwrap();
+    let View::Record(fields) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let narrow = fields.get("narrow").unwrap();
+    let before = eval.statistics();
+    let mut work = 256;
+    assert!(
+        eval.observe_with_budget(narrow, &mut work)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(work, 0);
+    assert_eq!(before.cells_allocated, eval.statistics().cells_allocated);
+    assert_eq!(before.scopes_allocated, eval.statistics().scopes_allocated);
+
+    eval.collect_garbage();
+    let View::List(list) = eval.observe(narrow).unwrap() else {
+        panic!()
+    };
+    assert_eq!(list.len(), 1);
+    eval.collect_garbage();
+    assert!(matches!(
+        eval.observe(list.get(0).unwrap()), Ok(View::Number(n)) if n.as_i64() == Some(2048)
+    ));
+}
+
+#[test]
+fn resuming_a_call_checks_the_work_to_delay_its_arguments() {
+    // Each of two arguments captures the same 1,024 bindings. The union
+    // fits the budget, but preparing those arguments would exceed it.
+    let names: Vec<_> = (0..1024).map(|i| format!("x{i}")).collect();
+    let definitions: String = names.iter().map(|x| format!("{x} = 1 / 0,")).collect();
+    let reads = names.join(",");
+    let input = format!("{{ call: (|x, y| 42)([{reads}], [{reads}]) }} where {{ {definitions} }}");
+    let mut eval = evaluate(input).unwrap();
+    eval.set_collection_policy(arcana::CollectionPolicy::Stress);
+    let View::Record(root) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let call = root.get("call").unwrap();
+    let before = eval.statistics();
+    let mut work = 300;
+    assert!(eval.observe_with_budget(call, &mut work).unwrap().is_none());
+    assert_eq!(work, 0);
+    let after = eval.statistics();
+    assert!(after.steps >= before.steps + 3);
+    assert_eq!(after.cells_allocated, before.cells_allocated);
+    eval.collect_garbage();
+    assert!(matches!(eval.observe(call), Ok(View::Number(n)) if n.as_i64() == Some(42)));
 }

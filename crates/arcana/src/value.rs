@@ -6,10 +6,12 @@ use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use arcana_computation::Local;
 use arcana_resolver::Native;
 use arcana_semantics::normalize_name;
 
-use crate::heap::{CollectionId, Marker, Owner, Thunk, Trace};
+use crate::heap::{CollectionId, Env, Marker, Owner, Trace};
+use crate::units::Site;
 use crate::{List, Number, Value};
 
 #[cfg(test)]
@@ -17,9 +19,13 @@ mod tests;
 
 /// Native unit identities are already values. They need neither a synthetic
 /// IR site nor a closure environment.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum Function {
-    Closure(Thunk),
+    Closure {
+        parameters: Arc<[Local]>,
+        body: Site,
+        env: Env,
+    },
     Native(Native),
 }
 
@@ -249,7 +255,7 @@ impl Trace for Data {
         match self {
             Self::Record(record) => record.trace(marker),
             Self::List(list) => list.trace(marker),
-            Self::Function(Function::Closure(thunk)) => thunk.trace(marker),
+            Self::Function(Function::Closure { env, .. }) => env.trace(marker),
             Self::Arcanum(a) => a.payload.trace(marker),
             Self::String(s) => marker.scalar(s, s.len()),
             Self::Number(n) => n.trace(marker),

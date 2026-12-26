@@ -2,17 +2,10 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::sync::Arc;
 
+use arcana_computation::Arithmetic;
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{Signed, ToPrimitive, Zero};
-
-pub(crate) enum Arithmetic {
-    Add,
-    Subtract,
-    Multiply,
-    Divide,
-    Remainder,
-}
 
 /// An exact rational. Display uses a decimal integer or a reduced fraction.
 /// Use [`Self::numerator`] and [`Self::denominator`] for the exact components.

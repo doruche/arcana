@@ -6,8 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+arcana-computation.workspace = true
 arcana-diagnostics.workspace = true
-arcana-ir.workspace = true
 arcana-parser.workspace = true
 arcana-resolver.workspace = true
 arcana-semantics.workspace = true

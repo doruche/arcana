@@ -12,7 +12,7 @@ pub struct Statistics {
     pub peak_stack_depth: usize,
     /// Cells allocated, including roots and materialized generated elements.
     pub cells_allocated: u64,
-    /// Nonempty lexical environments allocated for calls and definitions.
+    /// Scope slots allocated for calls, recursive groups and captured bindings.
     pub scopes_allocated: u64,
     /// List generators allocated, independently of their logical lengths.
     pub generators_allocated: u64,

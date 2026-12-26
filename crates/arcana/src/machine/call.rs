@@ -1,24 +1,25 @@
 //! Both source calls and generated elements check arity before preparing
 //! any arguments. The callee chooses which of the handles to demand.
 
-use arcana_ir::{ExprId, ExprKind};
+use std::sync::Arc;
+
+use arcana_computation::Operand;
 
 use super::{
-    Control, Data, Error, ErrorKind, Eval, Frame, Function, Heap, Machine, Marker, Number, Site,
-    Thunk, Trace, Units, Value,
+    Bindings, Control, Data, Env, Error, ErrorKind, Eval, Frame, Function, Heap, Machine, Number,
+    Site, Thunk, Units, Value,
 };
-use crate::heap::{Bindings, CellId};
+use crate::heap::CellId;
 
 pub(super) enum Call {
-    Source(Thunk),
+    Source(Site, Env, Arc<[Operand]>),
     Generated(Site, usize),
 }
 
 impl Call {
     pub(super) fn site(&self) -> Site {
         match self {
-            Self::Source(thunk) => thunk.site,
-            Self::Generated(site, _) => *site,
+            Self::Source(site, ..) | Self::Generated(site, _) => *site,
         }
     }
 
@@ -30,30 +31,24 @@ impl Call {
         heap: &'a mut Heap,
         expected: usize,
     ) -> Result<impl FnMut(usize) -> CellId + 'a, Error> {
-        enum Arguments<'a> {
-            Source(Thunk, &'a [ExprId]),
-            Index(usize),
-        }
-        let site = self.site();
-        let (count, arguments) = match self {
-            Self::Source(caller) => {
-                let ExprKind::Call { arguments, .. } = &units[site].kind else {
-                    unreachable!("call frame points to a call")
-                };
-                (arguments.len(), Arguments::Source(caller, arguments))
-            },
-            Self::Generated(_, index) => (1, Arguments::Index(index)),
+        let count = match &self {
+            Self::Source(_, _, arguments) => arguments.len(),
+            Self::Generated(..) => 1,
         };
         if count != expected {
             return Err(units.error(
-                site,
+                self.site(),
                 ErrorKind::ArityMismatch,
                 format!("argument count mismatch (expected {expected}, got {count})"),
             ));
         }
-        Ok(move |i| match arguments {
-            Arguments::Source(caller, exprs) => heap.delay_cell(units, caller.child(exprs[i])),
-            Arguments::Index(index) => heap.ready(site, Data::Number(Number::natural(index))),
+        Ok(move |i| match &self {
+            Self::Source(site, env, operands) => {
+                Bindings::new(units, site.unit, *env).operand(heap, operands[i])
+            },
+            Self::Generated(site, index) => {
+                heap.ready(*site, Data::Number(Number::natural(*index)))
+            },
         })
     }
 }
@@ -63,22 +58,20 @@ impl Machine<'_> {
         let site = call.site();
         match callee {
             Data::Function(Function::Native(id)) => self.start_native(call, id),
-            Data::Function(Function::Closure(closure)) => {
-                let ExprKind::Lambda { parameters, body } = &self.units[closure.site].kind else {
-                    unreachable!("closure points to a lambda")
-                };
-                let n = parameters.len();
-                let arguments = call.arguments(self.units, self.heap, n)?;
-                let bindings = Bindings::new((0..n).map(arguments));
-                let env = self.heap.extend(closure, bindings);
-                if site.unit != closure.site.unit {
+            Data::Function(Function::Closure {
+                parameters,
+                body,
+                env,
+            }) => {
+                let arguments = call.arguments(self.units, self.heap, parameters.len())?;
+                let cells = (0..parameters.len()).map(arguments);
+                let bindings = parameters.iter().copied().zip(cells).collect();
+                let env = self.heap.extend(env, bindings);
+                if site.unit != body.unit {
                     self.stack
                         .push(Frame::Context(site, "function called here"));
                 }
-                Ok(Eval(Thunk {
-                    env,
-                    ..closure.child(*body)
-                }))
+                Ok(Eval(Thunk { site: body, env }))
             },
             _ => Err(self.mismatch(site, "function", &callee)),
         }
@@ -91,14 +84,5 @@ impl Machine<'_> {
         let arguments = call.arguments(self.units, self.heap, N)?;
         let cells = std::array::from_fn(arguments);
         Ok(cells.map(|cell| self.heap.value(cell)))
-    }
-}
-
-impl Trace for Call {
-    fn trace(&self, marker: &mut Marker) {
-        match self {
-            Self::Source(caller) => caller.trace(marker),
-            Self::Generated(_, _) => {},
-        }
     }
 }

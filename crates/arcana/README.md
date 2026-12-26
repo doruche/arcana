@@ -4,7 +4,7 @@ Use `evaluate(source)` for UTF-8 text in memory or `load(path)` for files
 with explicit file references.
 Supply named dependencies with `evaluate_with(source, directory, dependencies)`
 or `load_with(path, dependencies)`.
-Each checks the entire entry and returns an independent `Evaluation`.
+Each checks and compiles the entire entry into an independent `Evaluation`.
 Observe its root to learn the outer kind, then choose which members to read.
 
 ```rust
@@ -105,6 +105,7 @@ An observation can diverge.
 For optional work such as a diagnostic preview, use `observe_with_budget`
 to limit interpreter work and retry unfinished computations later.
 Large operations can consume multiple budget units in one step.
+Even one deferred member can need a large set of captured bindings.
 A step can still perform expensive arithmetic or file I/O.
 Automatic garbage collection reclaims unreachable computations.
 All returned handles remain valid in the same evaluation.
