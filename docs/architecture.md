@@ -66,8 +66,10 @@ A consumer that follows lexical links also needs to account for recursion.
 
 [Lowering](../crates/arcana-computation/docs/lowering.md) turns a bound unit
 into [code for one unit](../crates/arcana-computation/README.md).
-It decides where to demand a value, where to reuse or delay a computation
-and which lexical bindings to save.
+The compiler emits the decisions to demand a value, forward a handle or
+delay a computation.
+An [analysis of the emitted code](../crates/arcana-computation/src/inputs.rs)
+derives which lexical bindings to save.
 The AST and both IRs share the original source buffer.
 After lowering, the evaluator can drop the AST and the bound tables.
 

@@ -1,12 +1,11 @@
-//! Visit declarations before their uses, emit code after its children.
-//! Never follow a reference to a definition while lowering.
+//! Schedule code for the surviving expressions. Each pending job knows
+//! which checked occurrence supplies the operation and its source site.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use arcana_ir::{self as bound, BinaryOp, BindingId, BindingKind, ExprId, ExprKind, UnaryOp};
 
-use super::captures;
 use super::{
     Action, Arguments, Arithmetic, Capture, CodeId, Computation, Continuation, Form, Local,
     Operand, Order, SiteId, SourceSite, Template, Unit,
@@ -19,65 +18,32 @@ pub fn lower(input: &bound::Unit) -> Unit {
         input,
         sites: Vec::new(),
         locals: HashMap::new(),
-        uses: captures::Builder::new(input.expressions().len() + input.bindings().len()),
-        pending: HashMap::new(),
-        code: Vec::new(),
+        pending: VecDeque::new(),
+        next: 0,
     };
-    let mut stack = vec![Visit::Enter(input.root())];
-    while let Some(visit) = stack.pop() {
-        match visit {
-            Visit::Enter(origin) => {
-                let operation = select(input, origin);
-                stack.push(Visit::Exit {
-                    origin,
-                    operation,
-                    start: compiler.uses.position(),
-                });
-                let first = stack.len();
-                compiler.enter(operation, |child| stack.push(Visit::Enter(child)));
-                stack[first..].reverse();
-            },
-            Visit::Exit {
-                origin,
-                operation,
-                start,
-            } => {
-                let captures = compiler.uses.plan(start);
-                let action = compiler.action(operation, captures);
-                compiler.pending.insert(
-                    origin,
-                    Pending {
-                        operation,
-                        action,
-                        captures,
-                        end: compiler.uses.position(),
-                    },
-                );
-            },
-        }
-    }
+    let mut code = Vec::new();
     let root = compiler.delay(input.root());
-    debug_assert!(compiler.pending.is_empty());
-    Unit {
-        source: input.source().clone(),
-        root,
-        code: compiler.code,
-        sites: compiler.sites,
-        uses: compiler.uses.finish(),
+    while let Some((operation, site)) = compiler.pending.pop_front() {
+        let action = compiler.action(operation);
+        code.push(Computation {
+            site,
+            action,
+            template_captures: 0,
+        });
     }
+    Unit::from_code(input.source().clone(), root, code, compiler.sites)
 }
 
-enum Visit {
-    Enter(ExprId),
-    Exit {
-        origin: ExprId,
-        operation: ExprId,
-        start: usize,
-    },
+struct Compiler<'a> {
+    input: &'a bound::Unit,
+    sites: Vec<SourceSite>,
+    locals: HashMap<BindingId, Local>,
+    pending: VecDeque<(ExprId, SiteId)>,
+    next: usize,
 }
 
-// The entire source has already been checked. Select before indexing
-// lexical reads so every enclosing projection sees the surviving uses.
+// Both arms are statically checked. Follow only tests that need no demand.
+// The original occurrence still decides forwarding and the handle's origin.
 fn select(input: &bound::Unit, mut id: ExprId) -> ExprId {
     while let ExprKind::If {
         condition,
@@ -91,24 +57,6 @@ fn select(input: &bound::Unit, mut id: ExprId) -> ExprId {
     id
 }
 
-// A reference can become either a force or a reused operand. Wait for
-// the enclosing operation to decide before giving it a code ID.
-struct Pending {
-    operation: ExprId,
-    action: Action,
-    captures: Capture,
-    end: usize,
-}
-
-struct Compiler<'a> {
-    input: &'a bound::Unit,
-    sites: Vec<SourceSite>,
-    locals: HashMap<BindingId, Local>,
-    uses: captures::Builder,
-    pending: HashMap<ExprId, Pending>,
-    code: Vec<Computation>,
-}
-
 fn definition(unit: &bound::Unit, id: BindingId) -> ExprId {
     let BindingKind::Definition { value } = unit[id].kind else {
         unreachable!("where introduces definitions")
@@ -117,54 +65,10 @@ fn definition(unit: &bound::Unit, id: BindingId) -> ExprId {
 }
 
 impl Compiler<'_> {
-    fn enter(&mut self, id: ExprId, mut child: impl FnMut(ExprId)) {
-        use ExprKind::*;
-
-        let unit = self.input;
-        match &unit[id].kind {
-            Null | Boolean(_) | Integer | String(_) | SourceRef { .. } => {},
-            Reference(id) => self.uses.read(self.locals[id]),
-            Lambda { parameters, body } => {
-                for &id in parameters {
-                    self.locals.insert(id, self.uses.declare());
-                }
-                child(*body);
-            },
-            Where { definitions, body } => {
-                for &id in definitions {
-                    self.locals.insert(id, self.uses.declare());
-                }
-                child(*body);
-                for &id in definitions {
-                    child(definition(unit, id));
-                }
-            },
-            List(items) => items.iter().copied().for_each(child),
-            Record(fields) => fields.iter().for_each(|field| child(field.value)),
-            Prefix { operand, .. } => child(*operand),
-            FieldAccess { record, .. } => child(*record),
-            Binary { left, right, .. } => {
-                child(*left);
-                child(*right);
-            },
-            Index { collection, index } => {
-                child(*collection);
-                child(*index);
-            },
-            Call { callee, arguments } => {
-                child(*callee);
-                arguments.iter().copied().for_each(child);
-            },
-            If {
-                condition,
-                consequent,
-                alternative,
-            } => {
-                child(*condition);
-                child(*consequent);
-                child(*alternative);
-            },
-        }
+    fn declare(&mut self, id: BindingId) -> Local {
+        let local = Local(self.locals.len());
+        self.locals.insert(id, local);
+        local
     }
 
     fn site(&mut self, id: ExprId) -> SiteId {
@@ -176,60 +80,45 @@ impl Compiler<'_> {
         site
     }
 
+    // Queue order determines code IDs only. A child can run first.
+    fn schedule(&mut self, operation: ExprId, site: SiteId) -> CodeId {
+        let id = CodeId(self.next);
+        self.next += 1;
+        self.pending.push_back((operation, site));
+        id
+    }
+
     fn emit(&mut self, id: ExprId) -> CodeId {
-        let Pending {
-            operation, action, ..
-        } = self.pending.remove(&id).expect("lowered child");
+        let operation = select(self.input, id);
         let site = self.site(operation);
-        let code = CodeId(self.code.len());
-        self.code.push(Computation {
-            site,
-            template_captures: captures::templates(&action),
-            action,
-        });
-        code
+        self.schedule(operation, site)
     }
 
     fn delay(&mut self, id: ExprId) -> Template {
-        let Pending {
-            operation,
-            captures,
-            ..
-        } = self.pending[&id];
-        let code = self.emit(id);
-        let origin = if operation == id {
-            self.code[code.0].site
+        let origin = self.site(id);
+        let operation = select(self.input, id);
+        let site = if operation == id {
+            origin
         } else {
-            self.site(id)
+            self.site(operation)
         };
+        let code = self.schedule(operation, site);
         Template {
             origin,
             code,
-            captures,
+            captures: Capture::EMPTY,
         }
     }
 
     fn operand(&mut self, id: ExprId) -> Operand {
-        // Forward only a bare reference in the original operand position.
         if let ExprKind::Reference(binding) = self.input[id].kind {
-            self.pending.remove(&id);
             Operand::Reuse(self.locals[&binding])
         } else {
             Operand::Delay(self.delay(id))
         }
     }
 
-    fn eval(&mut self, first: ExprId, then: Continuation) -> Action {
-        // Only reads after the first input can belong to the continuation.
-        let save = self.uses.plan(self.pending[&first].end);
-        Action::Eval {
-            first: self.emit(first),
-            save,
-            then,
-        }
-    }
-
-    fn action(&mut self, id: ExprId, captures: Capture) -> Action {
+    fn action(&mut self, id: ExprId) -> Action {
         use Action::Return;
         use ExprKind::*;
 
@@ -253,52 +142,70 @@ impl Compiler<'_> {
                     .collect(),
             )),
             Lambda { parameters, body } => {
-                // Only the locals free in the whole lambda are captured.
+                let parameters = parameters.iter().map(|&id| self.declare(id)).collect();
                 Return(Form::Function(Arc::new(super::Lambda {
-                    parameters: parameters.iter().map(|id| self.locals[id]).collect(),
-                    captures,
+                    parameters,
+                    captures: Capture::EMPTY,
                     body: self.emit(*body),
                 })))
             },
-            Where { body, definitions } => Action::LetRec {
-                definitions: definitions
-                    .iter()
-                    .map(|&id| (self.locals[&id], self.delay(definition(input, id))))
-                    .collect(),
-                save: self.pending[body].captures,
-                body: self.emit(*body),
+            Where { body, definitions } => {
+                for &id in definitions {
+                    self.declare(id);
+                }
+                Action::LetRec {
+                    body: self.emit(*body),
+                    definitions: definitions
+                        .iter()
+                        .map(|&id| (self.locals[&id], self.delay(definition(input, id))))
+                        .collect(),
+                    save: Capture::EMPTY,
+                }
             },
             Prefix { op, operand } => match op {
                 UnaryOp::Arcanum => Return(Form::Arcanum(self.operand(*operand))),
-                UnaryOp::Negate => self.eval(*operand, Continuation::Negate),
-                UnaryOp::Not => self.eval(*operand, Continuation::Not),
-                UnaryOp::Decipher => self.eval(*operand, Continuation::Decipher),
+                UnaryOp::Negate => eval(self.emit(*operand), Continuation::Negate),
+                UnaryOp::Not => eval(self.emit(*operand), Continuation::Not),
+                UnaryOp::Decipher => eval(self.emit(*operand), Continuation::Decipher),
             },
-            FieldAccess { record, name } => {
-                self.eval(*record, Continuation::Select(name.normalized.clone()))
-            },
-            Index { collection, index } => {
-                let index = self.emit(*index);
-                self.eval(*collection, Continuation::Index(index))
-            },
-            Binary { op, left, right } => {
-                let right = self.emit(*right);
-                self.eval(*left, binary(*op, right))
-            },
+            FieldAccess { record, name } => eval(
+                self.emit(*record),
+                Continuation::Select(name.normalized.clone()),
+            ),
+            Index { collection, index } => eval(
+                self.emit(*collection),
+                Continuation::Index(self.emit(*index)),
+            ),
+            Binary { op, left, right } => eval(self.emit(*left), binary(*op, self.emit(*right))),
             Call { callee, arguments } => {
-                let args = arguments.iter().map(|&id| self.operand(id)).collect();
-                self.eval(*callee, Continuation::Apply(Arc::new(Arguments::new(args))))
+                let first = self.emit(*callee);
+                let operands = arguments.iter().map(|&id| self.operand(id)).collect();
+                let args = Arguments {
+                    operands,
+                    captures: 0,
+                };
+                eval(first, Continuation::Apply(Arc::new(args)))
             },
             If {
                 condition,
                 consequent,
                 alternative,
-            } => {
-                let yes = self.emit(*consequent);
-                let no = self.emit(*alternative);
-                self.eval(*condition, Continuation::Branch { yes, no })
-            },
+            } => eval(
+                self.emit(*condition),
+                Continuation::Branch {
+                    yes: self.emit(*consequent),
+                    no: self.emit(*alternative),
+                },
+            ),
         }
+    }
+}
+
+fn eval(first: CodeId, then: Continuation) -> Action {
+    Action::Eval {
+        first,
+        save: Capture::EMPTY,
+        then,
     }
 }
 

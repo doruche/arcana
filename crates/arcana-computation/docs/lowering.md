@@ -2,18 +2,21 @@
 
 The [lowering pass](../src/lower.rs) takes the structural tree from
 [Bound IR](../../arcana-ir/README.md).
-It decides which expressions need handles, which results to request first
-and which locals must survive while other code runs.
+It decides which expressions need handles and which results to request
+first.
+The [input analysis](../src/inputs.rs) then derives the locals to save
+from the generated code.
 The [machine](../../arcana/docs/evaluation.md) supplies the runtime handles,
 checks values and records results.
 
 ## Traversal
 
-The pass walks the tree with an explicit stack.
+The compiler queues the root, then emits one action per queued expression.
+An action assigns IDs to the child operations it needs and queues them in
+that order.
 It never follows a reference to a definition.
-Bound IR stores children before parents, but siblings can be interleaved
-and binding IDs can be allocated in any order.
-The traversal uses the child lists in source order.
+Neither the allocation order of the checked tree nor the order of these
+jobs determines when an operation runs.
 
 Before visiting children, choose the operation for this expression.
 For an `if` whose condition is a literal Boolean, follow the selected arm.
@@ -25,13 +28,10 @@ A variable, a call or any other computation used as a condition retains
 the branch and both alternatives.
 
 On entry to a lambda or `where`, allocate a local for every declaration
-before visiting any child.
+before preparing any child.
 References and their targets can now use the same local, including a
 reference to a later definition.
-The body of a `where` comes before its right-hand sides in this walk.
-
-On exit, combine the children into one pending computation.
-The parent decides whether it needs a code ID for that computation.
+The parent decides whether each child needs a code ID.
 For instance, `[x]` reuses the cell for `x`, while `[x + 1]` delays a new
 computation whose first input forces `x`.
 The right-hand side in `y = x` also needs a force at its own source range.
@@ -68,6 +68,24 @@ Further work that depends on that value, such as comparing two records
 field by field, belongs to the machine.
 
 ## Computing free locals
+
+Once the actions are complete, the input analysis starts at the root
+template and walks the code with an explicit stack.
+Each code entry has one structural parent, with the root template
+supplying the edge to the first action.
+Recursive links pass through locals.
+Both `Force` and `Reuse` read one local, even though only `Force` demands it.
+The analysis visits a `where` body before its definitions, and the first
+input of an `Eval` before its continuation.
+Each projection covers a contiguous interval of this traversal.
+
+The analysis overwrites every plan before publishing a unit.
+It then counts the inputs to each action and argument list for budget
+estimates.
+An edit to a single nested operand can change a closure, a waiting call
+and a delayed argument together.
+The [rebuilding test](../src/inputs.rs) changes a read in the generated
+code without changing any source locations and checks all three plans.
 
 A function with many parameters can return many nested functions that all
 use those parameters.
@@ -117,7 +135,10 @@ needed and skip a closed interval entirely.
 It also lets a [budgeted observation](../../arcana/docs/evaluation.md#control-and-updates)
 estimate work before allocating environments.
 
-During lowering a temporary Fenwick tree counts predecessors by position.
+A temporary Fenwick tree counts predecessors by position.
+Its capacity doubles as events arrive.
+Only the new root covers events already seen, so its initial count is
+the number of those events.
 At the end of an interval, query the number of predecessors before `start`.
 All `start` earlier events contribute exactly one each, since every link
 points backwards or to itself.

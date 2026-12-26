@@ -193,9 +193,9 @@ fn computation_inspection_distinguishes_origins_from_selected_operations() {
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "root c1 origin 0..58\n\
-         c0\t27..30\treturn Integer(\"007\")\n\
-         c1\t13..41\treturn List [delay c0 origin 14..40 []]\n"
+        "root c0 origin 0..58\n\
+         c0\t13..41\treturn List [delay c1 origin 14..40 []]\n\
+         c1\t27..30\treturn Integer(\"007\")\n"
     );
 
     let invalid = run(&args, b"if true then 007 else x");
@@ -242,11 +242,11 @@ fn both_irs_preserve_decimal_and_reference_spellings_without_loading_targets() {
     assert!(output.stderr.is_empty());
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "root c3\n\
-         c0\t1..4\treturn Integer(\"000\")\n\
-         c1\t6..13\tload \"\\r\\n猫\" 7..12\n\
-         c2\t15..17\tload \"\" 16..16\n\
-         c3\t0..18\treturn List [delay c0 [], delay c1 [], delay c2 []]\n"
+        "root c0\n\
+         c0\t0..18\treturn List [delay c1 [], delay c2 [], delay c3 []]\n\
+         c1\t1..4\treturn Integer(\"000\")\n\
+         c2\t6..13\tload \"\\r\\n猫\" 7..12\n\
+         c3\t15..17\tload \"\" 16..16\n"
     );
 }
 
@@ -258,14 +258,14 @@ fn computation_output_shows_what_each_delay_and_continuation_keeps() {
     assert!(output.stderr.is_empty());
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "root c6\n\
-         c0\t0..1\tforce l1\n\
-         c1\t34..43\treturn Arcanum reuse l0\n\
-         c2\t30..44\treturn List [reuse l2, delay c1 [l0]]\n\
-         c3\t17..20\treturn Integer(\"000\")\n\
-         c4\t26..44\treturn Function [l2] -> c2 [l0]\n\
-         c5\t0..4\teval c0 save [l0] then Apply [reuse l0]\n\
-         c6\t0..46\tletrec {l0 = c3 [], l1 = c4 [l0]} in c5 [l1, l0]\n"
+        "root c0\n\
+         c0\t0..46\tletrec {l0 = c2 [], l1 = c3 [l0]} in c1 [l1, l0]\n\
+         c1\t0..4\teval c4 save [l0] then Apply [reuse l0]\n\
+         c2\t17..20\treturn Integer(\"000\")\n\
+         c3\t26..44\treturn Function [l2] -> c5 [l0]\n\
+         c4\t0..1\tforce l1\n\
+         c5\t30..44\treturn List [reuse l2, delay c6 [l0]]\n\
+         c6\t34..43\treturn Arcanum reuse l0\n"
     );
 }
 
@@ -276,6 +276,6 @@ fn nested_continuations_show_locals_for_each_pending_operation() {
     assert!(output.status.success());
     let code = String::from_utf8(output.stdout).unwrap();
     assert!(code.contains("save [l1, l2] then Branch"));
-    assert!(code.contains("save [l3, l4] then Apply [reuse l3, reuse l4, delay c5 [l3, l4]]"));
+    assert!(code.contains("save [l3, l4] then Apply [reuse l3, reuse l4, delay c3 [l3, l4]]"));
     assert!(code.contains("save [l4] then Arithmetic"));
 }

@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod captures;
+mod inputs;
 mod lower;
 
 use std::fmt;
@@ -83,7 +84,7 @@ pub enum Form {
 /// The immutable definition shared by all closures of one lambda.
 /// Capture the free locals when creating a closure. Supply the parameter
 /// handles only when entering the body.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Lambda {
     pub parameters: Box<[Local]>,
     pub captures: Capture,
@@ -92,18 +93,13 @@ pub struct Lambda {
 
 /// The argument list waiting for a callee. Preparing the operands can
 /// capture a local several times even though the continuation saves it once.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Arguments {
     operands: Box<[Operand]>,
     captures: usize,
 }
 
 impl Arguments {
-    fn new(operands: Box<[Operand]>) -> Self {
-        let captures = operands.iter().map(captures::operand).sum();
-        Self { operands, captures }
-    }
-
     pub fn operands(&self) -> &[Operand] {
         &self.operands
     }
@@ -223,6 +219,24 @@ pub struct Unit {
 }
 
 impl Unit {
+    // Only publish a unit once all capture plans and totals have been
+    // derived from the final code. Assembly can leave these fields empty.
+    fn from_code(
+        source: SourceText,
+        mut root: Template,
+        mut code: Vec<Computation>,
+        sites: Vec<SourceSite>,
+    ) -> Self {
+        let uses = inputs::analyze(&mut root, &mut code);
+        Self {
+            source,
+            root,
+            code,
+            sites,
+            uses,
+        }
+    }
+
     pub fn source(&self) -> &SourceText {
         &self.source
     }

@@ -211,12 +211,16 @@ preserved those distinctions.
 A single current file for the entire call would lose them.
 
 These examples also constrain the timing of a pass.
-The current [capture index](../crates/arcana-computation/docs/lowering.md#computing-free-locals)
-describes reads and declarations in one traversal.
-A pass that changes dependencies must regenerate affected plans and counts
-or establish that the existing ones remain valid.
-A pass can make its choices before building this index, after the complete
-lexical check.
+Building the [capture index](../crates/arcana-computation/docs/lowering.md#computing-free-locals)
+while traversing Bound IR required the traversal to predict the uses in
+the resulting actions.
+The compiler now derives plans and counts from the emitted code.
+Rebuilding the unit after changing a dependency updates the projections
+of enclosing operations as well.
+This requires the code to retain its tree of structural children and its
+lexical scopes.
+It does not establish that a rewrite preserves sharing, source locations
+or demand order.
 
 ## What must outlive an interrupted observation?
 

@@ -6,7 +6,7 @@
 //! Nested functions can all use the same large set of outer variables.
 //! Store a start and a count per plan instead of duplicating that set.
 
-use super::{Action, Form, Local, Operand};
+use super::Local;
 
 /// An environment projection. Use [`super::Unit::captures`] to read it.
 #[derive(Clone, Copy, Debug)]
@@ -16,6 +16,8 @@ pub struct Capture {
 }
 
 impl Capture {
+    pub(super) const EMPTY: Self = Self { start: 0, count: 0 };
+
     /// How many distinct locals the plan requires.
     pub fn len(self) -> usize {
         self.count
@@ -26,76 +28,51 @@ impl Capture {
     }
 }
 
-pub(super) fn operand(op: &Operand) -> usize {
-    match op {
-        Operand::Reuse(_) => 0,
-        Operand::Delay(template) => template.captures.len(),
-    }
-}
-
-// Precompute the total over the direct templates. A budgeted observer
-// need not walk a wide definition, argument or member list to estimate it.
-pub(super) fn templates(action: &Action) -> usize {
-    match action {
-        Action::Return(form) => match form {
-            Form::List(items) => items.iter().map(operand).sum(),
-            Form::Record(fields) => fields.iter().map(|(_, op)| operand(op)).sum(),
-            Form::Function(lambda) => lambda.captures.len(),
-            Form::Arcanum(value) => operand(value),
-            Form::Null | Form::Boolean(_) | Form::String(_) | Form::Integer(_) => 0,
-        },
-        Action::LetRec {
-            definitions, save, ..
-        } => {
-            definitions
-                .iter()
-                .map(|(_, rhs)| rhs.captures.len())
-                .sum::<usize>()
-                + save.len()
-        },
-        Action::Load { .. } | Action::Force(_) | Action::Eval { .. } => 0,
-    }
-}
-
 struct Event {
     local: Local,
     previous: usize,
     minimum: usize,
 }
 
+#[derive(Default)]
 pub(super) struct Builder {
     events: Vec<Event>,
-    last: Vec<usize>,
+    last: Vec<Option<usize>>,
     counts: Vec<usize>,
 }
 
 impl Builder {
-    pub fn new(limit: usize) -> Self {
-        Self {
-            events: Vec::new(),
-            last: Vec::new(),
-            counts: vec![0; limit],
-        }
-    }
-
     pub fn position(&self) -> usize {
         self.events.len()
     }
 
-    pub fn declare(&mut self) -> Local {
-        let local = Local(self.last.len());
-        self.last.push(self.position());
+    pub fn declare(&mut self, local: Local) {
+        // Local numbering follows emission, which can visit siblings
+        // in a different order from the lexical traversal.
+        if local.0 >= self.last.len() {
+            self.last.resize(local.0 + 1, None);
+        }
+        debug_assert!(self.last[local.0].is_none());
+        self.last[local.0] = Some(self.position());
         self.push(local, self.position());
-        local
     }
 
     pub fn read(&mut self, local: Local) {
         let position = self.position();
-        let previous = std::mem::replace(&mut self.last[local.0], position);
+        let previous = self.last[local.0]
+            .replace(position)
+            .expect("declared local");
         self.push(local, previous);
     }
 
     fn push(&mut self, local: Local, previous: usize) {
+        // Grow the Fenwick tree in powers of two. Only the new root
+        // covers earlier positions, and each has one predecessor.
+        if self.position() == self.counts.len() {
+            let size = (2 * self.position()).max(1);
+            self.counts.resize(size, 0);
+            self.counts[size - 1] = self.position();
+        }
         self.events.push(Event {
             local,
             previous,
@@ -204,7 +181,7 @@ mod tests {
         // so even a repeated read at the wrong position is detectable.
         const N: usize = 7;
         for mut encoding in 0..(1..=N).product() {
-            let mut table = Builder::new(N);
+            let mut table = Builder::default();
             let mut intervals = Vec::new();
             for end in 0..=N {
                 if end > 0 {

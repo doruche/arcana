@@ -75,6 +75,9 @@ they run the same code with the same empty environment.
 - Code and site IDs, [`Local`] names and [`Capture`] plans belong to one unit.
   Keep each with its originating unit.
   The order of [`Unit::computations`] has no execution semantics.
+  From the root template each code entry occurs once in the structural
+  tree.
+  References to locals can form cycles through recursive definitions.
 - Each group introduces fresh locals in declaration order after all its
   enclosing declarations.
   Parameters receive their handles at application.

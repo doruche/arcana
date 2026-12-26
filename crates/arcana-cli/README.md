@@ -190,22 +190,22 @@ printf 'f(x) where { x = 000, f = |a| [a, arcanum x] }' | \
 ```
 
 ```text
-root c6
-c0	0..1	force l1
-c1	34..43	return Arcanum reuse l0
-c2	30..44	return List [reuse l2, delay c1 [l0]]
-c3	17..20	return Integer("000")
-c4	26..44	return Function [l2] -> c2 [l0]
-c5	0..4	eval c0 save [l0] then Apply [reuse l0]
-c6	0..46	letrec {l0 = c3 [], l1 = c4 [l0]} in c5 [l1, l0]
+root c0
+c0	0..46	letrec {l0 = c2 [], l1 = c3 [l0]} in c1 [l1, l0]
+c1	0..4	eval c4 save [l0] then Apply [reuse l0]
+c2	17..20	return Integer("000")
+c3	26..44	return Function [l2] -> c5 [l0]
+c4	0..1	force l1
+c5	30..44	return List [reuse l2, delay c6 [l0]]
+c6	34..43	return Arcanum reuse l0
 ```
 
-Start at the root `c6`.
+Start at the root `c0`.
 Its `letrec` binds locals `l0` and `l1` to the computations for `x` and `f`.
 A list of locals immediately following a code ID gives its captures.
-For example, `c4 [l0]` keeps `x` available to the function.
-The call in `c5` saves `l0` for its argument while `c0` demands `f`.
-The function body in `c2` reuses the argument handle for the first element
+For example, `c3 [l0]` keeps `x` available to the function.
+The call in `c1` saves `l0` for its argument while `c4` demands `f`.
+The function body in `c5` reuses the argument handle for the first element
 and delays a fresh Arcanum construction for the second.
 Each ID is local to this unit.
 
