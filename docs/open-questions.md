@@ -65,6 +65,27 @@ subsets and changing parameters as well as full captures.
 with positional access and shows when changing the set of dependencies
 itself can release a large graph.
 
+## How can calls share a wide closure environment?
+
+At `b57d2f7`, adding a single argument can copy every binding in the
+closure into a new array on each call.
+The [unary callback example](computation-inputs.md#when-can-one-argument-copy-every-outer-binding)
+keeps 512 Arcanums alive without opening their payloads.
+With 4,095 constants in one `where` group, retained storage grows by
+about 120 KiB between the first and last observations.
+Splitting the same constants across twelve nested groups raises that
+growth to 32 MiB, with only 11 more scopes after collection.
+
+How can the runtime share stable bindings across calls while keeping
+lookup efficient in deep scopes?
+An alternative also needs to handle a second extension in the function
+body, closures that are never called and projections that omit a binding
+from an outer scope.
+Measure the storage of distinct arrays as well as the number of scopes,
+including after collection and retry.
+Check how much work a call can still do before exhausting a small
+budget, both for ordinary calls and for generated elements.
+
 ## How long should generated elements live?
 
 A reachable generator keeps its source even when its length is zero or
