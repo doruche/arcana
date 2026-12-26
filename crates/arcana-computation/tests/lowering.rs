@@ -1,0 +1,180 @@
+use arcana_computation::{Action, Arithmetic, Continuation, Form, Operand, Unit, lower};
+use arcana_parser::Parser;
+use arcana_semantics::analyze;
+use arcana_source::SourceText;
+
+fn compile(text: &str) -> Unit {
+    let ast = Parser::new(&SourceText::new(text)).parse().unwrap();
+    lower(&analyze(&ast).unwrap())
+}
+
+#[test]
+fn a_recursive_alias_has_code_but_a_forwarded_operand_reuses_the_local() {
+    let unit = compile("[a, b, arcanum a] where { a = b, b = a }");
+    let Action::LetRec { definitions, body } = &unit[unit.root()].action else {
+        panic!()
+    };
+    let &[(a, first), (b, second)] = definitions.as_slice() else {
+        panic!()
+    };
+    for (template, name, local) in [(first, "b", b), (second, "a", a)] {
+        let code = &unit[template.code];
+        assert_eq!(unit.text(&code.range), name);
+        assert!(matches!(code.action, Action::Force(id) if id == local));
+        assert!(unit.captures(template.captures).eq([local]));
+    }
+    let Action::Return(Form::List(items)) = &unit[body.code].action else {
+        panic!()
+    };
+    let &[Operand::Reuse(x), Operand::Reuse(y), Operand::Delay(token)] = items.as_slice() else {
+        panic!()
+    };
+    assert_eq!((x, y), (a, b));
+    assert!(
+        matches!(unit[token.code].action, Action::Return(Form::Arcanum(Operand::Reuse(id))) if id == a)
+    );
+    assert_eq!(unit.computations().len(), 5);
+}
+
+#[test]
+fn each_call_owns_a_continuation_and_its_arguments_stay_lazy() {
+    let unit = compile("f(x)(1/0) where { x = null, f = |a| |b| a }");
+    let Action::LetRec { definitions, body } = &unit[unit.root()].action else {
+        panic!()
+    };
+    let (x, f) = (definitions[0].0, definitions[1].0);
+    let Action::Eval {
+        first,
+        save,
+        then: Continuation::Apply(outer),
+    } = &unit[body.code].action
+    else {
+        panic!()
+    };
+    assert!(unit.captures(*save).next().is_none());
+    let [Operand::Delay(arg)] = outer.as_ref() else {
+        panic!()
+    };
+    assert!(matches!(
+        unit[arg.code].action,
+        Action::Eval {
+            then: Continuation::Arithmetic {
+                op: Arithmetic::Divide,
+                ..
+            },
+            ..
+        }
+    ));
+    let Action::Eval {
+        first: callee,
+        save,
+        then: Continuation::Apply(inner),
+    } = &unit[*first].action
+    else {
+        panic!()
+    };
+    assert!(matches!(unit[*callee].action, Action::Force(id) if id == f));
+    assert!(unit.captures(*save).eq([x]));
+    assert!(matches!(inner.as_ref(), [Operand::Reuse(id)] if *id == x));
+}
+
+#[test]
+fn lowering_does_not_resolve_sources_or_parse_decimal_digits() {
+    let digits = "0".repeat(100_000);
+    let unit = compile(&format!("\u{feff}{{e\u{301}: <./猫.arc>, n: {digits}}}"));
+    let Action::Return(Form::Record(fields)) = &unit[unit.root()].action else {
+        panic!()
+    };
+    let [(name, Operand::Delay(file)), (_, Operand::Delay(number))] = fields.as_slice() else {
+        panic!()
+    };
+    assert_eq!(&**name, "é");
+    let Action::Load { content } = &unit[file.code].action else {
+        panic!()
+    };
+    assert_eq!(unit.text(content), "./猫.arc");
+    assert_eq!(unit.text(&unit[file.code].range), "<./猫.arc>");
+    assert!(matches!(
+        unit[number.code].action,
+        Action::Return(Form::Integer)
+    ));
+    assert_eq!(unit.text(&unit[number.code].range), digits);
+}
+
+#[test]
+fn deep_closures_share_a_large_static_set_of_free_locals() {
+    let n = 10_000;
+    let names = (0..n)
+        .map(|i| format!("x{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let unit = compile(&format!("|{names}| {}[{names}]", "|| ".repeat(n)));
+    let Action::Return(Form::Function { parameters, body }) = &unit[unit.root()].action else {
+        panic!()
+    };
+    assert_eq!(parameters.len(), n);
+    assert!(unit.captures(body.captures).next().is_none());
+    let Action::Return(Form::Function { body: nested, .. }) = unit[body.code].action else {
+        panic!()
+    };
+    let mut captured: Vec<_> = unit.captures(nested.captures).collect();
+    captured.sort_unstable();
+    assert_eq!(captured, parameters.as_ref());
+    assert_eq!(unit.computations().len(), n + 2);
+}
+
+#[test]
+fn declaration_and_capture_order_follow_the_tree_even_if_tables_do_not() {
+    use arcana_ir::builder::Builder;
+    use arcana_ir::{BindingKind, ExprKind, Name};
+
+    let mut builder = Builder::new(&SourceText::new("|x, y| (|z| x)(y)"));
+    // Both bindings and sibling expressions are emitted out of order.
+    let [z, y, x] = [("z", 9), ("y", 4), ("x", 1)].map(|(name, pos)| {
+        let id = builder.declare(Name {
+            normalized: name.into(),
+            range: pos..pos + 1,
+        });
+        builder.bind(id, BindingKind::Parameter);
+        id
+    });
+    let argument = builder.expression(15..16, ExprKind::Reference(y));
+    let body = builder.expression(12..13, ExprKind::Reference(x));
+    let callee = builder.expression(
+        8..13,
+        ExprKind::Lambda {
+            parameters: vec![z],
+            body,
+        },
+    );
+    let call = builder.expression(
+        7..17,
+        ExprKind::Call {
+            callee,
+            arguments: vec![argument],
+        },
+    );
+    let root = builder.expression(
+        0..17,
+        ExprKind::Lambda {
+            parameters: vec![x, y],
+            body: call,
+        },
+    );
+    let unit = lower(&builder.finish(root));
+    let Action::Return(Form::Function { parameters, body }) = &unit[unit.root()].action else {
+        panic!()
+    };
+    let &[x, y] = parameters.as_ref() else {
+        panic!()
+    };
+    let Action::Eval { first, save, .. } = unit[body.code].action else {
+        panic!()
+    };
+    let Action::Return(Form::Function { parameters, body }) = &unit[first].action else {
+        panic!()
+    };
+    assert!(x < y && y < parameters[0]);
+    assert!(unit.captures(body.captures).eq([x]));
+    assert!(unit.captures(save).eq([y]));
+}

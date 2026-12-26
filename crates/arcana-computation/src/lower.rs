@@ -1,0 +1,264 @@
+//! Visit declarations before their uses, emit code after its children.
+//! Never follow a reference to a definition while lowering.
+
+use std::collections::HashMap;
+
+use arcana_ir::{self as bound, BinaryOp, BindingId, BindingKind, ExprId, ExprKind, UnaryOp};
+
+use super::captures;
+use super::{
+    Action, Arithmetic, Capture, CodeId, Computation, Continuation, Form, Local, Operand, Order,
+    Template, Unit,
+};
+
+/// Lower a bound unit without evaluating expressions or resolving files.
+/// The result is independent of the input tables and shares their source.
+pub fn lower(input: &bound::Unit) -> Unit {
+    let mut compiler = Compiler {
+        locals: HashMap::new(),
+        uses: captures::Builder::new(input.expressions().len() + input.bindings().len()),
+        pending: HashMap::new(),
+        code: Vec::new(),
+    };
+    let mut stack = vec![Visit::Enter(input.root())];
+    while let Some(visit) = stack.pop() {
+        match visit {
+            Visit::Enter(id) => {
+                stack.push(Visit::Exit(id, compiler.uses.position()));
+                let first = stack.len();
+                compiler.enter(input, &input[id].kind, |child| {
+                    stack.push(Visit::Enter(child))
+                });
+                stack[first..].reverse();
+            },
+            Visit::Exit(id, start) => {
+                let captures = compiler.uses.plan(start);
+                let action = compiler.action(input, &input[id].kind, captures);
+                let code = Computation {
+                    range: input[id].range.clone(),
+                    template_captures: captures::templates(&action),
+                    action,
+                };
+                compiler.pending.insert(
+                    id,
+                    Pending {
+                        code,
+                        captures,
+                        end: compiler.uses.position(),
+                    },
+                );
+            },
+        }
+    }
+    let root = compiler.emit(input.root()).code;
+    debug_assert!(compiler.pending.is_empty());
+    Unit {
+        source: input.source().clone(),
+        root,
+        code: compiler.code,
+        uses: compiler.uses.finish(),
+    }
+}
+
+enum Visit {
+    Enter(ExprId),
+    Exit(ExprId, usize),
+}
+
+// A reference can become either a force or a reused operand. Wait for
+// the enclosing operation to decide before giving it a code ID.
+struct Pending {
+    code: Computation,
+    captures: Capture,
+    end: usize,
+}
+
+struct Compiler {
+    locals: HashMap<BindingId, Local>,
+    uses: captures::Builder,
+    pending: HashMap<ExprId, Pending>,
+    code: Vec<Computation>,
+}
+
+fn definition(unit: &bound::Unit, id: BindingId) -> ExprId {
+    let BindingKind::Definition { value } = unit[id].kind else {
+        unreachable!("where introduces definitions")
+    };
+    value
+}
+
+impl Compiler {
+    fn enter(&mut self, unit: &bound::Unit, expr: &ExprKind, mut child: impl FnMut(ExprId)) {
+        use ExprKind::*;
+
+        match expr {
+            Null | Boolean(_) | Integer | String(_) | SourceRef { .. } => {},
+            Reference(id) => self.uses.read(self.locals[id]),
+            Lambda { parameters, body } => {
+                for &id in parameters {
+                    self.locals.insert(id, self.uses.declare());
+                }
+                child(*body);
+            },
+            Where { definitions, body } => {
+                for &id in definitions {
+                    self.locals.insert(id, self.uses.declare());
+                }
+                child(*body);
+                for &id in definitions {
+                    child(definition(unit, id));
+                }
+            },
+            List(items) => items.iter().copied().for_each(child),
+            Record(fields) => fields.iter().for_each(|field| child(field.value)),
+            Prefix { operand, .. } => child(*operand),
+            FieldAccess { record, .. } => child(*record),
+            Binary { left, right, .. } => {
+                child(*left);
+                child(*right);
+            },
+            Index { collection, index } => {
+                child(*collection);
+                child(*index);
+            },
+            Call { callee, arguments } => {
+                child(*callee);
+                arguments.iter().copied().for_each(child);
+            },
+            If {
+                condition,
+                consequent,
+                alternative,
+            } => {
+                child(*condition);
+                child(*consequent);
+                child(*alternative);
+            },
+        }
+    }
+
+    fn emit(&mut self, id: ExprId) -> Template {
+        let Pending { code, captures, .. } = self.pending.remove(&id).expect("lowered child");
+        let id = CodeId(self.code.len());
+        self.code.push(code);
+        Template { code: id, captures }
+    }
+
+    fn operand(&mut self, id: ExprId) -> Operand {
+        if let Action::Force(local) = self.pending[&id].code.action {
+            self.pending.remove(&id);
+            Operand::Reuse(local)
+        } else {
+            Operand::Delay(self.emit(id))
+        }
+    }
+
+    fn eval(&mut self, first: ExprId, then: Continuation) -> Action {
+        // Only reads after the first input can belong to the continuation.
+        let save = self.uses.plan(self.pending[&first].end);
+        let first = self.emit(first);
+        Action::Eval {
+            first: first.code,
+            save,
+            then,
+        }
+    }
+
+    fn action(&mut self, input: &bound::Unit, expr: &ExprKind, captures: Capture) -> Action {
+        use Action::Return;
+        use ExprKind::*;
+
+        match expr {
+            Null => Return(Form::Null),
+            Boolean(value) => Return(Form::Boolean(*value)),
+            Integer => Return(Form::Integer),
+            String(value) => Return(Form::String(value.clone())),
+            SourceRef { content_range } => Action::Load {
+                content: content_range.clone(),
+            },
+            Reference(id) => Action::Force(self.locals[id]),
+            List(items) => Return(Form::List(
+                items.iter().map(|&id| self.operand(id)).collect(),
+            )),
+            Record(fields) => Return(Form::Record(
+                fields
+                    .iter()
+                    .map(|field| (field.name.normalized.clone(), self.operand(field.value)))
+                    .collect(),
+            )),
+            Lambda { parameters, body } => {
+                // Only the locals free in the whole lambda are captured.
+                Return(Form::Function {
+                    parameters: parameters.iter().map(|id| self.locals[id]).collect(),
+                    body: Template {
+                        code: self.emit(*body).code,
+                        captures,
+                    },
+                })
+            },
+            Where { body, definitions } => Action::LetRec {
+                definitions: definitions
+                    .iter()
+                    .map(|&id| (self.locals[&id], self.emit(definition(input, id))))
+                    .collect(),
+                body: self.emit(*body),
+            },
+            Prefix { op, operand } => match op {
+                UnaryOp::Arcanum => Return(Form::Arcanum(self.operand(*operand))),
+                UnaryOp::Negate => self.eval(*operand, Continuation::Negate),
+                UnaryOp::Not => self.eval(*operand, Continuation::Not),
+                UnaryOp::Decipher => self.eval(*operand, Continuation::Decipher),
+            },
+            FieldAccess { record, name } => {
+                self.eval(*record, Continuation::Select(name.normalized.clone()))
+            },
+            Index { collection, index } => {
+                let index = self.emit(*index).code;
+                self.eval(*collection, Continuation::Index(index))
+            },
+            Binary { op, left, right } => {
+                let right = self.emit(*right).code;
+                self.eval(*left, binary(*op, right))
+            },
+            Call { callee, arguments } => {
+                let args = arguments.iter().map(|&id| self.operand(id)).collect();
+                self.eval(*callee, Continuation::Apply(args))
+            },
+            If {
+                condition,
+                consequent,
+                alternative,
+            } => {
+                let yes = self.emit(*consequent).code;
+                let no = self.emit(*alternative).code;
+                self.eval(*condition, Continuation::Branch { yes, no })
+            },
+        }
+    }
+}
+
+fn binary(op: BinaryOp, right: CodeId) -> Continuation {
+    use BinaryOp::*;
+
+    let arithmetic = |op| Continuation::Arithmetic { op, right };
+    let order = |op| Continuation::Order { op, right };
+    match op {
+        And | Or => Continuation::ShortCircuit {
+            stop_on: op == Or,
+            right,
+        },
+        Equal | NotEqual => Continuation::Equal {
+            negate: op == NotEqual,
+            right,
+        },
+        Add => arithmetic(Arithmetic::Add),
+        Subtract => arithmetic(Arithmetic::Subtract),
+        Multiply => arithmetic(Arithmetic::Multiply),
+        Divide => arithmetic(Arithmetic::Divide),
+        Remainder => arithmetic(Arithmetic::Remainder),
+        Less => order(Order::Less),
+        LessEqual => order(Order::LessEqual),
+        Greater => order(Order::Greater),
+        GreaterEqual => order(Order::GreaterEqual),
+    }
+}

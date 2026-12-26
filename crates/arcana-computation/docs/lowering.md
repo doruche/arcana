@@ -1,0 +1,119 @@
+# Lowering to Computation IR
+
+The [lowering pass](../src/lower.rs) takes the structural tree from
+[Bound IR](../../arcana-ir/README.md).
+It decides which expressions need handles, which results to request first
+and which locals must survive while other code runs.
+The [machine](../../arcana/docs/evaluation.md) supplies the runtime handles,
+checks values and records results.
+
+## Traversal
+
+The pass walks the tree with an explicit stack.
+It never follows a reference to a definition.
+Bound IR stores children before parents, but siblings can be interleaved
+and binding IDs can be allocated in any order.
+The traversal uses the child lists in source order.
+
+On entry to a lambda or `where`, allocate a local for every declaration
+before visiting any child.
+References and their targets can now use the same local, including a
+reference to a later definition.
+The body of a `where` comes before its right-hand sides in this walk.
+
+On exit, combine the children into one pending computation.
+The parent decides whether it needs a code ID for that computation.
+For instance, `[x]` reuses the cell for `x`, while `[x + 1]` delays a new
+computation whose first input forces `x`.
+The right-hand side in `y = x` also needs a force at its own source range.
+This lets a demand enter `y` before following the reference to `x`.
+An alias cycle then reports the location of the computation it re-enters.
+
+## Demands and continuations
+
+In `(if p then f else g)(x)` the call first needs a function.
+It saves the handle for `x` while evaluating the conditional.
+The conditional in turn saves `f` and `g` while demanding `p`.
+A successful Boolean selects one of those computations.
+Only when that result is a function of arity one can the outer call use
+its argument.
+
+The same structure specifies the left input of an operation.
+For `false and (1 / 0)` the short-circuit continuation returns `false`.
+For `false + (1 / 0)` the arithmetic continuation fails its number check.
+Neither schedules the division.
+A continuation describes what to do with a successful outer value.
+Further work that depends on that value, such as comparing two records
+field by field, belongs to the machine.
+
+## Computing free locals
+
+A function with many parameters can return many nested functions that all
+use those parameters.
+Storing one flat array of locals per closure would take 100 million
+entries for the [10,000 by 10,000 example](../tests/lowering.rs).
+
+The [capture table](../src/captures.rs) stores an event for each declaration
+and read, in traversal order.
+A read links to the previous event for that local.
+A declaration links to itself.
+For a half-open interval `[start, end)`, emit the locals whose reads in the
+interval have a predecessor before `start`.
+
+1. Every read after the first read of a given local has a predecessor
+   inside the interval.
+2. The first read has a predecessor outside exactly when its declaration
+   lies outside.
+   A declaration always precedes its reads.
+
+In `|x| [x, || [x, x]]`, the inner closure's first read links to the
+first list element, outside the inner interval.
+The second read links to the first inner read.
+The inner closure captures `x` once, while the outer closure captures
+nothing because its interval includes the declaration.
+
+| Boundary | Interval |
+| --- | --- |
+| Suspended operand | The operand |
+| Function body at closure creation | The whole lambda, including parameter declarations |
+| Definition | Its right-hand side, excluding the group's declarations |
+| Recursive body | The body, excluding the declarations and their right-hand sides |
+| Waiting continuation | The rest of the operation after its first input |
+
+For `a where { a = b, b = 1 }`, the body receives `a`.
+The suspension for `a` already retains `b`.
+In `x where { a = b } where { b = 0, x = 42 }`, the inner group needs
+`b` to construct the suspension for `a`.
+Its body needs only `x`.
+Projecting the body separately also releases outer bindings that were
+needed only by a right-hand side.
+
+## Indexing the intervals
+
+A plan stores its start and the number of free locals.
+The count lets the machine reuse an environment when the whole set is
+needed and skip a closed interval entirely.
+It also lets a [budgeted observation](../../arcana/docs/evaluation.md#control-and-updates)
+estimate work before allocating environments.
+
+During lowering a temporary Fenwick tree counts predecessors by position.
+At the end of an interval, query the number of predecessors before `start`.
+All `start` earlier events contribute exactly one each, since every link
+points backwards or to itself.
+Subtracting `start` gives the number of free reads in the interval.
+The pass discards the counts after constructing the plans.
+
+A reverse pass records the minimum predecessor in each forward block.
+At event `i` the block ends just before `i | (i + 1)`.
+A block whose minimum is at least `start` cannot contribute a free read.
+The iterator skips that block, otherwise it checks one event.
+It stops after the recorded number of results.
+This skips long stretches of local declarations or repeated reads between
+two free names, even when many nested plans overlap.
+
+The indexes and plans use linear space.
+Building the counts takes logarithmic time per event or query.
+The [index test](../src/captures.rs) compares every interval of short
+predecessor sequences with a direct scan.
+The [capture tests](../tests/captures.rs) derive the expected sets from
+source ranges independently of event order.

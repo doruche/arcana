@@ -104,6 +104,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcana-computation"
+version = "0.0.1"
+dependencies = [
+ "arcana-ir",
+ "arcana-parser",
+ "arcana-semantics",
+ "arcana-source",
+]
+
+[[package]]
 name = "arcana-diagnostics"
 version = "0.0.1"
 dependencies = [

@@ -1,0 +1,114 @@
+use std::collections::HashMap;
+
+use arcana_computation::{Action, Capture, Continuation, Form, Operand, lower};
+use arcana_ir::ExprKind;
+use arcana_parser::Parser;
+use arcana_semantics::analyze;
+use arcana_source::{SourceText, TextRange};
+
+// Place the same reads on either side of a suspension or a new scope.
+fn contexts(inner: &str) -> [String; 11] {
+    [
+        format!("(|x, é| || {inner})(x, y)"),
+        format!("({inner} where {{ x = y, y = x }})"),
+        format!("(x where {{ x = {inner}, y = x }})"),
+        format!("(y where {{ x = y, é = {inner} }})"),
+        format!("(if z then {inner} else [x, y])"),
+        format!("(if {inner} then x else || y)"),
+        format!("({inner})(x, y, x)"),
+        format!("z(x, {inner}, || y)"),
+        format!("(arcanum {{ x: {inner}, y: || x }})"),
+        format!("(not z and ({inner} + x == y[z]))"),
+        format!("((decipher z).x() < -({inner}))"),
+    ]
+}
+
+#[test]
+fn each_projection_keeps_exactly_the_free_locals_of_the_remaining_code() {
+    for reads in ["0", "x", "[x, y, x, é, e\u{301}, z]"] {
+        for inner in contexts(reads) {
+            for outer in contexts(&inner) {
+                check(&format!("|x, y, é, z| [x, {outer}, x]"));
+            }
+        }
+    }
+}
+
+fn check(input: &str) {
+    let ast = Parser::new(&SourceText::new(input)).parse().unwrap();
+    let bound = analyze(&ast).unwrap();
+    let unit = lower(&bound);
+
+    // Match declarations by enclosing expression and position, independent
+    // of local numbering and of shadowing by another declaration.
+    let mut declarations = HashMap::new();
+    for (id, binding) in bound.bindings() {
+        let position = bound.binding_position(id);
+        let range = &bound[position.owner].range;
+        let (_, owner) = unit
+            .computations()
+            .find(|(_, c)| &c.range == range)
+            .unwrap();
+        let local = match &owner.action {
+            Action::Return(Form::Function { parameters, .. }) => parameters[position.index],
+            Action::LetRec { definitions, .. } => definitions[position.index].0,
+            _ => panic!("missing scope at {range:?}"),
+        };
+        assert!(
+            declarations
+                .insert(local, binding.name.range.start)
+                .is_none()
+        );
+    }
+
+    let verify = |capture: Capture, range: TextRange| {
+        // A free reference has its use inside and its declaration outside.
+        let mut expected = Vec::new();
+        for (_, expr) in bound.expressions() {
+            if let ExprKind::Reference(id) = expr.kind {
+                let declaration = bound[id].name.range.start;
+                if range.contains(&expr.range.start) && !range.contains(&declaration) {
+                    expected.push(declaration);
+                }
+            }
+        }
+        expected.sort_unstable();
+        expected.dedup();
+        assert_eq!(capture.len(), expected.len(), "{input} at {range:?}");
+        assert_eq!(unit.captures(capture).len(), expected.len());
+        // Only the expected list drops duplicates. A repeated capture is a bug.
+        let mut actual: Vec<_> = unit.captures(capture).map(|l| declarations[&l]).collect();
+        actual.sort_unstable();
+        assert_eq!(actual, expected, "{input} at {range:?}");
+    };
+    let operand = |op: &Operand| {
+        if let Operand::Delay(t) = op {
+            verify(t.captures, unit[t.code].range.clone());
+        }
+    };
+    for (_, code) in unit.computations() {
+        match &code.action {
+            // Include parameter declarations when finding a closure's free locals.
+            Action::Return(Form::Function { body, .. }) => {
+                verify(body.captures, code.range.clone())
+            },
+            Action::Return(Form::Arcanum(value)) => operand(value),
+            Action::Return(Form::Record(fields)) => fields.iter().for_each(|(_, v)| operand(v)),
+            Action::Return(Form::List(items)) => items.iter().for_each(operand),
+            Action::LetRec { definitions, body } => {
+                for (_, t) in definitions {
+                    verify(t.captures, unit[t.code].range.clone());
+                }
+                verify(body.captures, unit[body.code].range.clone());
+            },
+            Action::Eval { first, save, then } => {
+                // Only reads following the first input can belong to the continuation.
+                verify(*save, unit[*first].range.end..code.range.end);
+                if let Continuation::Apply(args) = then {
+                    args.iter().for_each(operand);
+                }
+            },
+            _ => {},
+        }
+    }
+}
