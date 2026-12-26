@@ -7,8 +7,8 @@ mod table;
 
 pub use collect::CollectionPolicy;
 pub(crate) use collect::{Marker, Trace};
+pub(crate) use scope::Env;
 use scope::Scope;
-pub(crate) use scope::{Env, Thunk};
 use table::Table;
 
 use std::collections::HashMap;
@@ -16,6 +16,8 @@ use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use arcana_computation::{CodeId, Template};
 
 use crate::units::{Site, UnitId};
 use crate::value::Data;
@@ -106,8 +108,8 @@ struct Generated {
 }
 
 #[derive(Clone, Copy)]
-enum Task {
-    Expression(Env),
+pub(crate) enum Task {
+    Expression(CodeId, Env),
     Generate(Value, usize),
 }
 
@@ -120,15 +122,11 @@ enum State {
 /// Only starting a suspended computation can produce an update.
 /// The machine must complete or cancel the update exactly once.
 pub(crate) struct Update {
-    // The target can die while the stack still needs the call site for errors.
     target: Option<CellId>,
-    // Generated calls share the generator's site but do not rerun it.
-    pub expression: Option<Site>,
 }
 
 pub(crate) enum Demand {
-    Start(Thunk, Update),
-    Generate(Site, Value, usize, Update),
+    Start(Site, Task, Update),
     Cycle(Site),
     Ready(Result<Data, Error>),
 }
@@ -234,13 +232,17 @@ impl Heap {
         }
     }
 
-    pub fn suspend(&mut self, thunk: Thunk) -> CellId {
-        self.cell(thunk.site, State::Suspended(Task::Expression(thunk.env)))
+    pub fn suspend(&mut self, unit: UnitId, template: Template, env: Env) -> CellId {
+        let site = Site {
+            unit,
+            id: template.origin,
+        };
+        self.cell(site, State::Suspended(Task::Expression(template.code, env)))
     }
 
     /// Finish a recursive group within the transition that reserved it.
     pub fn set_environment(&mut self, cell: CellId, env: Env) {
-        let State::Suspended(Task::Expression(slot)) = &mut self.cells[cell.0].state else {
+        let State::Suspended(Task::Expression(_, slot)) = &mut self.cells[cell.0].state else {
             unreachable!("only a fresh suspension can receive its environment")
         };
         *slot = env;
@@ -322,22 +324,13 @@ impl Heap {
             State::Suspended(task) => {
                 let task = *task;
                 cell.state = State::Evaluating(task);
-                let update = Update {
-                    target: Some(position),
-                    expression: matches!(task, Task::Expression(_)).then_some(cell.site),
-                };
-                match task {
-                    Task::Expression(env) => Demand::Start(
-                        Thunk {
-                            site: cell.site,
-                            env,
-                        },
-                        update,
-                    ),
-                    Task::Generate(function, index) => {
-                        Demand::Generate(cell.site, function, index, update)
+                Demand::Start(
+                    cell.site,
+                    task,
+                    Update {
+                        target: Some(position),
                     },
-                }
+                )
             },
         }
     }
@@ -365,15 +358,12 @@ impl Heap {
 
     /// Register a unit's root before its first demand. A back edge can
     /// reach the same computation while its first demand is in progress.
-    pub fn root(&mut self, site: Site) -> Value {
-        let unit = site.unit;
+    pub fn root(&mut self, unit: UnitId, template: Template) -> Value {
         if let Some(&root) = self.roots.get(&unit) {
             return root;
         }
-        let cell = self.suspend(Thunk {
-            site,
-            env: Env::default(),
-        });
+        debug_assert!(template.captures.is_empty());
+        let cell = self.suspend(unit, template, Env::Empty);
         let root = self.value(cell);
         self.roots.insert(unit, root);
         root

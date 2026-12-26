@@ -42,14 +42,16 @@ pub(super) fn templates(action: &Action) -> usize {
             Form::Record(fields) => fields.iter().map(|(_, op)| operand(op)).sum(),
             Form::Function(lambda) => lambda.captures.len(),
             Form::Arcanum(value) => operand(value),
-            Form::Null | Form::Boolean(_) | Form::String(_) | Form::Integer => 0,
+            Form::Null | Form::Boolean(_) | Form::String(_) | Form::Integer(_) => 0,
         },
-        Action::LetRec { definitions, body } => {
+        Action::LetRec {
+            definitions, save, ..
+        } => {
             definitions
                 .iter()
                 .map(|(_, rhs)| rhs.captures.len())
                 .sum::<usize>()
-                + body.captures.len()
+                + save.len()
         },
         Action::Load { .. } | Action::Force(_) | Action::Eval { .. } => 0,
     }

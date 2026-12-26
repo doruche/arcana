@@ -47,7 +47,7 @@ No global order of visiting the list follows from that sequence.
 In the [machine](../crates/arcana/docs/evaluation.md#control-and-updates),
 `Eval` enters code with an environment, `Demand` asks for an existing
 handle, and `Return` supplies one outer value to the waiting operation.
-The pair of code and environment is called a `Thunk` even on direct entry.
+Direct entry requires a unit, a code ID and an environment.
 Only a demand that starts a suspended cell creates an update obligation.
 Keeping these roles separate lets calls enter a body directly and lets
 recursive definitions detect re-entry into an unfinished cell.
@@ -126,7 +126,7 @@ gave the same sizes for the main runtime types on the test build.
 
 | Representation | `Function` | `Cell` | `Frame` |
 | --- | ---: | ---: | ---: |
-| Current interpreter | 56 | 72 | 72 |
+| First Computation IR interpreter | 56 | 72 | 72 |
 | Generic second frame | 56 | 72 | 80 |
 | Two tables | 40 | 64 | 72 |
 | Shared function definition | 40 | 64 | 72 |
@@ -135,22 +135,21 @@ These are inline sizes in bytes on arm64 macOS with Rust 1.99.1.
 They exclude separate allocations.
 In seven interleaved release runs on the same machine, the median peak
 RSS of [`fold 100000`](testing.md#runtime-measurements) was 109.98 MiB
-for the current interpreter, 106.97 MiB with two tables and 106.89 MiB
+for the first interpreter, 106.97 MiB with two tables and 106.89 MiB
 with a shared definition.
 Median observation times were 213, 206 and 208 ms respectively.
 For `any 100000` the two alternatives both increased peak RSS by about
 1 MiB.
-Grouping the static parts of a function can be tried independently of
-changing continuation dispatch.
+The [implementation](../crates/arcana/src/value.rs) now uses a shared
+function definition and retains the existing continuation dispatch.
 Keep the existing control machine until a concrete transformation or
 another consumer needs a more explicit sequence.
 
 ## What must outlive a code rewrite?
 
-The first change to make before rewriting instructions is to distinguish
-the source of a deferred computation from the operation it enters.
-The current [unit table](../crates/arcana/src/units.rs) uses a single
-`Site` for both when a cell starts.
+A rewrite must distinguish the source of a deferred computation from
+the operation it enters.
+In the first interpreter (`e5a9316`), the unit table used one code ID for both.
 Consider eliminating a conditional whose test is a literal Boolean.
 
 ```arcana
@@ -180,13 +179,17 @@ Neither needs to resolve a reference in the unused branch.
 Static checking must still cover both branches.
 
 There is another dependency even when the ranges stay exactly the same.
-The runtime recognizes a delayed call by matching an `Eval` with an
-`Apply` continuation in the original instruction.
+The first interpreter recognized a delayed call by matching an `Eval` with
+an `Apply` continuation in the original instruction.
 Combining an `Eval` and a first input of `Force` into a single request
 passed all 215 Arcana cases but lost call notes in three Rust tests.
 In a [model failure](../crates/arcana/tests/units/libraries.rs),
 `read(100)` and `leg(0)` disappeared from the path to `core.require`.
 Marking source calls during lowering restored the notes.
+The [unit table](../crates/arcana/src/units.rs) now locates a source site
+without inspecting an action.
+The [machine](../crates/arcana/docs/evaluation.md#failure-context)
+uses the origin of a suspended expression to identify a delayed call.
 The runtime still decides when to add a note and how to avoid duplicates.
 
 Source ownership can also vary within one call.

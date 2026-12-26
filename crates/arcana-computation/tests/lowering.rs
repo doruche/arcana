@@ -11,7 +11,10 @@ fn compile(text: &str) -> Unit {
 #[test]
 fn a_recursive_alias_has_code_but_a_forwarded_operand_reuses_the_local() {
     let unit = compile("[a, b, arcanum a] where { a = b, b = a }");
-    let Action::LetRec { definitions, body } = &unit[unit.root()].action else {
+    let Action::LetRec {
+        definitions, body, ..
+    } = &unit[unit.root().code].action
+    else {
         panic!()
     };
     let &[(a, first), (b, second)] = definitions.as_slice() else {
@@ -19,11 +22,11 @@ fn a_recursive_alias_has_code_but_a_forwarded_operand_reuses_the_local() {
     };
     for (template, name, local) in [(first, "b", b), (second, "a", a)] {
         let code = &unit[template.code];
-        assert_eq!(unit.text(&code.range), name);
+        assert_eq!(unit.text(&unit[code.site].range), name);
         assert!(matches!(code.action, Action::Force(id) if id == local));
         assert!(unit.captures(template.captures).eq([local]));
     }
-    let Action::Return(Form::List(items)) = &unit[body.code].action else {
+    let Action::Return(Form::List(items)) = &unit[*body].action else {
         panic!()
     };
     let &[Operand::Reuse(x), Operand::Reuse(y), Operand::Delay(token)] = items.as_slice() else {
@@ -37,9 +40,37 @@ fn a_recursive_alias_has_code_but_a_forwarded_operand_reuses_the_local() {
 }
 
 #[test]
+fn call_sites_describe_the_source_of_a_suspension() {
+    let unit = compile("|f| [f(), f() where {}, (f()), f]");
+    let Action::Return(Form::Function(lambda)) = &unit[unit.root().code].action else {
+        panic!()
+    };
+    let Action::Return(Form::List(items)) = &unit[lambda.body].action else {
+        panic!()
+    };
+    let [
+        Operand::Delay(call),
+        Operand::Delay(group),
+        Operand::Delay(paren),
+        Operand::Reuse(_),
+    ] = items.as_slice()
+    else {
+        panic!()
+    };
+    assert!(unit[call.origin].is_call);
+    assert!(!unit[group.origin].is_call);
+    assert!(unit[paren.origin].is_call);
+    assert_ne!(call.origin, paren.origin);
+    assert_eq!(unit.text(&unit[paren.origin].range), "f()");
+}
+
+#[test]
 fn each_call_owns_a_continuation_and_its_arguments_stay_lazy() {
     let unit = compile("f(x)(1/0) where { x = null, f = |a| |b| a }");
-    let Action::LetRec { definitions, body } = &unit[unit.root()].action else {
+    let Action::LetRec {
+        definitions, body, ..
+    } = &unit[unit.root().code].action
+    else {
         panic!()
     };
     let (x, f) = (definitions[0].0, definitions[1].0);
@@ -47,7 +78,7 @@ fn each_call_owns_a_continuation_and_its_arguments_stay_lazy() {
         first,
         save,
         then: Continuation::Apply(outer),
-    } = &unit[body.code].action
+    } = &unit[*body].action
     else {
         panic!()
     };
@@ -81,7 +112,7 @@ fn each_call_owns_a_continuation_and_its_arguments_stay_lazy() {
 #[test]
 fn waiting_for_a_callee_and_preparing_arguments_use_different_capture_counts() {
     let unit = compile("|f, x, y| f(x, [x, y], [x, x])");
-    let Action::Return(Form::Function(lambda)) = &unit[unit.root()].action else {
+    let Action::Return(Form::Function(lambda)) = &unit[unit.root().code].action else {
         panic!()
     };
     let call = &unit[lambda.body];
@@ -106,7 +137,7 @@ fn waiting_for_a_callee_and_preparing_arguments_use_different_capture_counts() {
 fn lowering_does_not_resolve_sources_or_parse_decimal_digits() {
     let digits = "0".repeat(100_000);
     let unit = compile(&format!("\u{feff}{{e\u{301}: <./猫.arc>, n: {digits}}}"));
-    let Action::Return(Form::Record(fields)) = &unit[unit.root()].action else {
+    let Action::Return(Form::Record(fields)) = &unit[unit.root().code].action else {
         panic!()
     };
     let [(name, Operand::Delay(file)), (_, Operand::Delay(number))] = fields.as_slice() else {
@@ -117,12 +148,11 @@ fn lowering_does_not_resolve_sources_or_parse_decimal_digits() {
         panic!()
     };
     assert_eq!(unit.text(content), "./猫.arc");
-    assert_eq!(unit.text(&unit[file.code].range), "<./猫.arc>");
-    assert!(matches!(
-        unit[number.code].action,
-        Action::Return(Form::Integer)
-    ));
-    assert_eq!(unit.text(&unit[number.code].range), digits);
+    assert_eq!(unit.text(&unit[file.origin].range), "<./猫.arc>");
+    let Action::Return(Form::Integer(spelling)) = &unit[number.code].action else {
+        panic!()
+    };
+    assert_eq!(unit.text(spelling), digits);
 }
 
 #[test]
@@ -133,7 +163,7 @@ fn deep_closures_share_a_large_static_set_of_free_locals() {
         .collect::<Vec<_>>()
         .join(",");
     let unit = compile(&format!("|{names}| {}[{names}]", "|| ".repeat(n)));
-    let Action::Return(Form::Function(lambda)) = &unit[unit.root()].action else {
+    let Action::Return(Form::Function(lambda)) = &unit[unit.root().code].action else {
         panic!()
     };
     assert_eq!(lambda.parameters.len(), n);
@@ -186,7 +216,7 @@ fn declaration_and_capture_order_follow_the_tree_even_if_tables_do_not() {
         },
     );
     let unit = lower(&builder.finish(root));
-    let Action::Return(Form::Function(lambda)) = &unit[unit.root()].action else {
+    let Action::Return(Form::Function(lambda)) = &unit[unit.root().code].action else {
         panic!()
     };
     let &[x, y] = lambda.parameters.as_ref() else {

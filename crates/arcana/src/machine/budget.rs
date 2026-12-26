@@ -18,13 +18,13 @@ fn arithmetic(bytes: usize) -> usize {
 fn extra(units: &Units, next: &Control, frame: Option<&Frame>) -> usize {
     match next {
         Control::Demand(_) => 0,
-        Control::Eval(thunk) => {
-            let code = &units[thunk.site];
+        Control::Eval(unit, id, _) => {
+            let code = &units[*unit][*id];
             let extra = match &code.action {
                 Action::Return(Form::List(items)) => items.len() / MEMBERS,
                 Action::Return(Form::Record(fields)) => fields.len() / MEMBERS,
                 Action::LetRec { definitions, .. } => definitions.len() / MEMBERS,
-                Action::Return(Form::Integer) => arithmetic(code.range.len()),
+                Action::Return(Form::Integer(digits)) => arithmetic(digits.len()),
                 Action::Eval { save, .. } => return save.len() / MEMBERS,
                 _ => 0,
             };

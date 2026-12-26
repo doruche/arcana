@@ -7,7 +7,7 @@ use arcana_computation::Arguments;
 
 use super::{
     Bindings, Control, Data, Env, Error, ErrorKind, Eval, Frame, Function, Heap, Machine, Number,
-    Site, Thunk, Units, Value,
+    Site, Units, Value,
 };
 use crate::heap::CellId;
 
@@ -68,13 +68,7 @@ impl Machine<'_> {
                     self.stack
                         .push(Frame::Context(site, "function called here"));
                 }
-                Ok(Eval(Thunk {
-                    site: Site {
-                        unit,
-                        code: lambda.body,
-                    },
-                    env,
-                }))
+                Ok(Eval(unit, lambda.body, env))
             },
             _ => Err(self.mismatch(site, "function", &callee)),
         }

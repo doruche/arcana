@@ -165,12 +165,11 @@ Only after it gets one can it save that particular list while evaluating
 the index.
 Changing how code addresses its inputs can leave this rule intact.
 
-There is a less obvious dependency in
+A rewrite must also preserve the source of a delayed call for
 [failure reporting](../crates/arcana/src/units.rs).
-`Units::delayed_call` recognizes a suspended call by looking for an
-`Eval` with an `Apply` continuation at the update's original site.
-A rewrite that changes this shape would need to preserve the call's
-origin separately to keep the same [failure path](../crates/arcana/docs/evaluation.md#failure-context).
+The compiler records this information at the template's origin.
+The machine can then retain the [failure path](../crates/arcana/docs/evaluation.md#failure-context)
+even if a rewrite changes the instructions implementing the call.
 The [rewrite experiments](evaluation-boundaries.md#what-must-outlive-a-code-rewrite)
 show how this affects a failing call in a model.
 

@@ -29,6 +29,18 @@ The right-hand side in `y = x` also needs a force at its own source range.
 This lets a demand enter `y` before following the reference to `x`.
 An alias cycle then reports the location of the computation it re-enters.
 
+The decision to forward a local uses the original operand in Bound IR.
+An action that forces a local can also implement a larger expression.
+Likewise, the source site records whether the original expression was a call.
+The evaluator can recover a delayed call's location without recognizing
+the instructions used to implement it.
+
+The root, definitions and newly delayed operands have templates.
+A template retains its own origin as well as a code ID.
+Each action has a site for reporting errors in that operation.
+An integer stores its digit range separately, just as a source reference
+stores the range of its contents.
+
 ## Demands and continuations
 
 In `(if p then f else g)(x)` the call first needs a function.

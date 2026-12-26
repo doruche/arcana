@@ -71,6 +71,13 @@ and which lexical bindings to save.
 The AST and both IRs share the original source buffer.
 After lowering, the evaluator can drop the AST and the bound tables.
 
+A template tells the evaluator which code to run when a cell is demanded.
+Its origin identifies the source expression that produced the handle.
+The operation it runs has its own source site for diagnostics.
+A literal or source reference carries the exact range of text to read.
+These distinctions let an operation change without moving the origin of
+a deferred result or changing the spelling of a literal.
+
 Consider `f(x) where { f = |v| [v, arcanum v], x = 1 / 0 }`.
 
 1. `LetRec` introduces the two shared computations for `f` and `x`.
@@ -138,7 +145,7 @@ computation, including a failure.
 The [example application](../examples/dependencies/app/main.arc) compares
 two references that reach one Arcanum through different projects.
 
-Expression, binding, code and local IDs all belong to one unit.
+Expression, binding, code, site and local IDs all belong to one unit.
 An evaluation can span several units, each with its own source and origin.
 A closure retains its definition environment while a deferred argument
 retains the caller's environment and unit.

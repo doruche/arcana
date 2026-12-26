@@ -12,10 +12,11 @@ See the [language rules](../../../reference/dynamic-semantics.md).
 
 | Type | Meaning |
 | --- | --- |
-| `Site` | A code entry in one compiled unit |
+| `Site` | A source location in one compiled unit |
+| `CodeId` | An executable action in that unit |
 | `CellId` | A computation slot in this heap |
 | `Env` | An empty environment, one captured cell or a lexical scope |
-| `Thunk` | A site together with the environment in which to evaluate it |
+| `Task` | The work a suspended cell must be able to start or retry |
 | `Value` | A handle identifying an evaluation and a cell or generated element |
 | `Data` | A result whose outer kind has been established |
 | `View` | The part of that result available to a consumer |
@@ -28,11 +29,11 @@ Member handles, Arcanum identities and collection keys pass through unchanged.
 A consumer can use collection keys to stop at back edges.
 Only Arcanum identity determines language equality directly.
 
-Two calls can evaluate the same site in the same environment and still
+Two calls can run the same code in the same environment and still
 produce distinct results.
 For example, `make() == make() where { make = || arcanum 0 }` is false.
 Memoization belongs to a dynamically allocated cell.
-Using the site and environment as a cache key would merge those identities.
+Using the code and environment as a cache key would merge those identities.
 
 Conversely, two different cells can return the same Arcanum.
 The identity is part of the result and survives selection, passing an
@@ -51,7 +52,8 @@ An argument cell can belong to a different source unit.
 The same two operand forms serve call arguments, collection members and
 Arcanum payloads.
 `Reuse` looks up the binding's cell and forwards its handle.
-`Delay` allocates a cell with a code site and a captured environment.
+`Delay` allocates a cell at the template's source origin.
+Its task pairs the entry code ID with a captured environment.
 Neither operation reads the cell's result.
 
 A [capture plan](../../arcana-computation/docs/lowering.md#computing-free-locals)
@@ -131,7 +133,7 @@ The machine repeatedly takes one of three actions.
 
 | Action | Next step |
 | --- | --- |
-| `Eval(thunk)` | Execute one Computation IR action at this site in this environment. |
+| `Eval(unit, code, env)` | Execute an action directly in its lexical environment. |
 | `Demand(value)` | Inspect a shared cell and follow the state rules below. |
 | `Return(data)` | Resume the top frame or finish the observation if the stack is empty. |
 
@@ -146,7 +148,7 @@ A call with no arguments saves an empty environment.
 A conditional saves the union of the two branches' free locals.
 
 A successful return enters the continuation with one outer value.
-A branch chooses the next site and leaves no extra frame.
+A branch chooses the next code entry and leaves no extra frame.
 An index operation checks that it has a list and holds that list in an
 `Index` frame while requesting the index.
 The frame then demands the selected element directly.
@@ -218,7 +220,11 @@ A successful return discards the frame.
 On failure each context frame prepends a note as the machine unwinds.
 An update for a delayed call also records the call site unless it is
 already the primary diagnostic or the next note.
-This check uses the code entry that started the update.
+Lowering records whether the delayed expression is a call.
+When starting a suspended expression, the machine saves that call site
+on the update frame, independently of the weak destination.
+A generated element also originates at a call but starts a generated task,
+so its update adds no such note.
 A branch that later enters a call shares the branch's update and adds no
 separate local call note.
 This identifies a failing model constructor such as `leg(cove, 0)` even

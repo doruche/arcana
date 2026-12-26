@@ -9,13 +9,15 @@ use arcana_ir::{self as bound, BinaryOp, BindingId, BindingKind, ExprId, ExprKin
 use super::captures;
 use super::{
     Action, Arguments, Arithmetic, Capture, CodeId, Computation, Continuation, Form, Local,
-    Operand, Order, Template, Unit,
+    Operand, Order, SiteId, SourceSite, Template, Unit,
 };
 
 /// Lower a bound unit without evaluating expressions or resolving files.
 /// The result is independent of the input tables and shares their source.
 pub fn lower(input: &bound::Unit) -> Unit {
     let mut compiler = Compiler {
+        input,
+        sites: Vec::new(),
         locals: HashMap::new(),
         uses: captures::Builder::new(input.expressions().len() + input.bindings().len()),
         pending: HashMap::new(),
@@ -27,23 +29,16 @@ pub fn lower(input: &bound::Unit) -> Unit {
             Visit::Enter(id) => {
                 stack.push(Visit::Exit(id, compiler.uses.position()));
                 let first = stack.len();
-                compiler.enter(input, &input[id].kind, |child| {
-                    stack.push(Visit::Enter(child))
-                });
+                compiler.enter(id, |child| stack.push(Visit::Enter(child)));
                 stack[first..].reverse();
             },
             Visit::Exit(id, start) => {
                 let captures = compiler.uses.plan(start);
-                let action = compiler.action(input, &input[id].kind, captures);
-                let code = Computation {
-                    range: input[id].range.clone(),
-                    template_captures: captures::templates(&action),
-                    action,
-                };
+                let action = compiler.action(id, captures);
                 compiler.pending.insert(
                     id,
                     Pending {
-                        code,
+                        action,
                         captures,
                         end: compiler.uses.position(),
                     },
@@ -51,12 +46,13 @@ pub fn lower(input: &bound::Unit) -> Unit {
             },
         }
     }
-    let root = compiler.emit(input.root()).code;
+    let root = compiler.delay(input.root());
     debug_assert!(compiler.pending.is_empty());
     Unit {
         source: input.source().clone(),
         root,
         code: compiler.code,
+        sites: compiler.sites,
         uses: compiler.uses.finish(),
     }
 }
@@ -69,12 +65,14 @@ enum Visit {
 // A reference can become either a force or a reused operand. Wait for
 // the enclosing operation to decide before giving it a code ID.
 struct Pending {
-    code: Computation,
+    action: Action,
     captures: Capture,
     end: usize,
 }
 
-struct Compiler {
+struct Compiler<'a> {
+    input: &'a bound::Unit,
+    sites: Vec<SourceSite>,
     locals: HashMap<BindingId, Local>,
     uses: captures::Builder,
     pending: HashMap<ExprId, Pending>,
@@ -88,11 +86,12 @@ fn definition(unit: &bound::Unit, id: BindingId) -> ExprId {
     value
 }
 
-impl Compiler {
-    fn enter(&mut self, unit: &bound::Unit, expr: &ExprKind, mut child: impl FnMut(ExprId)) {
+impl Compiler<'_> {
+    fn enter(&mut self, id: ExprId, mut child: impl FnMut(ExprId)) {
         use ExprKind::*;
 
-        match expr {
+        let unit = self.input;
+        match &unit[id].kind {
             Null | Boolean(_) | Integer | String(_) | SourceRef { .. } => {},
             Reference(id) => self.uses.read(self.locals[id]),
             Lambda { parameters, body } => {
@@ -138,41 +137,66 @@ impl Compiler {
         }
     }
 
-    fn emit(&mut self, id: ExprId) -> Template {
-        let Pending { code, captures, .. } = self.pending.remove(&id).expect("lowered child");
-        let id = CodeId(self.code.len());
-        self.code.push(code);
-        Template { code: id, captures }
+    fn site(&mut self, id: ExprId) -> SiteId {
+        let site = SiteId(self.sites.len());
+        self.sites.push(SourceSite {
+            range: self.input[id].range.clone(),
+            is_call: matches!(self.input[id].kind, ExprKind::Call { .. }),
+        });
+        site
+    }
+
+    fn emit(&mut self, id: ExprId) -> CodeId {
+        let Pending { action, .. } = self.pending.remove(&id).expect("lowered child");
+        let site = self.site(id);
+        let code = CodeId(self.code.len());
+        self.code.push(Computation {
+            site,
+            template_captures: captures::templates(&action),
+            action,
+        });
+        code
+    }
+
+    fn delay(&mut self, id: ExprId) -> Template {
+        let captures = self.pending[&id].captures;
+        let code = self.emit(id);
+        Template {
+            origin: self.code[code.0].site,
+            code,
+            captures,
+        }
     }
 
     fn operand(&mut self, id: ExprId) -> Operand {
-        if let Action::Force(local) = self.pending[&id].code.action {
+        // Forward only a bare reference in the original operand position.
+        if let ExprKind::Reference(binding) = self.input[id].kind {
             self.pending.remove(&id);
-            Operand::Reuse(local)
+            Operand::Reuse(self.locals[&binding])
         } else {
-            Operand::Delay(self.emit(id))
+            Operand::Delay(self.delay(id))
         }
     }
 
     fn eval(&mut self, first: ExprId, then: Continuation) -> Action {
         // Only reads after the first input can belong to the continuation.
         let save = self.uses.plan(self.pending[&first].end);
-        let first = self.emit(first);
         Action::Eval {
-            first: first.code,
+            first: self.emit(first),
             save,
             then,
         }
     }
 
-    fn action(&mut self, input: &bound::Unit, expr: &ExprKind, captures: Capture) -> Action {
+    fn action(&mut self, id: ExprId, captures: Capture) -> Action {
         use Action::Return;
         use ExprKind::*;
 
-        match expr {
+        let input = self.input;
+        match &input[id].kind {
             Null => Return(Form::Null),
             Boolean(value) => Return(Form::Boolean(*value)),
-            Integer => Return(Form::Integer),
+            Integer => Return(Form::Integer(input[id].range.clone())),
             String(value) => Return(Form::String(value.clone())),
             SourceRef { content_range } => Action::Load {
                 content: content_range.clone(),
@@ -192,14 +216,15 @@ impl Compiler {
                 Return(Form::Function(Arc::new(super::Lambda {
                     parameters: parameters.iter().map(|id| self.locals[id]).collect(),
                     captures,
-                    body: self.emit(*body).code,
+                    body: self.emit(*body),
                 })))
             },
             Where { body, definitions } => Action::LetRec {
                 definitions: definitions
                     .iter()
-                    .map(|&id| (self.locals[&id], self.emit(definition(input, id))))
+                    .map(|&id| (self.locals[&id], self.delay(definition(input, id))))
                     .collect(),
+                save: self.pending[body].captures,
                 body: self.emit(*body),
             },
             Prefix { op, operand } => match op {
@@ -212,11 +237,11 @@ impl Compiler {
                 self.eval(*record, Continuation::Select(name.normalized.clone()))
             },
             Index { collection, index } => {
-                let index = self.emit(*index).code;
+                let index = self.emit(*index);
                 self.eval(*collection, Continuation::Index(index))
             },
             Binary { op, left, right } => {
-                let right = self.emit(*right).code;
+                let right = self.emit(*right);
                 self.eval(*left, binary(*op, right))
             },
             Call { callee, arguments } => {
@@ -228,8 +253,8 @@ impl Compiler {
                 consequent,
                 alternative,
             } => {
-                let yes = self.emit(*consequent).code;
-                let no = self.emit(*alternative).code;
+                let yes = self.emit(*consequent);
+                let no = self.emit(*alternative);
                 self.eval(*condition, Continuation::Branch { yes, no })
             },
         }

@@ -121,7 +121,7 @@ pub struct Evaluation {
 impl Evaluation {
     fn new(units: Units, entry: UnitId) -> Self {
         let mut heap = Heap::new();
-        let root = heap.root(units.root(entry));
+        let root = heap.root(entry, units[entry].root());
         Self {
             units,
             heap,

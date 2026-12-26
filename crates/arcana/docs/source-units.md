@@ -86,8 +86,10 @@ Registration parses and checks the source, then
 The table retains the origin and Computation IR, including the source buffer.
 The syntax tree and Bound IR tables can be dropped.
 
-A `Site` combines the unit ID with a unit-local `CodeId`.
-The entry's range locates the expression in the original source.
+A `Site` combines the unit ID with a unit-local `SiteId`.
+It names an expression in the original source, independently of a `CodeId`.
+The cell retains the site of the deferred expression through completion.
+An operation reports failures at its own site in the same unit.
 A closure runs its body in the defining unit.
 A deferred argument keeps its caller's site, so demanding it can lead back
 to the caller's source and dependency environment.

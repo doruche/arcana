@@ -2,9 +2,9 @@
 //! belongs to the unit whose code names its locals, even when an argument
 //! cell belongs to another unit.
 
-use arcana_computation::{Capture, CodeId, Local, Operand, Template, Unit};
+use arcana_computation::{Capture, Local, Operand, Template, Unit};
 
-use super::{Heap, Site, Thunk, Units, Value};
+use super::{Heap, Units, Value};
 use crate::heap::{CellId, Env};
 use crate::units::UnitId;
 
@@ -23,13 +23,6 @@ impl<'a> Bindings<'a> {
         }
     }
 
-    pub(super) fn site(&self, code: CodeId) -> Site {
-        Site {
-            unit: self.unit,
-            code,
-        }
-    }
-
     pub(super) fn capture(&self, heap: &mut Heap, plan: Capture) -> Env {
         heap.project(self.env, self.code.captures(plan))
     }
@@ -39,10 +32,7 @@ impl<'a> Bindings<'a> {
             Operand::Reuse(local) => heap.binding(self.env, local),
             Operand::Delay(template) => {
                 let env = self.capture(heap, template.captures);
-                heap.suspend(Thunk {
-                    site: self.site(template.code),
-                    env,
-                })
+                heap.suspend(self.unit, template, env)
             },
         }
     }
@@ -63,10 +53,7 @@ impl<'a> Bindings<'a> {
         let bindings = definitions
             .iter()
             .map(|&(local, rhs)| {
-                let cell = heap.suspend(Thunk {
-                    site: self.site(rhs.code),
-                    env: Env::Empty,
-                });
+                let cell = heap.suspend(self.unit, rhs, Env::Empty);
                 (local, cell)
             })
             .collect();

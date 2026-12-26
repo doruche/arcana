@@ -47,7 +47,7 @@ fn check(input: &str) {
         let range = &bound[position.owner].range;
         let (_, owner) = unit
             .computations()
-            .find(|(_, c)| &c.range == range)
+            .find(|(_, c)| &unit[c.site].range == range)
             .unwrap();
         let local = match &owner.action {
             Action::Return(Form::Function(lambda)) => lambda.parameters[position.index],
@@ -83,25 +83,34 @@ fn check(input: &str) {
     };
     let operand = |op: &Operand| {
         if let Operand::Delay(t) = op {
-            verify(t.captures, unit[t.code].range.clone());
+            verify(t.captures, unit[unit[t.code].site].range.clone());
         }
     };
     for (_, code) in unit.computations() {
         match &code.action {
             // Include parameter declarations when finding a closure's free locals.
-            Action::Return(Form::Function(lambda)) => verify(lambda.captures, code.range.clone()),
+            Action::Return(Form::Function(lambda)) => {
+                verify(lambda.captures, unit[code.site].range.clone())
+            },
             Action::Return(Form::Arcanum(value)) => operand(value),
             Action::Return(Form::Record(fields)) => fields.iter().for_each(|(_, v)| operand(v)),
             Action::Return(Form::List(items)) => items.iter().for_each(operand),
-            Action::LetRec { definitions, body } => {
+            Action::LetRec {
+                definitions,
+                body,
+                save,
+            } => {
                 for (_, t) in definitions {
-                    verify(t.captures, unit[t.code].range.clone());
+                    verify(t.captures, unit[unit[t.code].site].range.clone());
                 }
-                verify(body.captures, unit[body.code].range.clone());
+                verify(*save, unit[unit[*body].site].range.clone());
             },
             Action::Eval { first, save, then } => {
                 // Only reads following the first input can belong to the continuation.
-                verify(*save, unit[*first].range.end..code.range.end);
+                verify(
+                    *save,
+                    unit[unit[*first].site].range.end..unit[code.site].range.end,
+                );
                 if let Continuation::Apply(args) = then {
                     args.operands().iter().for_each(operand);
                 }

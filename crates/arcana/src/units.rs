@@ -8,7 +8,7 @@ use std::ops::Index;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arcana_computation::{Action, CodeId, Computation, Continuation, Unit, lower};
+use arcana_computation::{SiteId, SourceSite, Unit, lower};
 use arcana_diagnostics::{Diagnostic, Note};
 use arcana_parser::Parser;
 use arcana_resolver::Resolver;
@@ -20,11 +20,11 @@ use crate::{Error, ErrorKind};
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct UnitId(usize);
 
-/// A code ID is only meaningful in the unit that produced it.
+/// A source location qualified by the unit that owns its text.
 #[derive(Clone, Copy)]
 pub(crate) struct Site {
     pub unit: UnitId,
-    pub code: CodeId,
+    pub id: SiteId,
 }
 
 /// The source of a deferred computation, retained independently of the evaluation.
@@ -106,10 +106,10 @@ pub(crate) struct Units {
 }
 
 impl Index<Site> for Units {
-    type Output = Computation;
+    type Output = SourceSite;
 
-    fn index(&self, site: Site) -> &Computation {
-        &self[site.unit][site.code]
+    fn index(&self, site: Site) -> &SourceSite {
+        &self[site.unit][site.id]
     }
 }
 
@@ -133,13 +133,6 @@ impl Units {
         self.register(Input::Memory(None), text)
     }
 
-    pub fn root(&self, unit: UnitId) -> Site {
-        Site {
-            unit,
-            code: self[unit].root(),
-        }
-    }
-
     fn register(&mut self, input: Input, text: SourceText) -> Result<UnitId, Error> {
         let ast = Parser::new(&text).parse().map_err(|error| {
             Error::source_error(ErrorKind::Parse, input.path(), Some(&text), vec![error])
@@ -159,20 +152,11 @@ impl Units {
         Origin {
             path: source.input.path(),
             text: source.code.source().clone(),
-            range: source.code[site.code].range.clone(),
+            range: self[site].range.clone(),
         }
     }
 
     pub fn delayed_call(&self, error: Error, site: Site) -> Error {
-        if !matches!(
-            self[site].action,
-            Action::Eval {
-                then: Continuation::Apply(_),
-                ..
-            }
-        ) {
-            return error;
-        }
         let at = self.origin(site);
         // A cross-unit call already has a context frame. Other failures
         // (e.g. arity errors) point to the call itself.
@@ -195,14 +179,14 @@ impl Units {
             source.code.source().clone(),
             Note {
                 message: message.into(),
-                range: source.code[site.code].range.clone(),
+                range: self[site].range.clone(),
             },
         )
     }
 
     pub fn error(&self, site: Site, kind: ErrorKind, message: impl Into<String>) -> Error {
         let source = &self.loaded[site.unit.0];
-        let range = source.code[site.code].range.clone();
+        let range = self[site].range.clone();
         Error::source_error(
             kind,
             source.input.path(),

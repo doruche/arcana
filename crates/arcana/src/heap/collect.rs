@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use super::table::Marks;
 use super::{
-    Cell, CellId, Env, Generated, Generator, GeneratorId, Heap, Location, State, Task, Thunk,
-    Update, Value,
+    Cell, CellId, Env, Generated, Generator, GeneratorId, Heap, Location, State, Task, Update,
+    Value,
 };
 use crate::statistics::HeapSize;
 
@@ -244,18 +244,12 @@ impl Trace for Env {
     }
 }
 
-impl Trace for Thunk {
-    fn trace(&self, marker: &mut Marker) {
-        self.env.trace(marker);
-    }
-}
-
 impl Trace for Cell {
     fn trace(&self, marker: &mut Marker) {
         // Cancellation may restore an evaluating task to Suspended.
         match &self.state {
             State::Suspended(task) | State::Evaluating(task) => match task {
-                Task::Expression(env) => env.trace(marker),
+                Task::Expression(_, env) => env.trace(marker),
                 Task::Generate(function, _) => function.trace(marker),
             },
             State::Ready(Ok(data)) => data.trace(marker),

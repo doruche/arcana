@@ -11,8 +11,10 @@ would never produce a value.
 
 ## Reading code
 
-Start at [`Unit::root`] and index the unit with a [`CodeId`].
-Each [`Computation`] has an [`Action`] and a source range.
+Start at the [`Template`] returned by [`Unit::root`].
+Index the unit with its [`CodeId`] to read a [`Computation`], or with its
+origin [`SiteId`] to read the original [`SourceSite`].
+Each computation pairs an [`Action`] with the site of its operation.
 Consider the call in `|f, x| f(x)`.
 
 ```rust
@@ -24,7 +26,7 @@ use arcana_source::SourceText;
 let source = SourceText::new("|f, x| f(x)");
 let ast = Parser::new(&source).parse().unwrap();
 let code = lower(&analyze(&ast).unwrap());
-let Action::Return(Form::Function(lambda)) = &code[code.root()].action
+let Action::Return(Form::Function(lambda)) = &code[code.root().code].action
 else { panic!() };
 let [f, x] = [lambda.parameters[0], lambda.parameters[1]];
 assert!(code.captures(lambda.captures).next().is_none());

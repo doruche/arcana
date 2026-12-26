@@ -22,6 +22,19 @@ impl fmt::Debug for CodeId {
     }
 }
 
+/// A source location in one unit. Index the unit with this ID to read
+/// the location independently of any code generated for it.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct SiteId(usize);
+
+#[derive(Debug)]
+pub struct SourceSite {
+    pub range: TextRange,
+    /// Whether the source expression itself is a call. A call reached
+    /// inside a branch does not make the conditional a call.
+    pub is_call: bool,
+}
+
 /// A lexical variable in one unit. Its contents are always a handle to
 /// a shared computation, even when the handle comes from another unit.
 /// Declarations within a group are ordered by source position.
@@ -35,11 +48,11 @@ impl fmt::Debug for Local {
     }
 }
 
-/// A code entry and the locals to carry from the enclosing environment.
-/// A function body also receives its parameters when the function is called.
-/// The enclosing operation decides whether to allocate a shared cell.
+/// A deferred computation. Keep its origin for the lifetime of the handle,
+/// even if the code it enters performs an operation at a different site.
 #[derive(Clone, Copy, Debug)]
 pub struct Template {
+    pub origin: SiteId,
     pub code: CodeId,
     pub captures: Capture,
 }
@@ -53,13 +66,13 @@ pub enum Operand {
     Delay(Template),
 }
 
-/// Construct one outer value. The integer's digits are in the source range
-/// of the enclosing computation. A function takes its parameters in order.
+/// Construct one outer value.
 #[derive(Debug)]
 pub enum Form {
     Null,
     Boolean(bool),
-    Integer,
+    /// Read only these decimal digits when the number is demanded.
+    Integer(TextRange),
     String(Arc<str>),
     List(Vec<Operand>),
     Record(Vec<(Arc<str>, Operand)>),
@@ -169,7 +182,8 @@ pub enum Action {
         definitions: Vec<(Local, Template)>,
         /// Enter the body directly with its free locals from the extended
         /// scope. The body needs no new cell.
-        body: Template,
+        body: CodeId,
+        save: Capture,
     },
     /// Save the continuation's free locals and evaluate the first input
     /// in the current environment. Only a successful result enters `then`.
@@ -180,18 +194,19 @@ pub enum Action {
     },
 }
 
-/// A static action and the source range used for its origin and diagnostics.
+/// An executable action and the site of the operation it performs.
 #[derive(Debug)]
 pub struct Computation {
-    pub range: TextRange,
+    pub site: SiteId,
     pub action: Action,
     template_captures: usize,
 }
 
 impl Computation {
-    /// Total number of bindings captured by the direct templates of this
-    /// action, excluding any continuation. See [`Arguments::template_captures`]
-    /// for the work done at application.
+    /// Total bindings captured when constructing a value or entering a
+    /// recursive group, including the projection for the group's body.
+    /// An `Eval` uses its own `save` plan and defers argument preparation
+    /// until application. See [`Arguments::template_captures`].
     pub fn template_captures(&self) -> usize {
         self.template_captures
     }
@@ -201,8 +216,9 @@ impl Computation {
 /// belong to this unit. No runtime handles or file resolutions live here.
 pub struct Unit {
     source: SourceText,
-    root: CodeId,
+    root: Template,
     code: Vec<Computation>,
+    sites: Vec<SourceSite>,
     uses: captures::Uses,
 }
 
@@ -211,7 +227,8 @@ impl Unit {
         &self.source
     }
 
-    pub fn root(&self) -> CodeId {
+    /// The shared entry of this unit. Its capture plan is empty.
+    pub fn root(&self) -> Template {
         self.root
     }
 
@@ -241,5 +258,13 @@ impl Index<CodeId> for Unit {
 
     fn index(&self, id: CodeId) -> &Computation {
         &self.code[id.0]
+    }
+}
+
+impl Index<SiteId> for Unit {
+    type Output = SourceSite;
+
+    fn index(&self, id: SiteId) -> &SourceSite {
+        &self.sites[id.0]
     }
 }

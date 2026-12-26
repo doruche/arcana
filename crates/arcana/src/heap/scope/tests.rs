@@ -2,7 +2,7 @@ use arcana_computation::{Action, Form};
 use arcana_source::SourceText;
 
 use super::*;
-use crate::units::Units;
+use crate::units::{Site, Units};
 use crate::value::Data;
 
 fn parameters(count: usize) -> (Site, Box<[Local]>) {
@@ -11,8 +11,12 @@ fn parameters(count: usize) -> (Site, Box<[Local]>) {
     let id = units
         .memory(SourceText::new(format!("|{}| null", names.join(","))))
         .unwrap();
-    let site = units.root(id);
-    let Action::Return(Form::Function(lambda)) = &units[site].action else {
+    let root = units[id].root();
+    let site = Site {
+        unit: id,
+        id: root.origin,
+    };
+    let Action::Return(Form::Function(lambda)) = &units[id][root.code].action else {
         panic!()
     };
     (site, lambda.parameters.clone())

@@ -10,7 +10,6 @@ use std::sync::Arc;
 use arcana_computation::Local;
 
 use super::{CellId, Heap, Marker, Trace};
-use crate::units::Site;
 
 type Binding = (Local, CellId);
 type Bindings = Arc<[Binding]>;
@@ -58,14 +57,6 @@ impl Pool {
         }
         array
     }
-}
-
-/// The same code can run in many dynamic scopes. Even identical thunks
-/// can be delayed independently, so a thunk is never a cache key.
-#[derive(Clone, Copy)]
-pub(crate) struct Thunk {
-    pub site: Site,
-    pub env: Env,
 }
 
 impl Heap {

@@ -7,11 +7,11 @@ mod call;
 mod equality;
 mod native;
 
-use arcana_computation::{Action, Arithmetic, Continuation, Form, Order};
+use arcana_computation::{Action, Arithmetic, CodeId, Continuation, Form, Order};
 use arcana_resolver::Target;
 
-use crate::heap::{self, Env, Heap, Marker, Thunk, Trace, Update};
-use crate::units::{Site, Units};
+use crate::heap::{self, Env, Heap, Marker, Task, Trace, Update};
+use crate::units::{Site, UnitId, Units};
 use crate::value::{Data, Function};
 use crate::{Error, ErrorKind, List, Number, Record, Value};
 use bindings::Bindings;
@@ -19,7 +19,7 @@ use call::Call;
 use equality::Comparison;
 
 enum Control {
-    Eval(Thunk),
+    Eval(UnitId, CodeId, Env),
     Demand(Value),
     Return(Data),
 }
@@ -27,7 +27,8 @@ enum Control {
 use Control::{Demand, Eval, Return};
 
 enum Frame {
-    Update(Update),
+    // The write is weak. The call site survives even if its target dies.
+    Update { target: Update, call: Option<Site> },
     Context(Site, &'static str),
     Continue(Site, Env, Continuation),
     Generate(Site, usize),
@@ -78,13 +79,11 @@ impl Machine<'_> {
         // Only after its update do we attach the requesting unit's context.
         while let Some(frame) = self.stack.pop() {
             match frame {
-                Frame::Update(update) => {
-                    // Recover the delayed call at this sharing boundary
-                    // without retaining a frame per local tail call.
-                    if let Some(site) = update.expression {
+                Frame::Update { target, call } => {
+                    if let Some(site) = call {
                         error = self.units.delayed_call(error, site);
                     }
-                    self.heap.complete(update, Err(error.clone()));
+                    self.heap.complete(target, Err(error.clone()));
                 },
                 Frame::Context(site, message) => error = self.units.context(error, site, message),
                 Frame::CompareLeft(comparison, _) | Frame::CompareRight(comparison, _) => {
@@ -115,8 +114,8 @@ impl Machine<'_> {
             {
                 // Exhaustion is a consumer decision. Never cache it as a failure.
                 while let Some(frame) = self.stack.pop() {
-                    if let Frame::Update(update) = frame {
-                        self.heap.cancel(update);
+                    if let Frame::Update { target, .. } = frame {
+                        self.heap.cancel(target);
                     }
                 }
                 return Ok(None);
@@ -128,7 +127,7 @@ impl Machine<'_> {
                     next.trace(marker);
                     marker.stack(self.stack);
                     self.stack.iter_mut().filter_map(|frame| match frame {
-                        Frame::Update(update) => Some(update),
+                        Frame::Update { target, .. } => Some(target),
                         _ => None,
                     })
                 });
@@ -137,7 +136,7 @@ impl Machine<'_> {
             stats.steps = stats.steps.saturating_add(1);
             next = match next {
                 Demand(value) => self.demand(value)?,
-                Eval(thunk) => self.eval(thunk)?,
+                Eval(unit, code, env) => self.eval(unit, code, env)?,
                 Return(data) => match self.stack.pop() {
                     None => return Ok(Some(data)),
                     Some(frame) => self.resume(frame, data)?,
@@ -154,34 +153,39 @@ impl Machine<'_> {
                 ErrorKind::CyclicDemand,
                 "cyclic demand for an unfinished computation",
             )),
-            heap::Demand::Generate(site, generator, index, update) => {
-                self.stack.push(Frame::Update(update));
+            heap::Demand::Start(site, Task::Generate(generator, index), target) => {
+                // The element has the generation site's origin but does
+                // not execute the source call that constructed the list.
+                self.stack.push(Frame::Update { target, call: None });
                 self.stack.push(Frame::Generate(site, index));
                 Ok(self.demand_from(site, generator, "generator demanded here"))
             },
-            heap::Demand::Start(thunk, update) => {
-                self.stack.push(Frame::Update(update));
-                Ok(Eval(thunk))
+            heap::Demand::Start(site, Task::Expression(code, env), target) => {
+                let call = self.units[site].is_call.then_some(site);
+                self.stack.push(Frame::Update { target, call });
+                Ok(Eval(site.unit, code, env))
             },
         }
     }
 
-    fn eval(&mut self, thunk: Thunk) -> Result<Control, Error> {
-        let Thunk { site, env } = thunk;
-        let bindings = Bindings::new(self.units, site.unit, env);
-        let code = &self.units[site];
+    fn eval(&mut self, unit: UnitId, id: CodeId, env: Env) -> Result<Control, Error> {
+        let bindings = Bindings::new(self.units, unit, env);
+        let code = &self.units[unit][id];
+        let site = Site {
+            unit,
+            id: code.site,
+        };
         Ok(match &code.action {
             Action::Return(form) => {
                 let data = match form {
                     Form::Null => Data::Null,
                     Form::Boolean(value) => Data::Boolean(*value),
-                    Form::Integer => {
-                        let digits = self.units[site.unit].text(&code.range);
-                        self.heap.computed_number(Number::literal(digits))
-                    },
+                    Form::Integer(digits) => self
+                        .heap
+                        .computed_number(Number::literal(self.units[unit].text(digits))),
                     Form::String(value) => Data::String(value.clone()),
                     Form::Function(lambda) => Data::Function(Function::Closure {
-                        unit: site.unit,
+                        unit,
                         lambda: lambda.clone(),
                         env: bindings.capture(self.heap, lambda.captures),
                     }),
@@ -218,20 +222,21 @@ impl Machine<'_> {
                 Target::File(path) => {
                     self.stack.push(Frame::Context(site, "referenced here"));
                     let target = self.units.file(path)?;
-                    Demand(self.heap.root(self.units.root(target)))
+                    Demand(self.heap.root(target, self.units[target].root()))
                 },
             },
-            Action::LetRec { body, definitions } => Eval(Thunk {
-                site: bindings.site(body.code),
-                env: bindings.recursive(self.heap, definitions, body.captures),
-            }),
+            Action::LetRec {
+                definitions,
+                body,
+                save,
+            } => {
+                let env = bindings.recursive(self.heap, definitions, *save);
+                Eval(unit, *body, env)
+            },
             Action::Eval { first, save, then } => {
                 let saved = bindings.capture(self.heap, *save);
                 self.stack.push(Frame::Continue(site, saved, then.clone()));
-                Eval(Thunk {
-                    site: bindings.site(*first),
-                    env,
-                })
+                Eval(unit, *first, env)
             },
         })
     }
@@ -245,12 +250,7 @@ impl Machine<'_> {
         then: Continuation,
         data: Data,
     ) -> Result<Control, Error> {
-        let eval = |code| {
-            Eval(Thunk {
-                site: Site { code, ..site },
-                env,
-            })
-        };
+        let eval = |code| Eval(site.unit, code, env);
         Ok(match then {
             Continuation::Apply(args) => self.call(Call::Source(site, env, args), data)?,
             Continuation::Branch { yes, no } => match data {
@@ -314,8 +314,8 @@ impl Machine<'_> {
 
     fn resume(&mut self, frame: Frame, data: Data) -> Result<Control, Error> {
         Ok(match frame {
-            Frame::Update(update) => {
-                self.heap.complete(update, Ok(data.clone()));
+            Frame::Update { target, .. } => {
+                self.heap.complete(target, Ok(data.clone()));
                 Return(data)
             },
             Frame::Context(..) => Return(data),
@@ -400,7 +400,7 @@ impl Machine<'_> {
 impl Trace for Control {
     fn trace(&self, marker: &mut Marker) {
         match self {
-            Eval(thunk) => thunk.trace(marker),
+            Eval(_, _, env) => env.trace(marker),
             Demand(value) => value.trace(marker),
             Return(data) => data.trace(marker),
         }
@@ -411,7 +411,7 @@ impl Trace for Frame {
     fn trace(&self, marker: &mut Marker) {
         match self {
             // Updates are weak and considered after tracing the stack.
-            Self::Update(_) => {},
+            Self::Update { .. } => {},
             Self::Continue(_, env, _) => env.trace(marker),
             Self::Native(_, step) => step.trace(marker),
             Self::Index(_, list) => list.trace(marker),
