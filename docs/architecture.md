@@ -5,18 +5,27 @@ The [CLI](../crates/arcana-cli/README.md) and
 Each run of the frontend handles one complete source unit.
 
 ```text
-SourceText → Parser → Ast → analyze → IR Unit ──→ Evaluation → observe → View
-               │       │                 │
-               ↓       ↓                 ↓
-            tokens    AST          check or emit IR
+SourceText → Parser → Ast → analyze → Bound IR → lower → Computation IR
+                │      │                 │                    │
+                ↓      ↓                 ↓                    ├──→ computation
+             tokens   ast             bound                   ↓
+                                                        Evaluation
+                                                              │ observe
+                                                              ↓
+                                                             View
 ```
 
-The CLI's `check` and `inspect` commands select a stopping point.
+The CLI's `inspect` command can show tokens, the AST or either IR.
 Token inspection observes the parser as it runs, so even token output
 depends on the syntactic context.
-Checking and IR inspection both require successful static analysis.
-The library retains the checked entry and creates a handle to its deferred
+`check` and `inspect bound` stop after successful static analysis.
+`inspect computation` also lowers the checked unit.
+The library retains the compiled entry and creates a handle to its deferred
 root computation.
+Only observation starts evaluation.
+[What the evaluator needs from compiled code](evaluation-boundaries.md)
+compares this pipeline with two alternatives that each omit one of the IRs
+from the execution path.
 
 ## Representations and passes
 
@@ -32,30 +41,67 @@ The [parser](../crates/arcana-parser/docs/parsing.md) builds that tree.
 Syntax inspection and static analysis can both read it without depending
 on the parser's internal state.
 
+### Bound IR
+
 [Static analysis](../crates/arcana-semantics/docs/analysis.md) resolves names
-and checks the entire tree before producing an
-[IR unit](../crates/arcana-ir/README.md).
-The IR preserves expression structure and replaces lexical name lookups
-with binding IDs.
-The AST and IR share the original source buffer.
-The evaluator can retain the IR after the AST has been dropped.
+and checks the entire tree before producing a
+[Bound IR unit](../crates/arcana-ir/README.md).
+This representation preserves expression structure and replaces lexical
+name lookups with binding IDs.
 
-For example, in `x where { x = x }` the two uses of `x` occupy distinct
-positions in a finite tree.
+In `x where { x = x }` the two uses of `x` occupy distinct positions in
+a finite tree.
 Both identify the same binding.
-Following that binding to its definition value can lead back to the
-same use indefinitely.
+Following that binding to its definition value can lead back to the same
+use indefinitely.
 
-The IR builder checks structural ownership and that references stay
-within the scope of their declarations.
-The resolver must select the nearest declaration with the same normalized
-name.
+The builder checks structural ownership and that references stay within
+the scope of their declarations.
+The name resolver must select the nearest declaration with the same
+normalized name.
 A traversal of structural children always terminates.
 A consumer that follows lexical links also needs to account for recursion.
 
+### Computation IR
+
+[Lowering](../crates/arcana-computation/docs/lowering.md) turns a bound unit
+into [code for one unit](../crates/arcana-computation/README.md).
+It decides where to demand a value, where to reuse or delay a computation
+and which lexical bindings to save.
+The AST and both IRs share the original source buffer.
+After lowering, the evaluator can drop the AST and the bound tables.
+
+Consider `f(x) where { f = |v| [v, arcanum v], x = 1 / 0 }`.
+
+1. `LetRec` introduces the two shared computations for `f` and `x`.
+2. `Eval` requests the value of `f`, saving the handle for `x` until the
+   call can proceed.
+3. `Apply` passes that handle to the parameter `v`.
+4. The list reuses the handle for the first element and delays a fresh
+   Arcanum construction for the second.
+
+The code specifies a local order wherever execution depends on an earlier
+result.
+The positions of code entries in the table impose no order on independent
+demands.
+A consumer can observe the second element as an Arcanum without triggering
+the division.
+Demanding its payload and demanding the first element both reach the same
+failure.
+
+The runtime decides the outcome of a demand and owns sharing, cancellation,
+failure paths and garbage collection.
+A [static continuation](../crates/arcana-computation/src/lib.rs) describes
+how to use the first result of an operation.
+A [machine frame](../crates/arcana/src/machine.rs) carries any values or
+handles that must stay alive while waiting.
+This boundary leaves the physical encoding of code open.
+[Inputs to a computation](computation-inputs.md) examines how a call
+transfers handles and which choices the interpreter can make about storage.
+
 ## Source units
 
-Both representations preserve the range of a source reference and its
+The AST and both IRs preserve the range of a source reference and its
 exact contents.
 The frontend can check the referring unit without opening the target.
 An unused reference can name a missing or invalid file.
@@ -80,19 +126,19 @@ The runtime has no production dependency on the manifest reader.
 The provider binds a name to a directory or to the runtime's fixed set
 of [native units](projects.md#native-units-in-core).
 For a native target the interpreter returns a function directly.
-The parser, name resolver and IR need no special form for a native call.
+Both IRs use ordinary references and applications for native calls.
 The interpreter checks arity and shares arguments for both kinds of
 function.
 
 For a file the canonical path determines both the unit's identity and where
 it resolves its own references.
 The first request runs the shared frontend on the target.
-Other routes to that file reuse its checked unit and the same root
+Other routes to that file reuse its compiled unit and the same root
 computation, including a failure.
 The [example application](../examples/dependencies/app/main.arc) compares
 two references that reach one Arcanum through different projects.
 
-Expression and binding IDs are local to their unit.
+Expression, binding, code and local IDs all belong to one unit.
 An evaluation can span several units, each with its own source and origin.
 A closure retains its definition environment while a deferred argument
 retains the caller's environment and unit.
@@ -103,7 +149,7 @@ retains the caller's environment and unit.
 Arcana source composes computations and invokes functions.
 The consumer chooses which existing handles to observe.
 Each observation runs an [interpreter](../crates/arcana/docs/evaluation.md)
-over the checked IR with an empty control stack.
+over Computation IR with an empty control stack.
 The evaluation shares a heap across observations.
 Its [collector](../crates/arcana/docs/collection.md) preserves completed
 values and failures for reachable computations, including every handle
@@ -114,7 +160,7 @@ Observing the root yields a record with both field handles.
 Demanding `other` fails, and the retained handle for `answer` still yields
 `42`.
 
-Any transformation of the IR must preserve this
+Transformations of either IR must preserve this
 [sharing behavior](../reference/dynamic-semantics.md#demand-and-sharing).
 For example, two calls to `|| arcanum 1` can share the function but must
 produce distinct identities.

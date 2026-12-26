@@ -16,6 +16,8 @@ Arcanum references and graphs in models such as
 across four projects.
 
 [Architecture](architecture.md) traces the data shared between crates.
+[Evaluation boundaries](evaluation-boundaries.md) examines the roles of
+the two IRs and the runtime using alternative implementations.
 [Testing](testing.md) lists the workspace checks and where to add tests.
 [Runtime and library questions](open-questions.md) connects measurements
 to open design choices in the evaluator, core and std.
@@ -29,8 +31,9 @@ The [language reference](../reference/README.md) defines program behavior.
 | [`arcana-diagnostics`](../crates/arcana-diagnostics/README.md) | Diagnostics, notes and display |
 | [`arcana-syntax`](../crates/arcana-syntax/README.md) | Tokens, operators and syntax trees |
 | [`arcana-parser`](../crates/arcana-parser/README.md) | [Scanning and grouping expressions](../crates/arcana-parser/docs/parsing.md) |
-| [`arcana-ir`](../crates/arcana-ir/README.md) | Checked expressions and bindings |
-| [`arcana-semantics`](../crates/arcana-semantics/README.md) | [Static checks and lowering to IR](../crates/arcana-semantics/docs/analysis.md) |
+| [`arcana-ir`](../crates/arcana-ir/README.md) | Bound IR with checked expressions and lexical bindings |
+| [`arcana-semantics`](../crates/arcana-semantics/README.md) | [Static checks and lowering to Bound IR](../crates/arcana-semantics/docs/analysis.md) |
+| [`arcana-computation`](../crates/arcana-computation/README.md) | [Lowering to Computation IR](../crates/arcana-computation/docs/lowering.md) with explicit demands and capture plans |
 | [`arcana-resolver`](../crates/arcana-resolver/README.md) | File and native targets, named dependency lookup and canonical paths |
 | [`arcana-project`](../crates/arcana-project/README.md) | Project discovery, manifests and toolchain libraries |
 | [`arcana`](../crates/arcana/README.md) | [Loading source units](../crates/arcana/docs/source-units.md) and [evaluating on demand](../crates/arcana/docs/evaluation.md) |
@@ -46,7 +49,7 @@ Open `target/doc/arcana/index.html` for the observation API.
   The [route example](../crates/arcana/examples/route.rs) uses the Rust API.
 - File loading uses the process's filesystem access and provides no sandbox
   or atomic snapshot.
-- An evaluation retains checked units and all reachable computations.
+- An evaluation retains compiled units and all reachable computations.
   [Garbage collection](../crates/arcana/docs/collection.md) reclaims
   unreachable computations between interpreter transitions.
   Ordinary demands can diverge.

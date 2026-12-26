@@ -76,8 +76,9 @@ Cargo runs the Rust tests and documentation examples.
 | --- | --- |
 | Byte offsets and positions | [Source locations](../crates/arcana-source/tests/locations.rs) |
 | Token boundaries and grouping | [Tokens](../crates/arcana-parser/tests/tokens.rs) · [Grammar](../crates/arcana-parser/tests/grammar.rs) · [Operator pairs](../crates/arcana-parser/tests/operators.rs) |
-| Tree and binding invariants | [Syntax storage](../crates/arcana-syntax/tests/storage.rs) · [IR builder](../crates/arcana-ir/tests/builder.rs) |
-| Name resolution and lowering | [Static semantics](../crates/arcana-semantics/tests/conformance.rs) · [Expression roles and ranges](../crates/arcana-semantics/tests/expressions.rs) |
+| Tree and binding invariants | [Syntax storage](../crates/arcana-syntax/tests/storage.rs) · [Bound IR builder](../crates/arcana-ir/tests/builder.rs) |
+| Name resolution and Bound IR | [Static semantics](../crates/arcana-semantics/tests/conformance.rs) · [Expression roles and ranges](../crates/arcana-semantics/tests/expressions.rs) |
+| Computation IR | [Demands and suspension boundaries](../crates/arcana-computation/tests/lowering.rs) · [Capture plans](../crates/arcana-computation/tests/captures.rs) |
 | Observable results and failures | [Demand order](../crates/arcana/tests/conformance.rs) · [Numbers](../crates/arcana/tests/numbers.rs) · [Equality](../crates/arcana/tests/equality.rs) |
 | Sharing and retained handles | [Observations](../crates/arcana/tests/observation.rs) · [Deep demands](../crates/arcana/tests/depth.rs) |
 | File and dependency lookup | [Resolution](../crates/arcana-resolver/tests/resolution.rs) · [Projects](../crates/arcana-project/tests/projects.rs) |
@@ -85,6 +86,7 @@ Cargo runs the Rust tests and documentation examples.
 | Native calls, generated lists and interrupted scans | [Native evaluation](../crates/arcana/tests/native.rs) |
 | Library errors and callback origins | [Toolchain libraries](../crates/arcana/tests/units/libraries.rs) |
 | Files and cross-unit errors | [Loading](../crates/arcana/tests/units/main.rs) · [Demand paths](../crates/arcana/tests/units/context.rs) |
+| Environment storage | [Projection, sharing and slot reuse](../crates/arcana/src/heap/scope/tests.rs) |
 | Garbage collection | [Heap accounting and reuse](../crates/arcana/tests/collection.rs) · [Stress and sharing](../crates/arcana/tests/gc_semantics.rs) |
 | Optional observations and retries | [Observation budgets](../crates/arcana/tests/budget.rs) |
 | Suite traversal and Boolean checks | [Test runner](../crates/arcana-test/tests/runner.rs) |
@@ -96,6 +98,8 @@ For a focused run, select the package and integration test by name.
 
 ```sh
 cargo test --locked -p arcana-semantics --test resolution
+cargo test --locked -p arcana-computation
+cargo test --locked -p arcana --test collection --test budget
 cargo test --locked -p arcana --test units
 ```
 
@@ -104,6 +108,13 @@ cargo test --locked -p arcana --test units
 The [resolution test](../crates/arcana-semantics/tests/generated.rs) finds
 the smallest enclosing source interval declaring each name and compares
 that result with the binding selected by the resolver.
+
+The [capture test](../crates/arcana-computation/tests/captures.rs) nests
+expressions inside different scopes and waiting operations.
+It uses source ranges to find each free reference and checks the exact
+set of captured locals and the bindings needed by each recursive body.
+Compare `arcana inspect bound` and `arcana inspect computation` on the same
+input to follow a reference through lowering.
 
 The [runtime tests](../crates/arcana/tests/generated.rs) use ring lengths
 and marker positions to predict which member determines a comparison.
