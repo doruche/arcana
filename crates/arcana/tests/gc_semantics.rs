@@ -1,6 +1,7 @@
 //! Compare the same observations with no automatic collection and with a
 //! collection at each machine boundary. Identity comparisons stay within a run.
 
+use std::collections::HashSet;
 use std::fs;
 
 use arcana::CollectionPolicy::{Disabled, Stress};
@@ -94,6 +95,116 @@ fn overlapping_captures_keep_each_input_and_share_the_common_one() {
             let payload = token(&mut eval, item).payload();
             assert!(
                 matches!(eval.observe(payload), Ok(View::Number(n)) if n.as_i64() == Some(expected))
+            );
+        }
+    }
+}
+
+#[test]
+fn calls_with_the_same_captures_delay_fresh_arguments_and_forward_existing_ones() {
+    let source = "[shared, xs, xs[0](), xs[1](), xs[0]()] where {
+        shared = arcanum null,
+        xs = <core/list.arc>.generate(2, |i| || send(shared, arcanum [i, shared])),
+        send = |x,y| [y,x,y],
+    }";
+    for policy in [Disabled, Stress] {
+        let mut eval = entry(source, policy);
+        let root = eval.root();
+        let [shared, xs, first, second, again] = members(&mut eval, root);
+        let expected = token(&mut eval, shared).identity();
+        let functions = members::<2>(&mut eval, xs);
+        for function in functions {
+            assert!(matches!(eval.observe(function), Ok(View::Function)));
+        }
+        eval.collect_garbage();
+
+        // Keep all three arguments suspended together, then read them
+        // backwards. Two share both the template and its captured cells.
+        let pending = [(first, 0), (second, 1), (again, 0)]
+            .map(|(call, i)| (members::<3>(&mut eval, call), i));
+        eval.collect_garbage();
+        let mut issued = HashSet::new();
+        for ([fresh, forwarded, alias], i) in pending.into_iter().rev() {
+            assert_eq!(
+                &source[eval.origin(fresh).unwrap().range()],
+                "arcanum [i, shared]"
+            );
+            let ticket = token(&mut eval, fresh);
+            assert!(issued.insert(ticket.identity()));
+            eval.collect_garbage();
+            assert_eq!(token(&mut eval, alias).identity(), ticket.identity());
+            let [index, captured] = members(&mut eval, ticket.payload());
+            for original in [forwarded, captured] {
+                assert_eq!(token(&mut eval, original).identity(), expected);
+            }
+            assert_eq!(
+                eval.origin(index).unwrap().range(),
+                eval.origin(functions[i]).unwrap().range()
+            );
+            assert!(
+                matches!(eval.observe(index), Ok(View::Number(n)) if n.as_i64() == Some(i as i64))
+            );
+        }
+    }
+}
+
+#[test]
+fn completed_calls_release_private_inputs_before_the_shared_input() {
+    let live = |eval: &mut Evaluation| {
+        eval.collect_garbage();
+        eval.statistics().heap.generators
+    };
+    for fail_first in [false, true] {
+        // Use a single generated list to track one of the four inputs.
+        // Only the two delayed calls can keep it alive after the guard.
+        for (tracked, expected) in [
+            (40, [1, usize::from(fail_first), 0, 0]), // a belongs to left
+            (2, [1, 1, 1, 0]),                        // b survives in the returned member
+            (0, [1, usize::from(!fail_first), 0, 0]), // c belongs to right
+            (9, [0; 4]),                              // d belongs to the guard
+        ] {
+            let [a, b, c, d] = [40, 2, 0, 9].map(|n| {
+                if n == tracked {
+                    format!("<core/list.arc>.generate(1, |i| {n})")
+                } else {
+                    format!("[{n}]")
+                }
+            });
+            let source = format!(
+                "if a != null and b != null and c != null and d != null
+                     and left != null and right != null
+                 then [left(), right()] else null where {{
+                    a = {a}, b = {b}, c = {c}, d = {d},
+                    left = || if a[0] == 40 then [40 + b[0]] else null,
+                    right = || b[0] / c[0],
+                }}"
+            );
+            let mut eval = entry(&source, Disabled);
+            let root = eval.root();
+            let [left, right] = members(&mut eval, root);
+            assert_eq!(eval.statistics().generators_allocated, 1);
+            let initial = live(&mut eval);
+            let fail = |eval: &mut Evaluation| {
+                let error = eval.observe(right).unwrap_err();
+                assert_eq!(error.kind(), ErrorKind::DivisionByZero);
+            };
+            let (one, [answer]) = if fail_first {
+                fail(&mut eval);
+                (live(&mut eval), members(&mut eval, left))
+            } else {
+                let answer = members(&mut eval, left);
+                let one = live(&mut eval);
+                fail(&mut eval);
+                (one, answer)
+            };
+            let both = live(&mut eval);
+            assert!(matches!(eval.observe(answer), Ok(View::Number(n)) if n.as_i64() == Some(42)));
+            let done = live(&mut eval);
+            fail(&mut eval);
+            assert_eq!(
+                [initial, one, both, done],
+                expected,
+                "tracking {tracked}, failure first {fail_first}"
             );
         }
     }
@@ -234,6 +345,12 @@ fn retry_needs_the_original_inputs_even_after_the_continuation_has_used_them() {
     for source in [
         "(|flag| [if flag then 42 else 0, [false]])(true)",
         "(|x| [x + 2, [1]])(40)",
+        // After consuming gate, the callee needs a and its callback needs b.
+        // The sibling can use b and c independently of the interrupted call.
+        "(|gate,a,b,c| [
+            (if gate then (|k| k(a)) else (|k| k(c)))(|x| x - b),
+            [if c - b == 28 then false else 1 / 0],
+        ])(true, 44, 2, 30)",
     ] {
         let mut normal = entry(source, Disabled);
         let root = normal.root();
@@ -245,22 +362,22 @@ fn retry_needs_the_original_inputs_even_after_the_continuation_has_used_them() {
             .unwrap();
         let cost = usize::MAX - remaining;
 
-        for limit in 0..cost {
+        for limit in 0..=cost {
             let mut eval = entry(source, Stress);
             let root = eval.root();
             let [answer, sibling] = members(&mut eval, root);
             let mut budget = limit;
-            assert!(
-                eval.observe_with_budget(answer, &mut budget)
-                    .unwrap()
-                    .is_none()
-            );
+            let attempt = eval.observe_with_budget(answer, &mut budget).unwrap();
+            assert_eq!(attempt.is_some(), limit == cost);
+            assert_eq!(budget, 0);
 
             // After the branch or addition has read its first input,
             // only the restartable task may still need that cell.
             // Let another observation reuse any prematurely freed slot.
+            eval.collect_garbage();
             eval.set_collection_policy(Disabled);
-            let [_] = members(&mut eval, sibling);
+            let [other] = members(&mut eval, sibling);
+            eval.observe(other).unwrap();
             eval.collect_garbage();
             assert!(
                 matches!(eval.observe(answer), Ok(View::Number(n)) if n.as_i64() == Some(42)),
