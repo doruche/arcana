@@ -126,6 +126,10 @@ Use `format!("{error:#}")` to display long paths in full.
 
 `Evaluation::statistics` reports interpreter steps, peak stack depth, allocation
 counts, occupied heap slots and collection costs.
+An environment can share nodes with other environments.
+`scope_requests` counts requests for nodes, including hits in the heap's
+sharing tables.
+`scopes_allocated` counts new nodes and can vary with collection policy.
 Calling `collect_garbage` explicitly leaves just the objects reachable from
 the unit roots, without evaluating any of them.
 Reclaimed slots can be reused.

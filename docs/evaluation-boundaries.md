@@ -78,7 +78,7 @@ choice.
 
 **Interpret Bound IR with capture information.**
 A second interpreter used the expression dispatch from `cd66d40` with
-the current environment storage.
+the environment storage used at `dd1b166`.
 It attached free locals, inputs to save and capture counts to the checked
 tree.
 In the [loop passing a previous list](open-questions.md#what-should-an-environment-retain)
@@ -278,15 +278,20 @@ and the combined request with source markings, the checks covered 248
 programs in different traversal orders and 3,000 generated inputs.
 The generated programs ran with collection disabled, collection before
 every transition and interrupted attempts followed by retries.
+The same checks compared sorted runs at `dd1b166` with persistent
+environments at `18b8530`.
+The two interpreters agreed on every recorded observation.
 These checks can expose differences without requiring identical step
 counts, stack depths or allocation totals.
 They cannot establish equivalence for every program.
 
 Keep [measurements](testing.md#runtime-measurements) for regressions
 introduced by an implementation choice.
-For example, [merging environment arrays](computation-inputs.md#how-should-the-machine-carry-inputs)
-can duplicate stable bindings when a single unused parameter is added.
-That risk persists even with exact capture.
+Even with exact capture, [merging environment arrays](computation-inputs.md#how-should-the-machine-carry-inputs)
+could duplicate stable bindings when a single unused parameter was added.
+The current trees share unchanged subtrees.
+[Repeating an argument](computation-inputs.md#what-can-still-take-work)
+can still change many leaves at once.
 The [cost of graph traversal](open-questions.md#which-operations-would-help-model-traversal)
 and the lifetime of generator sources have their own design questions.
 Neither needs a solution to decide what information compiled code should

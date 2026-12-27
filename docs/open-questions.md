@@ -53,8 +53,8 @@ occupies constant space.
 Producing an environment for a wide subset can still take substantial work.
 For example, a record can defer a function capturing many outer locals
 alongside a fresh parameter on each recursive call.
-[Shared binding arrays](../crates/arcana/docs/collection.md#environments)
-reduce retained storage, but selecting, sorting and comparing the bindings
+[Shared subtrees](../crates/arcana/docs/collection.md#environments)
+can reduce retained storage, but selecting, sorting and comparing bindings
 still costs time on each call.
 If both the number of calls and the number of required bindings grow,
 the work can grow at least quadratically.
@@ -65,26 +65,33 @@ subsets and changing parameters as well as full captures.
 with positional access and shows when changing the set of dependencies
 itself can release a large graph.
 
-## How can calls share a wide closure environment?
+## Which bindings could share more storage?
 
-At `b57d2f7`, adding a single argument can copy every binding in the
+At `dd1b166`, adding a single argument could copy every binding in the
 closure into a new array on each call.
 The [unary callback example](computation-inputs.md#when-can-one-argument-copy-every-outer-binding)
-keeps 512 Arcanums alive without opening their payloads.
-With 4,095 constants in one `where` group, retained storage grows by
-about 120 KiB between the first and last observations.
-Splitting the same constants across twelve nested groups raises that
-growth to 32 MiB, with only 11 more scopes after collection.
+used about 120 KiB of additional storage with one group of definitions
+and 32 MiB with twelve groups.
+The current interpreter rebuilds at most one partial leaf and a path of
+branches when adding that argument.
+Both layouts used about 1.1 MiB.
 
-How can the runtime share stable bindings across calls while keeping
-lookup efficient in deep scopes?
-An alternative also needs to handle a second extension in the function
-body, closures that are never called and projections that omit a binding
-from an outer scope.
-Measure the storage of distinct arrays as well as the number of scopes,
-including after collection and retry.
-Check how much work a call can still do before exhausting a small
-budget, both for ordinary calls and for generated elements.
+A few alternatives help explain the choice.
+Merging at closure creation moved the copying to closures that were
+never called.
+Keeping every group separate could create one scope per group per result
+when a projection omitted one outer binding.
+Separating only the newest argument lost sharing again with a local
+`where { z = i }` and a payload that needed both `i` and `z`.
+
+When a call [repeats a changing argument](computation-inputs.md#what-can-still-take-work),
+every leaf can change at once.
+Would encoding repeated arguments once help in ordinary models?
+A selection might keep just the last occurrence of the argument.
+It still needs to find the right cell after other bindings and the
+parent map are collected.
+Compare preparation work, live storage and the
+[cost on smaller environments](#persistent-environments) together.
 
 ## How long should generated elements live?
 
@@ -216,3 +223,32 @@ Relative to the first Computation IR version, peak RSS fell by about
 3 MiB for `fold` and rose by about 1 MiB for `any`.
 These measurements cover the entire change, including environment storage.
 They do not isolate the cost of any single part of the interpreter.
+
+### Persistent environments
+
+These runs compare the previous interpreter with
+[shared binding trees](../crates/arcana/docs/collection.md#environments)
+using automatic collection and the same sampling method as above.
+Each entry gives **peak RSS in MiB / observation time in ms**.
+
+| Workload | Sorted runs (`dd1b166`) | Persistent trees (`18b8530`) |
+| --- | ---: | ---: |
+| `tail 100000` | 3.31 / 51.37 | 3.80 / 58.63 |
+| `fold 100000` | 107.06 / 220.30 | 122.31 / 293.82 |
+| `any 100000` | 48.44 / 184.75 | 54.23 / 256.38 |
+| `string 100000` | 34.47 / 181.38 | 41.34 / 245.38 |
+| `merge 8000` | 27.42 / 20.31 | 29.78 / 25.14 |
+| `ring 1000` | 7.77 / 146.61 | 9.09 / 227.47 |
+| `clique 100` | 7.59 / 160.64 | 8.41 / 240.68 |
+| `stack 160000` | 31.78 / 130.03 | 33.41 / 148.71 |
+| `join 160000` | 25.69 / 469.99 | 26.34 / 548.38 |
+| `buffers 300` | 4.92 / 7.94 | 5.05 / 8.10 |
+
+Each workload agreed on the answer, interpreter steps, peak stack depth
+and numbers of cells and generators allocated.
+Sharing by actual bindings requires looking up even small leaves in an
+index, and the collector also has to prune that index.
+The timing includes all changes to evaluation and collection.
+For example, the median observation of `ring` took about 55% longer.
+The [wide closure measurements](computation-inputs.md#when-can-one-argument-copy-every-outer-binding)
+separately count storage retained across many observations.

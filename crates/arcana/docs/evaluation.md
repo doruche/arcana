@@ -15,7 +15,7 @@ See the [language rules](../../../reference/dynamic-semantics.md).
 | `Site` | A source location in one compiled unit |
 | `CodeId` | An executable action in that unit |
 | `CellId` | A computation slot in this heap |
-| `Env` | An empty environment, one captured cell or a lexical scope |
+| `Env` | An immutable map from locals to cell IDs |
 | `Task` | The work a suspended cell must be able to start or retry |
 | `Value` | A handle identifying an evaluation and a cell or generated element |
 | `Data` | A result whose outer kind has been established |
@@ -68,6 +68,11 @@ own captured environment.
 The definition groups parameters, the body code ID and its capture plan.
 After checking the callee and arity, the machine prepares the arguments in
 the caller's unit and extends the closure's environment with the parameters.
+Each parameter gets its argument's cell in order.
+For instance, `f(b,a,b)` binds three names to two cells when `a` and `b`
+refer to different cells.
+The [shared storage](collection.md#environments) for those bindings is
+independent of the order in which the body demands them.
 Entering the body switches to the unit containing the lambda.
 
 A `LetRec` first reserves a cell for every definition, including those

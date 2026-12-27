@@ -46,7 +46,7 @@ Rust owns buffers and code, but containers of handles still need tracing.
 | --- | --- |
 | Suspended or evaluating cell | Original lexical environment or generator function, also needed on cancellation |
 | Ready cell | Closure environment, Arcanum payload or collection members in the result |
-| Scope | Older run of bindings and cells in this run |
+| Environment node | Both child maps of a branch or every cell in a leaf |
 | Generator | Function or source record and all materialized cells |
 | Control and frames | Environments, values, partial native results and comparison cursors |
 
@@ -76,32 +76,53 @@ Records likewise need only one visit per construction.
 
 ### Environments
 
-A [scope](../src/heap/scope.rs) holds a sorted run of local names and
-cell IDs, with a link to older bindings.
-An empty capture needs no slot and a single captured cell fits inline.
-New declarations have larger local IDs than their enclosing declarations.
-Extending an environment merges adjacent runs while the older run belongs
-to the same or a smaller power-of-two size class.
-This bounds the number of links by the number of bits in a slice length.
-A lookup picks the run by its smallest local and searches within it.
+An [environment](../src/heap/scope.rs) maps local numbers to cell IDs.
+The executing code supplies the unit that gives the numbers meaning.
+Maps with the same numeric keys and cell IDs can share storage even across
+units in one evaluation.
+Two cells with equal contents remain distinct.
 
-The capture plan specifies a subset of the environment, with no duplicates.
-If the counts match, the machine can reuse the environment directly.
-Otherwise projection looks up the selected cells and sorts them by local.
-Small subsets fit in one run.
-For wide subsets, preserve run boundaries where they allow storage sharing.
-Many closures can need the same wide set of outer cells together with a
-different parameter on each call.
-Keeping the wide run separate lets them share its storage.
-The heap pools equal arrays of at least 16 bindings.
-Equality compares both names and cell IDs.
-It never compares values or merges independent computations.
+The [compiler](../../arcana-computation/README.md#invariants) places new
+declarations after all enclosing locals.
+A call extends its closure's map with the parameters in declaration order.
+Repeated arguments can bind several parameters to the same cell.
+A capture plan selects a subset of names without duplicates.
+If the counts match, the machine can reuse the whole map.
+Otherwise it looks up the selected cells without demanding them, sorts
+the bindings by local and builds a map containing just those entries.
+A result can then release the other cells when no other reader needs them.
 
-The marker follows each scope's parent and visits a shared array only once.
-The pool contributes no roots.
-After sweeping scopes, discard arrays held only by the pool before any
-freed cell slot can be reused.
-[Storage and lifetime tests](../src/heap/scope/tests.rs)
+Empty maps and single bindings fit inline.
+Larger maps use immutable binary trees with up to 16 bindings per leaf.
+For a map too large for a leaf, the left child gets the largest power of
+two strictly below the total count.
+The right child gets the rest.
+For example, 35 entries split into 32 and 3, and the 32 split into two
+leaves of 16.
+Each branch stores the last local in its left child to guide lookup.
+Both lookup and extension have depth bounded by the bits in a length.
+
+Only one child at a split can need both old and new bindings on extension.
+If the left child is complete, keep it and extend the right child.
+Otherwise fill the left child and build the right one from new bindings.
+Appending one argument can rebuild at most one partial leaf and a path
+of branches, even across [many calls to one closure](../../../docs/computation-inputs.md#when-can-one-argument-copy-every-outer-binding).
+
+The heap indexes leaves by their ordered bindings and branches by their
+two child maps.
+The split depends only on the number of bindings, so equal live maps
+have the same root however they were built.
+Across maps these shared nodes form a directed acyclic graph.
+Following cells back to environments can still close a cycle.
+
+The marker visits each reachable node once, including its leaf buffer
+or both children.
+The two indexes supply no roots.
+Before reusing any slots, remove every entry whose node went unmarked.
+A dead branch can have two live children, and a dead leaf can contain
+only live cells.
+The [storage tests](../src/heap/scope/tests.rs) refill the freed slots
+and rebuild both kinds of node.
 
 ### Slot reuse
 
@@ -135,6 +156,12 @@ Small observations can share one allowance.
 `Evaluation::collect_garbage` runs a full collection between observations.
 Use `Evaluation::statistics` before and after it to distinguish occupied
 slots from reachable objects.
+`scope_requests` counts requests to the two environment indexes.
+Only a miss increments `scopes_allocated` and consumes an object allowance.
+A new leaf also consumes the byte allowance for its array.
+Collection can turn a later hit into a miss without changing the
+[observation budget](evaluation.md#control-and-updates).
+
 `peak_objects` includes garbage awaiting collection.
 Object counts exclude interpreter frames, shared backing stores, arbitrary
 precision numbers, code, cached files and the allocator's reserved space.

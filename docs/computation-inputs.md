@@ -80,10 +80,10 @@ Observe the root function, call `Evaluation::collect_garbage` and read
 | `\|\| (42 where { dead = xs })` | `xs` | `42` |
 | `\|\| (if true then 42 else xs)` | None | `42` |
 
-The first and third functions each left 44 heap slots occupied.
-The second kept 50,047 slots alive through a single input.
+At `18b8530` the first and third functions each left 39 heap slots occupied.
+The second kept 50,042 slots alive through a single input.
 Before [literal branch selection](../crates/arcana-computation/docs/lowering.md#traversal),
-the third function also retained 50,047 slots.
+the third function also retained the list.
 In this case changing which code is emitted removes an edge to the list.
 Shrinking an environment entry would still leave that edge.
 
@@ -106,15 +106,27 @@ The compiler keeps every definition of each group it emits.
 
 ## How should the machine carry inputs?
 
-The [current environment](../crates/arcana/docs/collection.md#environments)
-maps local IDs to cell IDs.
+The [runtime](../crates/arcana/docs/collection.md#environments) gives each
+reader an immutable map from local IDs to cell IDs.
+Extending a map preserves it for other readers.
+Restricting it keeps each selected name paired with its original cell.
+Binding arguments associates the prepared cells with the callee's
+parameters in order, allowing renaming, reordering and repetition.
+
+For example, in `f(a,a)` with `f = |x,y| || y`, the inner function needs
+only `y`.
+The caller supplies the same cell twice, and the closure keeps that cell
+even though it drops `x`.
+In `f(arcanum 0, arcanum 0)` the two arguments have separate cells.
+The closure can release the first without demanding either.
+
 Two experimental interpreters assigned positions in declaration order,
 adjusting every read after selecting a subset of inputs.
 One stored a single array of cells per environment.
 The other kept each group of declarations separate and shared equal wide
 arrays.
 Both used the same demand and update rules.
-Three examples show why the representation is still open.
+Three examples show what to check when choosing a representation.
 
 **Ordering.**
 In `|x,y| || [y,x]` the list places the inputs in reverse declaration order.
@@ -146,23 +158,32 @@ node(0) where {
 As the outer group grows, a flat array repeats many stable handles for each
 new `i`.
 Keeping captures separate from parameters permits sharing that group.
-The current machine can lose this opportunity when enough unused parameters
-cause it to merge the two groups.
+The earlier interpreter could lose this opportunity when enough unused
+parameters caused it to merge the two groups.
 To reproduce this, expand the three outer bindings to 2,048 and observe
 2,048 records.
 Give `node` extra unused parameters and pass the first outer binding for
 each one, including on recursive calls.
 Going from 2,046 to 2,047 extra parameters brought the total including
 `i` to 2,048 and triggered the merge.
-After collection, the net increase in outstanding allocation requests
-went from 1.82 to 65.68 MiB on a 64-bit build.
-This counts reserved capacity and excludes allocator overhead.
 Keeping groups separate avoided the jump, but passing all the stable inputs
 as parameters alongside `i` defeated sharing by whole group again.
 
+These runs measure the change in live allocation sizes in MiB between
+explicit collections before the first observation and after the last.
+They include reserved capacity and exclude allocator overhead.
+In the last row each call forwards all 2,048 stable arguments to the next.
+
+| Inputs to `node` | Sorted runs (`dd1b166`) | Persistent trees (`18b8530`) |
+| --- | ---: | ---: |
+| `i` alone | 1.70 | 2.17 |
+| `i` and 2,046 unused parameters | 1.69 | 2.42 |
+| `i` and 2,047 unused parameters | 65.55 | 2.42 |
+| `i` and 2,048 forwarded parameters | 65.52 | 5.98 |
+
 ## When can one argument copy every outer binding?
 
-A unary callback can trigger the same loss of sharing.
+Even a unary callback could trigger the same loss of sharing.
 Consider observing each Arcanum while leaving its payload deferred.
 
 ```arcana
@@ -174,13 +195,14 @@ where { x3 = 3, x4 = 4, x5 = 5, x6 = 6 }
 
 The [call](../crates/arcana/src/machine/call.rs) adds a fresh binding for
 `i` to the same captured environment each time.
-The [scope implementation](../crates/arcana/src/heap/scope.rs) merges it
-with the run containing `x0`.
-The resulting two bindings merge with the next two, then with the next
+At `dd1b166` each call merged it with the run containing `x0`.
+The resulting two bindings merged with the next two, then with the next
 four, and so on.
-The outer cells remain shared, but the fresh index makes each complete
+The outer cells stayed shared, but the fresh index made each complete
 array of bindings distinct.
-Each payload needs all the bindings and keeps its array alive.
+Each payload needed all the bindings and kept its array alive.
+Even if a sequence of extensions rarely incurred a long series of merges,
+these calls all started from the same point in that sequence.
 For N outer bindings and M observed elements, the arrays reachable from
 the payloads can hold M × (N + 1) entries.
 Sharing the outer runs would take N + M entries.
@@ -190,12 +212,13 @@ the group size from 1 in the innermost group to 2,048 in the outermost.
 Include every name in the payload.
 Compare with a single group containing the same 4,095 definitions.
 
-1. Observe the root list and its first element, then collect garbage.
+1. Observe the root list and collect garbage.
+   Observe its first element and collect again.
 2. Try the second element with three units of work.
    Retry without a limit and observe the remaining elements.
    Leave all payloads deferred.
 3. Collect again and measure the net increase in bytes held by live
-   allocations since the collection in step 1.
+   allocations since the end of step 1.
 
 These release measurements on arm64 macOS sum the requested sizes of
 live allocations in KiB, including reserved capacity and excluding
@@ -206,32 +229,68 @@ Peak process memory is a separate measurement.
 | --- | ---: | ---: |
 | Bound IR (`cd66d40`) | 96.98 | 96.51 |
 | First Computation IR (`e5a9316`) | 120.32 | 32,832.32 |
-| Revised Computation IR (`b57d2f7`) | 120.32 | 32,832.32 |
+| Revised Computation IR (`b57d2f7`, `dd1b166`) | 120.32 | 32,832.32 |
+| Persistent trees (`18b8530`) | 1,137.43 | 1,137.34 |
 
-At `b57d2f7` allocation requests during the interrupted attempt alone
-totaled 128 bytes with one group and 196,656 bytes with twelve.
+The [current implementation](../crates/arcana/src/heap/scope.rs) splits
+the ordered map by position, independently of declaration groups.
+In this example the 4,095 outer bindings occupy 255 full leaves of 16
+and a final leaf of 15.
+Each call keeps the 255 full leaves, builds one new leaf containing the
+index and rebuilds eight branches leading to it.
+The result costs more than the previous single-group layout.
+Both layouts now retain the same number of leaves and branches.
+
+At `dd1b166` the interrupted attempt alone requested 128 bytes with one
+group and 196,656 bytes with twelve.
+The tree version requested 624 bytes in both cases.
 These totals include allocations freed before the attempt returned.
-The [work estimate](../crates/arcana/src/machine/budget.rs) omits the
-cost of merging the closure's bindings for both ordinary calls and
-generated elements.
-The budget limits interpreter work and gives no hard memory bound.
+For an ordinary call, replace the generator with
+`(|f| [f(0), …, f(511)])(callback)`.
+Use the same twelve groups and a callback that returns
+`arcanum [i, x0, …, x4093]` for `i >= 0` and `arcanum [i, x4094]` otherwise.
+Five work units reach the parameter binding.
+The request total fell from 196,576 to 544 bytes.
+The [budget](../crates/arcana/src/machine/budget.rs) still estimates
+work from the operation, independently of which nodes the heap can reuse.
 
-For a smaller check, extend one environment of 255 bindings 64 times,
-each time adding a fresh parameter to the original environment.
-Compare a single group with eight groups of sizes 1, 2, 4, …, 128
-from inner to outer.
-Keep the results alive through collection and count entries in their
-binding arrays once per distinct backing store.
+The [storage test](../crates/arcana/src/heap/scope/tests.rs) extends one
+environment of 255 bindings 64 times, each time adding a fresh parameter
+to the original environment.
 At `b57d2f7` one group left 319 entries and eight groups left 16,384.
+Both ways of building the parent now produce the same root.
+After dropping the parent the children share 15 full leaves and each
+keeps one private leaf, for 1,264 entries in total.
+Counting node requests also detects an implementation that rebuilds
+the entire map and only then finds the shared parts.
+The [call test](../crates/arcana/tests/collection.rs) bounds the number
+of requests during ordinary and generated calls, interruption and retry.
 
-The [storage question](open-questions.md#how-can-calls-share-a-wide-closure-environment)
-remains open.
-Merging the outer runs at closure creation moved the copying to closures
-that were never called.
-Keeping every group separate could instead create one scope per group
-per result when a projection omitted the outermost binding.
-Separating only the newest argument lost sharing again with a local
-`where { z = i }` and a payload that needed both `i` and `z`.
+## What can still take work?
+
+The heap recognizes identical subtrees by their actual bindings.
+This also works after parameter renaming or several successive selections.
+A proper subset still requires looking up the selected cells and building
+the ordered result.
+In the twelve-group example, omit the last outer name from the payload
+using the conditional callback above.
+Net live growth was 1,186 KiB with trees, while the cumulative requests
+from the second attempt up to the final collection reached 35,246 KiB.
+
+With a fixed ordered set of names, changing one binding affects one
+leaf and its ancestors.
+A single argument can appear at many positions.
+Consider forwarding `i` and 255 outer variables to a second function
+which saves all 256 parameters in a deferred payload.
+With 512 calls the trees retained about 832 KiB more after the first
+element.
+Replacing every other outer argument with `i` changed every leaf.
+Growth then reached 4,784 KiB, compared with 2,270 KiB for the same
+program at `dd1b166`.
+Replacing the arguments reduced the number of live cells from 1,824
+to 1,696.
+The [remaining question](open-questions.md#which-bindings-could-share-more-storage)
+is when further sharing justifies extra work and storage.
 
 ## What must survive a rewrite?
 

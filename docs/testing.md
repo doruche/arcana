@@ -30,8 +30,11 @@ If you use a custom Cargo target directory, pass its `doc` directory.
 The release tests also [run the workspace suite under every collection
 policy](../crates/arcana-test/tests/collection.rs).
 The stress run collects before each transition and checks the case paths,
-outcomes, allocation counts, step count and maximum control stack depth
-against a run with automatic collection disabled.
+outcomes, cell and generator allocations, environment node requests,
+step count and maximum control stack depth against a run with automatic
+collection disabled.
+A [shared node](../crates/arcana/docs/collection.md#environments) can be
+collected between requests, so physical node allocations can differ.
 To repeat just this comparison use
 `cargo test --locked --release -p arcana-test --test collection`.
 
@@ -86,7 +89,7 @@ Cargo runs the Rust tests and documentation examples.
 | Native calls, generated lists and interrupted scans | [Native evaluation](../crates/arcana/tests/native.rs) |
 | Library errors and callback origins | [Toolchain libraries](../crates/arcana/tests/units/libraries.rs) |
 | Files and cross-unit errors | [Loading](../crates/arcana/tests/units/main.rs) · [Demand paths](../crates/arcana/tests/units/context.rs) |
-| Environment storage | [Projection, sharing and slot reuse](../crates/arcana/src/heap/scope/tests.rs) |
+| Environment storage | [Projection, sharing and slot reuse](../crates/arcana/src/heap/scope/tests.rs) · [Calls and interruption](../crates/arcana/tests/collection.rs) |
 | Garbage collection | [Heap accounting and reuse](../crates/arcana/tests/collection.rs) · [Stress and sharing](../crates/arcana/tests/gc_semantics.rs) |
 | Optional observations and retries | [Observation budgets](../crates/arcana/tests/budget.rs) |
 | Suite traversal and Boolean checks | [Test runner](../crates/arcana-test/tests/runner.rs) |
