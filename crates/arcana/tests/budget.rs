@@ -260,8 +260,10 @@ fn one_delayed_element_can_require_a_wide_environment() {
             .is_none()
     );
     assert_eq!(work, 0);
-    assert_eq!(before.cells_allocated, eval.statistics().cells_allocated);
-    assert_eq!(before.scopes_allocated, eval.statistics().scopes_allocated);
+    let after = eval.statistics();
+    assert_eq!(after.cells_allocated, before.cells_allocated);
+    assert_eq!(after.scopes_allocated, before.scopes_allocated);
+    assert_eq!(after.scope_requests, before.scope_requests);
 
     eval.collect_garbage();
     let View::List(list) = eval.observe(narrow).unwrap() else {
@@ -304,6 +306,7 @@ fn entering_a_recursive_group_accounts_for_the_body_before_allocation() {
     let after = eval.statistics();
     assert_eq!(after.cells_allocated, before.cells_allocated);
     assert_eq!(after.scopes_allocated, before.scopes_allocated);
+    assert_eq!(after.scope_requests, before.scope_requests);
 
     eval.collect_garbage();
     assert!(matches!(eval.observe(eval.root()), Ok(View::List(xs)) if xs.len() == 128));

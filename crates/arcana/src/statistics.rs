@@ -12,7 +12,12 @@ pub struct Statistics {
     pub peak_stack_depth: usize,
     /// Cells allocated, including roots and materialized generated elements.
     pub cells_allocated: u64,
-    /// Scope slots allocated for calls, recursive groups and captured bindings.
+    /// Requests for environment nodes, including those served by sharing.
+    /// Inline bindings, full captures and subtrees kept directly on
+    /// extension need no request.
+    pub scope_requests: u64,
+    /// Environment nodes allocated, including those placed in reclaimed slots.
+    /// Collection can change which requests find an existing node.
     pub scopes_allocated: u64,
     /// List generators allocated, independently of their logical lengths.
     pub generators_allocated: u64,
@@ -34,7 +39,7 @@ pub struct Statistics {
 pub struct HeapSize {
     /// Suspended computations, completed results and pending updates.
     pub cells: usize,
-    /// Lexical environments.
+    /// Nodes of shared lexical environments.
     pub scopes: usize,
     /// Deferred list descriptors.
     pub generators: usize,

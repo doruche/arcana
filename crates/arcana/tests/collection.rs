@@ -9,6 +9,7 @@ fn check_accounting(eval: &Evaluation) {
         stats.objects_reclaimed + stats.heap.total() as u64,
         stats.cells_allocated + stats.scopes_allocated + stats.generators_allocated
     );
+    assert!(stats.scopes_allocated <= stats.scope_requests);
     assert!(stats.heap.total() <= stats.peak_objects);
 }
 
@@ -119,7 +120,7 @@ fn stress_and_disabled_modes_preserve_control_costs_and_can_switch_back() {
             before.steps,
             before.peak_stack_depth,
             before.cells_allocated,
-            before.scopes_allocated,
+            before.scope_requests,
         );
         assert_eq!(*reference.get_or_insert(cost), cost);
         assert_eq!(
@@ -138,6 +139,31 @@ fn stress_and_disabled_modes_preserve_control_costs_and_can_switch_back() {
         assert!(after.collections - before.collections < 100);
         check_accounting(&eval);
     }
+}
+
+#[test]
+fn evicting_shared_bindings_does_not_change_the_observation_budget() {
+    // The first call's parameter map can die before the second call
+    // prepares exactly the same bindings. Neither call needs b.
+    let run = |policy| {
+        let mut eval =
+            evaluate("f(a,b) == f(a,b) where { f = |x,y| x, a = true, b = 1/0 }").unwrap();
+        eval.set_collection_policy(policy);
+        let mut remaining = usize::MAX;
+        assert!(matches!(
+            eval.observe_with_budget(eval.root(), &mut remaining),
+            Ok(Some(View::Boolean(true)))
+        ));
+        check_accounting(&eval);
+        (remaining, eval.statistics())
+    };
+    let (left, shared) = run(CollectionPolicy::Disabled);
+    let (right, swept) = run(CollectionPolicy::Stress);
+    assert!(shared.scopes_allocated < swept.scopes_allocated);
+    assert_eq!(shared.scope_requests, swept.scope_requests);
+    assert_eq!(shared.cells_allocated, swept.cells_allocated);
+    assert_eq!(shared.steps, swept.steps);
+    assert_eq!(left, right);
 }
 
 #[test]
@@ -262,23 +288,101 @@ fn dynamically_normalized_names_contribute_to_buffer_pressure() {
 }
 
 #[test]
-fn wide_argument_lists_account_for_storage_even_when_all_arguments_alias() {
-    // The wide call needs an array but creates no cells for the aliases.
+fn unary_calls_share_a_wide_closure_even_after_an_interruption() {
+    // Leave every payload suspended. Each keeps the same 255 outer
+    // bindings and one fresh index. Grow the groups from the inside out.
+    let mut groups = String::new();
+    let mut names = String::new();
+    for level in 0..8 {
+        groups.push_str(" where {");
+        for i in (1 << level)..(2 << level) {
+            groups.push_str(&format!("x{i} = {i},"));
+            names.push_str(&format!(", x{i}"));
+        }
+        groups.push('}');
+    }
+    let callback = format!("|i| arcanum [i{names}]");
+    // Stop just after binding the second argument. Ordinary calls also
+    // enter the application and look up f before demanding the callee.
+    for (source, mut budget) in [
+        (format!("(|f| [f(0),f(1),f(2)])({callback}){groups}"), 5),
+        (
+            format!("<core/list.arc>.generate(3, {callback}){groups}"),
+            3,
+        ),
+    ] {
+        let mut eval = evaluate_with(source, ".", Projects::default()).unwrap();
+        let View::List(xs) = eval.observe(eval.root()).unwrap() else {
+            panic!()
+        };
+        assert!(matches!(
+            eval.observe(xs.get(0).unwrap()),
+            Ok(View::Arcanum(_))
+        ));
+        eval.collect_garbage();
+        // At most one node per tree level, even with singleton leaves.
+        let check_path = |eval: &Evaluation, before: u64| {
+            let requests = eval.statistics().scope_requests - before;
+            assert!((1..=9).contains(&requests), "{requests} requests");
+        };
+        let before = eval.statistics().scope_requests;
+        assert!(
+            eval.observe_with_budget(xs.get(1).unwrap(), &mut budget)
+                .unwrap()
+                .is_none()
+        );
+        check_path(&eval, before);
+        eval.collect_garbage();
+        for i in [1, 2] {
+            let before = eval.statistics().scope_requests;
+            assert!(matches!(
+                eval.observe(xs.get(i).unwrap()),
+                Ok(View::Arcanum(_))
+            ));
+            check_path(&eval, before);
+            eval.collect_garbage();
+            check_accounting(&eval);
+        }
+        for i in (0..3).rev() {
+            let View::Arcanum(a) = eval.observe(xs.get(i).unwrap()).unwrap() else {
+                panic!()
+            };
+            let View::List(values) = eval.observe(a.payload()).unwrap() else {
+                panic!()
+            };
+            assert_eq!(values.len(), 256);
+            for (position, expected) in [(0, i), (1, 1), (255, 255)] {
+                let value = eval.observe(values.get(position).unwrap()).unwrap();
+                assert!(matches!(value, View::Number(n) if n.as_i64() == Some(expected as i64)));
+            }
+        }
+    }
+}
+
+#[test]
+fn aliases_charge_for_distinct_blocks_and_reuse_unchanged_blocks() {
+    // The aliases agree within each call. Only i changes across calls.
     let names: String = (0..1024).map(|i| format!(", p{i}")).collect();
-    let source = format!(
-        "go(300) where {{
-            go = |i| if i == 0 then true else next(i-1{}),
-            next = |i{names}| go(i),
-            x = 1/0,
-        }}",
-        ", x".repeat(1024)
-    );
-    let mut eval = evaluate(source).unwrap();
-    assert!(matches!(eval.observe(eval.root()), Ok(View::Boolean(true))));
-    let stats = eval.statistics();
-    assert!(stats.cells_allocated < 1024);
-    assert!(stats.collections > 1, "{stats:?}");
-    check_accounting(&eval);
+    let run = |arg: &str| {
+        let source = format!(
+            "go(300) where {{
+                go = |i| if i == 0 then true else next(i-1{}),
+                next = |i{names}| go(i),
+                x = 1/0,
+            }}",
+            arg.repeat(1024)
+        );
+        let mut eval = evaluate(source).unwrap();
+        assert!(matches!(eval.observe(eval.root()), Ok(View::Boolean(true))));
+        let stats = eval.statistics();
+        assert!(stats.cells_allocated < 1024);
+        check_accounting(&eval);
+        stats
+    };
+    let stable = run(", x");
+    let changing = run(", i");
+    assert!(changing.collections > 1, "{changing:?}");
+    assert!(stable.scopes_allocated < changing.scopes_allocated);
 }
 
 #[test]

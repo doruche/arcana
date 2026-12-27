@@ -62,8 +62,8 @@ impl Machine<'_> {
                 let parameters = &lambda.parameters;
                 let arguments = call.arguments(self.units, self.heap, parameters.len())?;
                 let cells = (0..parameters.len()).map(arguments);
-                let bindings = parameters.iter().copied().zip(cells).collect();
-                let env = self.heap.extend(env, bindings);
+                let bindings: Vec<_> = parameters.iter().copied().zip(cells).collect();
+                let env = self.heap.extend(env, &bindings);
                 if site.unit != unit {
                     self.stack
                         .push(Frame::Context(site, "function called here"));

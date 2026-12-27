@@ -24,7 +24,75 @@ fn parameters(count: usize) -> (Site, Box<[Local]>) {
 
 fn scope(heap: &Heap, env: Env) -> &Scope {
     let Env::Scope(i) = env else { panic!() };
-    &heap.scopes[i]
+    &heap.scopes.nodes[i]
+}
+
+#[test]
+fn allocation_and_marking_each_charge_shared_leaf_arrays_once() {
+    // A large number of scope slots alone could trigger a collection.
+    // Isolate the byte charge for two new leaves, two hits and one miss.
+    let (site, names) = parameters(2 * LEAF_SIZE);
+    let mut heap = Heap::new();
+    let mut entries: Vec<_> = names
+        .iter()
+        .map(|&name| (name, heap.ready(site, Data::Null)))
+        .collect();
+    let other = heap.ready(site, Data::Null);
+    let bytes = LEAF_SIZE * size_of::<Binding>();
+    let start = heap.remaining.bytes_left();
+    let first = heap.extend(Env::Empty, &entries);
+    assert_eq!(start - heap.remaining.bytes_left(), 2 * bytes);
+    assert!(heap.extend(Env::Empty, &entries) == first);
+    assert_eq!(start - heap.remaining.bytes_left(), 2 * bytes);
+    entries[LEAF_SIZE].1 = other;
+    let changed = heap.extend(Env::Empty, &entries);
+    assert!(changed != first);
+    assert_eq!(start - heap.remaining.bytes_left(), 3 * bytes);
+
+    heap.collect(|marker| {
+        // Account for the minimum allowance as other live storage so
+        // the three leaf arrays affect the next interval directly.
+        marker.buffer(start);
+        first.trace(marker);
+        changed.trace(marker);
+        std::iter::empty()
+    });
+    assert_eq!(heap.remaining.bytes_left(), start + 3 * bytes);
+}
+
+#[test]
+fn dead_nodes_lose_their_keys_even_when_all_their_inputs_survive() {
+    let (site, names) = parameters(2 * LEAF_SIZE);
+    let mut heap = Heap::new();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|&name| (name, heap.ready(site, Data::Null)))
+        .collect();
+    let env = heap.extend(Env::Empty, &entries);
+    let left = heap.project(env, names[..LEAF_SIZE].iter().copied());
+    let right = heap.project(env, names[LEAF_SIZE..].iter().copied());
+    // Drop the branch and an overlapping leaf. Their children and cells
+    // are independently reachable through the two projections.
+    heap.extend(Env::Empty, &entries[1..=LEAF_SIZE]);
+    heap.collect(|marker| {
+        left.trace(marker);
+        right.trace(marker);
+        std::iter::empty()
+    });
+    assert_eq!(heap.scopes.leaves.len(), 2);
+    assert!(heap.scopes.branches.is_empty());
+    assert_eq!(heap.statistics().heap.cells, entries.len());
+
+    // Refill the free slots before asking for the same keys again.
+    heap.extend(Env::Empty, &entries[..2]);
+    heap.extend(Env::Empty, &entries[2..4]);
+    for bindings in [&entries[..], &entries[1..=LEAF_SIZE]] {
+        let rebuilt = heap.extend(Env::Empty, bindings);
+        assert_eq!(heap.count(rebuilt), bindings.len());
+        for &(name, cell) in bindings {
+            assert!(heap.binding(rebuilt, name) == cell);
+        }
+    }
 }
 
 #[test]
@@ -38,20 +106,30 @@ fn wide_subsets_share_storage_but_only_live_environments_keep_it() {
             .iter()
             .map(|&name| (name, heap.ready(site, Data::Boolean(flag))))
             .collect();
-        let parent = heap.extend(Env::Empty, bindings.clone());
+        let parent = heap.extend(Env::Empty, &bindings);
         let [a, b] = [true, false].map(|value| {
             let cell = heap.ready(site, Data::Boolean(value));
-            let activation = heap.extend(parent, vec![(parameter, cell)]);
+            let activation = heap.extend(parent, &[(parameter, cell)]);
             let selected = names.iter().step_by(2).rev().copied();
             let env = heap.project(activation, selected);
             assert!(heap.binding(env, parameter) == cell);
             env
         });
         assert!(heap.binding(a, parameter) != heap.binding(b, parameter));
-        let left = &scope(&heap, scope(&heap, a).parent).bindings;
-        let right = &scope(&heap, scope(&heap, b).parent).bindings;
-        assert!(Arc::ptr_eq(left, right));
-        let weak = Arc::downgrade(left);
+        let prefix = |env| {
+            let Node::Branch { left, .. } = scope(&heap, env).kind else {
+                panic!()
+            };
+            left
+        };
+        assert!(prefix(a) == prefix(b));
+        let mut current = prefix(a);
+        let weak = loop {
+            match &scope(&heap, current).kind {
+                Node::Branch { left, .. } => current = *left,
+                Node::Leaf(entries) => break Arc::downgrade(entries),
+            }
+        };
 
         heap.collect(|marker| {
             a.trace(marker);
@@ -59,7 +137,7 @@ fn wide_subsets_share_storage_but_only_live_environments_keep_it() {
             std::iter::empty()
         });
         assert_eq!(heap.statistics().heap.cells, 64 + 2);
-        assert_eq!(heap.pool.0.len(), 1);
+        assert_eq!(heap.scopes.leaves.len(), 64 / LEAF_SIZE);
         heap.collect(|marker| {
             b.trace(marker);
             std::iter::empty()
@@ -70,13 +148,13 @@ fn wide_subsets_share_storage_but_only_live_environments_keep_it() {
         }
         heap.collect(|_| std::iter::empty());
         assert_eq!(heap.statistics().heap.total(), 0);
-        assert!(heap.pool.0.is_empty());
+        assert!(heap.scopes.leaves.is_empty() && heap.scopes.branches.is_empty());
         assert!(weak.upgrade().is_none());
     }
 }
 
 #[test]
-fn extending_and_projecting_runs_preserves_each_binding() {
+fn extending_and_projecting_preserves_each_binding() {
     let (site, names) = parameters(1023);
     for width in [1, 3, 17, 64, 511] {
         let mut heap = Heap::new();
@@ -86,23 +164,129 @@ fn extending_and_projecting_runs_preserves_each_binding() {
             .collect();
         let mut env = Env::Empty;
         for group in all.chunks(width) {
-            env = heap.extend(env, group.to_vec());
+            env = heap.extend(env, group);
         }
         for stride in [1, 2, 5, 31, 512, 1024] {
-            let subset = all.iter().step_by(stride);
-            let result = heap.project(env, subset.clone().rev().map(|&(name, _)| name));
-            for &(name, cell) in subset {
+            let entries: Vec<_> = all.iter().step_by(stride).copied().collect();
+            let result = heap.project(env, entries.iter().rev().map(|&(name, _)| name));
+            for &(name, cell) in &entries {
                 assert!(heap.binding(result, name) == cell);
             }
-            let mut current = result;
-            let mut previous = None;
-            while let Env::Scope(index) = current {
-                let run = &heap.scopes[index];
-                let size = run.bindings.len().ilog2();
-                assert!(previous.is_none_or(|n| n < size));
-                previous = Some(size);
-                current = run.parent;
-            }
+            let direct = heap.extend(Env::Empty, &entries);
+            assert!(direct == result);
+            check_tree(&heap, result);
+            // Restricting the saved subset again must find the same map
+            // as selecting those names directly from the original input.
+            let fewer = entries.iter().step_by(2).map(|&(local, _)| local);
+            let nested = heap.project(result, fewer.clone());
+            assert!(nested == heap.project(env, fewer.rev()));
         }
+    }
+}
+
+fn check_tree(heap: &Heap, env: Env) {
+    if let Env::Scope(i) = env {
+        let node = &heap.scopes.nodes[i];
+        match &node.kind {
+            Node::Leaf(entries) => {
+                assert!((2..=LEAF_SIZE).contains(&entries.len()));
+                assert_eq!(node.count, entries.len());
+                assert_eq!(node.last, entries.last().unwrap().0);
+            },
+            Node::Branch { left, pivot, right } => {
+                assert!(node.count > LEAF_SIZE);
+                assert_eq!(heap.count(*left), 1 << (node.count - 1).ilog2());
+                assert_eq!(node.count, heap.count(*left) + heap.count(*right));
+                assert_eq!(node.last, heap.last(*right));
+                assert_eq!(heap.last(*left), *pivot);
+                check_tree(heap, *left);
+                check_tree(heap, *right);
+            },
+        }
+    }
+}
+
+#[test]
+fn each_unary_call_extends_only_the_rightmost_path() {
+    const LEAVES: usize = 16;
+    const WIDTH: usize = LEAVES * LEAF_SIZE;
+    let (site, names) = parameters(WIDTH);
+    let (&parameter, outer) = names.split_last().unwrap();
+    let mut heap = Heap::new();
+    let bindings: Vec<_> = outer
+        .iter()
+        .map(|&name| (name, heap.ready(site, Data::Null)))
+        .collect();
+    // Groups of size 128, 64, ..., 1 used to merge on every call.
+    let mut parent = Env::Empty;
+    let mut rest = bindings.as_slice();
+    while !rest.is_empty() {
+        let (group, tail) = rest.split_at(rest.len().div_ceil(2));
+        parent = heap.extend(parent, group);
+        rest = tail;
+    }
+    assert!(heap.extend(Env::Empty, &bindings) == parent);
+    let mut calls = Vec::new();
+    for _ in 0..64 {
+        let argument = heap.ready(site, Data::Null);
+        let before = heap.statistics();
+        let result = heap.extend(parent, &[(parameter, argument)]);
+        let after = heap.statistics();
+        // Rebuilding the whole map could find the same live subtrees.
+        // Count requests as well as allocations to catch that work.
+        let path = 1 + u64::from(LEAVES.ilog2());
+        assert_eq!(after.scope_requests - before.scope_requests, path);
+        assert_eq!(after.scopes_allocated - before.scopes_allocated, path);
+        calls.push((result, argument));
+    }
+    heap.collect(|marker| {
+        for (env, _) in &calls {
+            env.trace(marker);
+        }
+        std::iter::empty()
+    });
+    assert_eq!(heap.scopes.leaves.len(), LEAVES - 1 + calls.len());
+    assert_eq!(heap.statistics().heap.cells, outer.len() + calls.len());
+    for (env, argument) in calls {
+        assert!(heap.binding(env, parameter) == argument);
+        for &(local, cell) in &bindings {
+            assert!(heap.binding(env, local) == cell);
+        }
+    }
+}
+
+#[test]
+fn changing_one_binding_preserves_every_subtree_outside_its_path() {
+    const LEAVES: usize = 16;
+    const WIDTH: usize = LEAVES * LEAF_SIZE;
+    let (site, names) = parameters(WIDTH);
+    let mut heap = Heap::new();
+    let common = heap.ready(site, Data::Null);
+    let mut entries: Vec<_> = names.iter().map(|&name| (name, common)).collect();
+    let original = heap.extend(Env::Empty, &entries);
+    for position in [0, LEAF_SIZE - 1, LEAF_SIZE, WIDTH / 2, WIDTH - 1] {
+        let mut rows = vec![original];
+        for _ in 0..32 {
+            entries[position].1 = heap.ready(site, Data::Null);
+            let row = heap.extend(Env::Empty, &entries);
+            for &(local, cell) in &entries {
+                assert!(heap.binding(row, local) == cell);
+            }
+            rows.push(row);
+        }
+        entries[position].1 = common;
+        heap.collect(|marker| {
+            for row in rows {
+                row.trace(marker);
+            }
+            std::iter::empty()
+        });
+        // Each changed position adds one leaf and one node at each split.
+        assert_eq!(heap.scopes.leaves.len(), LEAVES + 32);
+        assert_eq!(
+            heap.scopes.branches.len(),
+            LEAVES - 1 + 32 * LEAVES.ilog2() as usize
+        );
+        assert_eq!(heap.statistics().heap.cells, 33);
     }
 }

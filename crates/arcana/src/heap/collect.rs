@@ -53,6 +53,11 @@ impl Allowance {
     pub(super) fn buffer(&mut self, bytes: usize) {
         self.bytes = self.bytes.saturating_sub(bytes);
     }
+
+    #[cfg(test)]
+    pub(super) fn bytes_left(&self) -> usize {
+        self.bytes
+    }
 }
 
 /// Enumerate direct references without evaluating anything.
@@ -135,9 +140,8 @@ impl Marker {
     }
 
     fn sweep(self, heap: &mut Heap) {
-        heap.cells.sweep(self.cells);
         heap.scopes.sweep(self.scopes);
-        heap.pool.prune();
+        heap.cells.sweep(self.cells);
         heap.generators.sweep(self.generators);
         // Charging only for surviving slots can cause quadratic retracing
         // of deep control stacks or a growing DAG of shared list pieces.
@@ -149,7 +153,7 @@ impl Marker {
         while let Some(work) = self.pending.pop() {
             match work {
                 Work::Cell(i) => heap.cells[i].trace(self),
-                Work::Scope(i) => heap.scopes[i].trace(self),
+                Work::Scope(i) => heap.scopes.trace(i, self),
                 Work::Generator(i) => heap.generators[i].trace(self),
             }
         }

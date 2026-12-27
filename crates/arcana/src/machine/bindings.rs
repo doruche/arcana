@@ -1,6 +1,6 @@
-//! Interpret capture plans at dynamic sharing boundaries. A scope always
-//! belongs to the unit whose code names its locals, even when an argument
-//! cell belongs to another unit.
+//! Interpret capture plans at dynamic sharing boundaries. The unit of
+//! the code gives each local its meaning. Argument cells can originate
+//! in another unit, and equal maps can share storage across units.
 
 use arcana_computation::{Capture, Local, Operand, Template, Unit};
 
@@ -50,16 +50,15 @@ impl<'a> Bindings<'a> {
     ) -> Env {
         // Every definition, even a bare alias, gets its own suspension.
         // No demand or collection can occur between the two passes.
-        let bindings = definitions
+        let bindings: Vec<_> = definitions
             .iter()
             .map(|&(local, rhs)| {
                 let cell = heap.suspend(self.unit, rhs, Env::Empty);
                 (local, cell)
             })
             .collect();
-        let env = heap.extend(self.env, bindings);
-        for &(local, rhs) in definitions {
-            let cell = heap.binding(env, local);
+        let env = heap.extend(self.env, &bindings);
+        for (&(_, rhs), (_, cell)) in definitions.iter().zip(bindings) {
             let captured = heap.project(env, self.code.captures(rhs.captures));
             heap.set_environment(cell, captured);
         }

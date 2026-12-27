@@ -8,7 +8,7 @@ mod table;
 pub use collect::CollectionPolicy;
 pub(crate) use collect::{Marker, Trace};
 pub(crate) use scope::Env;
-use scope::Scope;
+use scope::Scopes;
 use table::Table;
 
 use std::collections::HashMap;
@@ -138,8 +138,7 @@ pub(crate) struct Heap {
     owner: Owner,
     cells: Table<Cell>,
     generators: Table<Generated>,
-    scopes: Table<Scope>,
-    pool: scope::Pool,
+    scopes: Scopes,
     roots: HashMap<UnitId, Value>,
     next_identity: u64,
     next_collection: u64,
@@ -159,8 +158,7 @@ impl Heap {
             remaining: collect::Allowance::new(0, 0),
             cells: Table::new(),
             generators: Table::new(),
-            scopes: Table::new(),
-            pool: scope::Pool::default(),
+            scopes: Scopes::new(),
             roots: HashMap::new(),
             next_identity: 0,
             next_collection: 0,
