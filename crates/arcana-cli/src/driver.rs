@@ -1,6 +1,3 @@
-mod computation;
-mod emit;
-
 use std::error::Error;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -12,6 +9,7 @@ use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::SourceText;
 
+use crate::inspect;
 use crate::ui::Diagnostics;
 
 #[derive(clap::Args)]
@@ -29,8 +27,10 @@ impl Input {
 #[derive(clap::Subcommand)]
 pub(crate) enum Inspect {
     /// Show complete tokens in the order the parser reads them.
+    ///
+    /// On a parse error, stdout keeps the complete tokens read so far.
     Tokens(Input),
-    /// Show the parsed expression tree and source ranges.
+    /// Show syntax, grouping and original spellings before name resolution.
     Ast(Input),
     /// Show expressions and resolved bindings after static checks.
     Bound(Input),
@@ -109,7 +109,7 @@ fn process(source: &SourceText, inspect: Option<&Inspect>) -> io::Result<Vec<Dia
             let result = parser
                 .on_token(|token| {
                     if written.is_ok() {
-                        written = emit::token(out, token);
+                        written = inspect::token(out, token);
                     }
                 })
                 .parse();
@@ -123,7 +123,7 @@ fn process(source: &SourceText, inspect: Option<&Inspect>) -> io::Result<Vec<Dia
         Err(error) => return Ok(vec![error]),
     };
     if let Some(Inspect::Ast(_)) = inspect {
-        print(|out| writeln!(out, "{ast:#?}"))?;
+        print(|out| inspect::ast(out, &ast))?;
         return Ok(Vec::new());
     }
     let unit = match analyze(&ast) {
@@ -133,10 +133,11 @@ fn process(source: &SourceText, inspect: Option<&Inspect>) -> io::Result<Vec<Dia
     drop(ast);
     match inspect {
         None => {},
-        Some(Inspect::Bound(_)) => print(|out| emit::bound(out, &unit))?,
+        Some(Inspect::Bound(_)) => print(|out| inspect::bound(out, &unit))?,
         Some(Inspect::Computation { full, .. }) => {
             let code = arcana_computation::lower(&unit);
-            print(|out| computation::emit(out, &code, *full))?;
+            drop(unit);
+            print(|out| inspect::computation(out, &code, *full))?;
         },
         Some(Inspect::Ast(_) | Inspect::Tokens(_)) => unreachable!("syntax inspection complete"),
     }
