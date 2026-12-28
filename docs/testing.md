@@ -81,7 +81,7 @@ Cargo runs the Rust tests and documentation examples.
 | Token boundaries and grouping | [Tokens](../crates/arcana-parser/tests/tokens.rs) · [Grammar](../crates/arcana-parser/tests/grammar.rs) · [Operator pairs](../crates/arcana-parser/tests/operators.rs) |
 | Tree and binding invariants | [Syntax storage](../crates/arcana-syntax/tests/storage.rs) · [Bound IR builder](../crates/arcana-bound/tests/builder.rs) |
 | Name resolution and Bound IR | [Static semantics](../crates/arcana-semantics/tests/conformance.rs) · [Expression roles and ranges](../crates/arcana-semantics/tests/expressions.rs) |
-| Computation IR | [Demands and suspension boundaries](../crates/arcana-computation/tests/lowering.rs) · [Capture plans](../crates/arcana-computation/tests/captures.rs) |
+| Computation IR | [Structural checks](../crates/arcana-computation/src/check/tests.rs) · [Demands and suspension boundaries](../crates/arcana-computation/tests/lowering.rs) · [Capture plans](../crates/arcana-computation/tests/captures.rs) |
 | Observable results and failures | [Demand order](../crates/arcana/tests/conformance.rs) · [Numbers](../crates/arcana/tests/numbers.rs) · [Equality](../crates/arcana/tests/equality.rs) |
 | Sharing and retained handles | [Observations](../crates/arcana/tests/observation.rs) · [Deep demands](../crates/arcana/tests/depth.rs) |
 | File and dependency lookup | [Resolution](../crates/arcana-resolver/tests/resolution.rs) · [Projects](../crates/arcana-project/tests/projects.rs) |

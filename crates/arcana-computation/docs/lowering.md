@@ -67,10 +67,34 @@ A continuation describes what to do with a successful outer value.
 Further work that depends on that value, such as comparing two records
 field by field, belongs to the machine.
 
+## Checking assembled code
+
+`Unit::from_code` accepts both freshly emitted and rewritten code.
+Before input analysis, debug builds and this crate's unit tests run an
+independent [structural check](../src/check.rs).
+It visits structural children with an explicit stack, rejecting missing,
+repeated and unreachable entries.
+An entry's scope is the ordered list of locals on the path to it.
+Each child remembers the length of that list so the check can restore it
+between siblings.
+New locals must follow all the active ones and be fresh across the unit.
+
+In `[|x| x, || null]`, the traversal visits the declaration of `x` before
+the second function.
+That function still cannot read `x`.
+The [negative tests](../src/check/tests.rs) introduce this error after
+lowering, when the original name resolution no longer protects a rewrite.
+
+The check also validates site IDs, UTF-8 ranges, decimal digits and
+source reference delimiters.
+Origins, operation sites and spellings can have distinct ranges.
+A rewrite still needs to preserve the correspondence with the original
+source, including the call markings, as well as demand order and sharing.
+
 ## Computing free locals
 
-Once the actions are complete, the input analysis starts at the root
-template and walks the code with an explicit stack.
+The input analysis starts at the root template and walks the code with
+an explicit stack.
 Each code entry has one structural parent, with the root template
 supplying the edge to the first action.
 Recursive links pass through locals.
@@ -90,14 +114,6 @@ An edit to a single nested operand can change a closure, a waiting call
 and a delayed argument together.
 The [rebuilding test](../src/inputs.rs) changes a read in the generated
 code without changing any source locations and checks all three plans.
-
-After a rewrite, the structural edges must still form a tree.
-Every read must fall within the scope of its declaration.
-For example, in `[|x| x, || null]`, the traversal visits the declaration of
-`x` before the second function.
-That function still cannot read `x`.
-Recomputing captures assumes that the code already satisfies these
-[invariants](../README.md#invariants).
 
 A function with many parameters can return many nested functions that all
 use those parameters.

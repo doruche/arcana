@@ -1,6 +1,8 @@
 #![doc = include_str!("../README.md")]
 
 mod captures;
+#[cfg(any(debug_assertions, test))]
+mod check;
 mod inputs;
 mod lower;
 
@@ -221,21 +223,19 @@ pub struct Unit {
 }
 
 impl Unit {
-    // The root template must reach every entry exactly once through
-    // structural edges. Recursive references go through locals.
-    // Number fresh locals in declaration order within each group, above
-    // every enclosing local. Force and Reuse must name locals in scope.
-    // A declaration seen in a previous sibling does not qualify.
-    //
-    // Input analysis assumes these invariants and replaces all capture
-    // plans and totals, so assembly can leave those fields empty.
+    // The only way to publish code. Both freshly emitted and rewritten
+    // entries need new plans and counts, even in unchanged ancestors.
     fn from_code(
         source: SourceText,
         mut root: Template,
         mut code: Vec<CodeEntry>,
         sites: Vec<SourceSite>,
     ) -> Self {
+        #[cfg(any(debug_assertions, test))]
+        check::structure(&source, &root, &code, &sites);
         let uses = inputs::analyze(&mut root, &mut code);
+        #[cfg(any(debug_assertions, test))]
+        assert!(root.captures.is_empty(), "unit root must be closed");
         Self {
             source,
             root,

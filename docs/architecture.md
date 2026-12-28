@@ -68,6 +68,9 @@ A consumer that follows lexical links also needs to account for recursion.
 into [code for one unit](../crates/arcana-computation/README.md).
 The compiler emits the decisions to demand a value, forward a handle or
 delay a computation.
+Before computing inputs, debug builds and crate unit tests
+[check](../crates/arcana-computation/src/check.rs) the code tree,
+lexical scope, declaration order and source ranges.
 An [analysis of the emitted code](../crates/arcana-computation/src/inputs.rs)
 derives which lexical bindings to save.
 The AST and both IRs share the original source buffer.
