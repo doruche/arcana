@@ -23,6 +23,9 @@ Token inspection observes the parser as it runs, so tokenization can depend
 on the syntactic context.
 `check` and `inspect bound` stop after static analysis.
 `inspect computation` also lowers the checked unit.
+The [CLI printers](../crates/arcana-cli/src/inspect.rs) assign labels within
+each listing using the read-only syntax and IR interfaces.
+The runtime keeps no display tables.
 
 ## Representations and passes
 
