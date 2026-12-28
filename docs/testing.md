@@ -117,6 +117,8 @@ expressions inside different scopes and waiting operations.
 It excludes source ranges discarded by literal branch selection, then
 uses the remaining references to check the exact set of captured locals
 and the bindings needed by each recursive body.
+It checks the total for an action separately from the total for preparing
+its arguments.
 Compare `arcana inspect bound` and `arcana inspect computation` on the same
 input to follow a reference through lowering.
 

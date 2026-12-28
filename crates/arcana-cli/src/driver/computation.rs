@@ -4,11 +4,11 @@
 use std::fmt::{self, Display};
 use std::io::{self, Write};
 
-use arcana_computation::{Action, Capture, Continuation, Form, Operand, Template, Unit};
+use arcana_computation::{Action, CapturePlan, Continuation, Form, Operand, Template, Unit};
 
 pub(super) fn emit(out: &mut impl Write, unit: &Unit) -> io::Result<()> {
     writeln!(out, "root {}", entry(unit, unit.root()))?;
-    for (id, code) in unit.computations() {
+    for (id, code) in unit.entries() {
         write!(out, "{id:?}\t{:?}\t", unit[code.site].range)?;
         match &code.action {
             Action::Force(local) => write!(out, "force {local:?}")?,
@@ -67,7 +67,7 @@ pub(super) fn emit(out: &mut impl Write, unit: &Unit) -> io::Result<()> {
     Ok(())
 }
 
-fn captures(unit: &Unit, plan: Capture) -> impl Display + '_ {
+fn captures(unit: &Unit, plan: CapturePlan) -> impl Display + '_ {
     fmt::from_fn(move |f| f.debug_list().entries(unit.captures(plan)).finish())
 }
 

@@ -12,9 +12,9 @@ would never produce a value.
 ## Reading code
 
 Start at the [`Template`] returned by [`Unit::root`].
-Index the unit with its [`CodeId`] to read a [`Computation`], or with its
+Index the unit with its [`CodeId`] to read a [`CodeEntry`], or with its
 origin [`SiteId`] to read the original [`SourceSite`].
-Each computation pairs an [`Action`] with the site of its operation.
+Each entry pairs an [`Action`] with the site of its operation.
 Consider the call in `|f, x| f(x)`.
 
 ```rust
@@ -35,12 +35,15 @@ let Action::Eval { first, save, then: Continuation::Apply(args) } =
     &code[lambda.body].action else { panic!() };
 assert!(matches!(code[*first].action, Action::Force(name) if name == f));
 assert!(code.captures(*save).eq([x]));
+assert_eq!(code[lambda.body].capture_count(), 1);
 assert!(matches!(args.operands()[0], Operand::Reuse(name) if name == x));
+assert_eq!(args.capture_count(), 0);
 ```
 
 The function needs no outer bindings when constructed.
-On application its body demands `f` and saves the handle for `x`.
-If the callee accepts one argument, the call passes that handle along.
+Its body saves the handle for `x` while demanding `f`.
+If the callee accepts one argument, the call forwards that handle without
+capturing any more bindings.
 This result can depend on `f` without ever demanding `x`.
 
 ## Boundaries
@@ -72,14 +75,15 @@ they run the same code with the same empty environment.
 
 ## Invariants
 
-- Code and site IDs, [`Local`] names and [`Capture`] plans belong to one unit.
+- Code and site IDs, [`Local`] names and each [`CapturePlan`] belong to one unit.
   Keep each with its originating unit.
-  The order of [`Unit::computations`] has no execution semantics.
+  The order of [`Unit::entries`] has no execution semantics.
   From the root template each code entry occurs once in the structural
   tree.
   References to locals can form cycles through recursive definitions.
 - Each group introduces fresh locals in declaration order after all its
   enclosing declarations.
+  Both `Force` and `Reuse` read only locals in lexical scope.
   Parameters receive their handles at application.
   A recursive group reserves every handle before capturing any right-hand
   side, then projects the same extended environment for the body.
@@ -90,6 +94,12 @@ they run the same code with the same empty environment.
   A saved continuation excludes reads confined to its first input.
   The plan includes all alternatives that might be taken.
   Enumerating it demands no value.
+  The root has an empty plan.
+- [`CodeEntry::capture_count`] totals the bindings captured on entry.
+  [`Arguments::capture_count`] totals those captured later, when preparing
+  arguments.
+  These counts describe the code independently of runtime storage and
+  sharing.
 - Source ranges select bytes in the original UTF-8 text.
   Use [`Unit::text`] to recover decimal digits or source reference contents.
   Strings are decoded and field names are normalized to NFC.

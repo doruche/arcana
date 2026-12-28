@@ -4,18 +4,18 @@
 use std::sync::Arc;
 
 use super::{
-    Action, Capture, CodeId, Computation, Continuation, Form, Operand, Template, captures,
+    Action, CapturePlan, CodeEntry, CodeId, Continuation, Form, Operand, Template, captures,
 };
 
 enum Visit<'a> {
     Enter(CodeId),
     Member(&'a mut Operand),
     Delay(&'a mut Template),
-    Resume(&'a mut Capture, &'a mut Continuation),
-    Finish(&'a mut Capture, usize),
+    Resume(&'a mut CapturePlan, &'a mut Continuation),
+    Finish(&'a mut CapturePlan, usize),
 }
 
-pub(super) fn analyze(root: &mut Template, code: &mut [Computation]) -> captures::Uses {
+pub(super) fn analyze(root: &mut Template, code: &mut [CodeEntry]) -> captures::Uses {
     use Visit::*;
     let mut uses = captures::Builder::default();
     // A child has one structural parent. Take its action on first visit
@@ -100,35 +100,35 @@ pub(super) fn analyze(root: &mut Template, code: &mut [Computation]) -> captures
     }
     debug_assert!(actions.iter().all(Option::is_none));
     for entry in code {
-        entry.template_captures = templates(&entry.action);
+        entry.capture_count = capture_count(&entry.action);
         if let Action::Eval {
             then: Continuation::Apply(args),
             ..
         } = &mut entry.action
         {
             let args = Arc::make_mut(args);
-            args.captures = args.operands.iter().map(operand).sum();
+            args.capture_count = args.operands.iter().map(operand_count).sum();
         }
     }
     uses.finish()
 }
 
-fn operand(op: &Operand) -> usize {
+fn operand_count(op: &Operand) -> usize {
     match op {
         Operand::Reuse(_) => 0,
         Operand::Delay(template) => template.captures.len(),
     }
 }
 
-// Precompute the total over the direct templates. A budgeted observer
-// need not walk a wide definition, argument or member list to estimate it.
-fn templates(action: &Action) -> usize {
+// Each total combines plans for disjoint intervals. Even repeated locals
+// use distinct read events, so no total can exceed the event table length.
+fn capture_count(action: &Action) -> usize {
     match action {
         Action::Return(form) => match form {
-            Form::List(items) => items.iter().map(operand).sum(),
-            Form::Record(fields) => fields.iter().map(|(_, op)| operand(op)).sum(),
+            Form::List(items) => items.iter().map(operand_count).sum(),
+            Form::Record(fields) => fields.iter().map(|(_, op)| operand_count(op)).sum(),
             Form::Function(lambda) => lambda.captures.len(),
-            Form::Arcanum(value) => operand(value),
+            Form::Arcanum(value) => operand_count(value),
             Form::Null | Form::Boolean(_) | Form::String(_) | Form::Integer(_) => 0,
         },
         Action::LetRec {
@@ -140,7 +140,8 @@ fn templates(action: &Action) -> usize {
                 .sum::<usize>()
                 + save.len()
         },
-        Action::Load { .. } | Action::Force(_) | Action::Eval { .. } => 0,
+        Action::Eval { save, .. } => save.len(),
+        Action::Load { .. } | Action::Force(_) => 0,
     }
 }
 
@@ -173,7 +174,7 @@ mod tests {
                 unit.captures(inner.captures)
                     .eq([f].into_iter().chain(names()))
             );
-            assert_eq!(unit[closure].template_captures(), 1 + expected.len());
+            assert_eq!(unit[closure].capture_count(), 1 + expected.len());
             let Action::Eval {
                 save,
                 then: Continuation::Apply(args),
@@ -183,15 +184,17 @@ mod tests {
                 panic!()
             };
             assert!(unit.captures(*save).eq(names()));
-            assert_eq!(args.template_captures(), expected.len());
+            assert_eq!(unit[inner.body].capture_count(), expected.len());
+            assert_eq!(args.capture_count(), expected.len());
             let [Operand::Delay(list)] = args.operands() else {
                 panic!()
             };
             assert!(unit.captures(list.captures).eq(names()));
-            list.code
+            (list.code, inner.clone(), args.clone())
         };
 
-        let list = check(&unit, &[x]);
+        // A rewrite may still be holding the old shared descriptors.
+        let (list, old_closure, old_args) = check(&unit, &[x]);
         // Change one use without changing any source ranges or plans.
         let Action::Return(Form::List(items)) = &mut unit.code[list.0].action else {
             panic!()
@@ -199,5 +202,7 @@ mod tests {
         items[1] = Operand::Reuse(y);
         let edited = Unit::from_code(unit.source, unit.root, unit.code, unit.sites);
         check(&edited, &[x, y]);
+        assert_eq!(old_closure.captures.len(), 2);
+        assert_eq!(old_args.capture_count(), 1);
     }
 }

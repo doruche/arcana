@@ -32,7 +32,7 @@ fn a_recursive_alias_has_code_but_a_forwarded_operand_reuses_the_local() {
     // Each alias captures one binding. The body captures both, even
     // though it reads `a` twice.
     assert_eq!(save.len(), 2);
-    assert_eq!(group.template_captures(), 4);
+    assert_eq!(group.capture_count(), 4);
     let Action::Return(Form::List(items)) = &unit[*body].action else {
         panic!()
     };
@@ -43,7 +43,7 @@ fn a_recursive_alias_has_code_but_a_forwarded_operand_reuses_the_local() {
     assert!(
         matches!(unit[token.code].action, Action::Return(Form::Arcanum(Operand::Reuse(id))) if id == a)
     );
-    assert_eq!(unit.computations().len(), 5);
+    assert_eq!(unit.entries().len(), 5);
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn selecting_a_literal_branch_preserves_its_delay_and_removes_unused_inputs() {
         panic!()
     };
     assert_eq!(direct, x);
-    assert_eq!(args.template_captures(), 1);
+    assert_eq!(args.capture_count(), 1);
     assert!(unit.captures(selected.captures).eq([x]));
     let origin = &unit[selected.origin];
     assert_eq!(
@@ -107,7 +107,7 @@ fn selecting_a_literal_branch_preserves_its_delay_and_removes_unused_inputs() {
     let code = &unit[selected.code];
     assert!(matches!(code.action, Action::Force(local) if local == x));
     assert_eq!(unit.text(&unit[code.site].range), "x");
-    assert_eq!(unit.computations().len(), 5);
+    assert_eq!(unit.entries().len(), 5);
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn a_selected_call_keeps_the_conditional_as_the_delayed_origin() {
     assert_eq!(unit.text(&unit[code.site].range), "(|| 1 / 0)()");
     assert!(
         !unit
-            .computations()
+            .entries()
             .any(|(_, c)| matches!(c.action, Action::Load { .. }))
     );
 }
@@ -189,9 +189,10 @@ fn waiting_for_a_callee_and_preparing_arguments_use_different_capture_counts() {
         unit.captures(*save)
             .eq(lambda.parameters[1..].iter().copied())
     );
-    assert_eq!(call.template_captures(), 0);
+    // Save x and y once each while waiting for f.
+    assert_eq!(call.capture_count(), 2);
     // Forward x once, capture x and y for [x, y], then x once for [x, x].
-    assert_eq!(args.template_captures(), 3);
+    assert_eq!(args.capture_count(), 3);
 }
 
 #[test]
@@ -235,7 +236,7 @@ fn deep_closures_share_a_large_static_set_of_free_locals() {
     let mut captured: Vec<_> = unit.captures(nested.captures).collect();
     captured.sort_unstable();
     assert_eq!(captured, lambda.parameters.as_ref());
-    assert_eq!(unit.computations().len(), n + 2);
+    assert_eq!(unit.entries().len(), n + 2);
 }
 
 #[test]

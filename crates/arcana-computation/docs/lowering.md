@@ -79,9 +79,13 @@ The analysis visits a `where` body before its definitions, and the first
 input of an `Eval` before its continuation.
 Each projection covers a contiguous interval of this traversal.
 
-The analysis overwrites every plan before publishing a unit.
-It then counts the inputs to each action and argument list for budget
-estimates.
+The analysis overwrites every plan before publishing a unit, including
+the empty plan at the root.
+It then sums the plan lengths for each action and argument list.
+For `|f, x| f([x], [x])`, the `Eval` saves `x` once while waiting for `f`.
+Preparing the arguments captures it twice, once per delayed list.
+Precomputing these totals lets the [machine](../../arcana/src/machine/budget.rs)
+estimate work without scanning the operands or expanding the plans.
 An edit to a single nested operand can change a closure, a waiting call
 and a delayed argument together.
 The [rebuilding test](../src/inputs.rs) changes a read in the generated

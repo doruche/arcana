@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use arcana_bound::ExprKind;
-use arcana_computation::{Action, Capture, Continuation, Form, Operand, lower};
+use arcana_computation::{Action, CapturePlan, Continuation, Form, Operand, lower};
 use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::{SourceText, TextRange};
@@ -40,6 +40,7 @@ fn check(input: &str) {
     let ast = Parser::new(&SourceText::new(input)).parse().unwrap();
     let bound = analyze(&ast).unwrap();
     let unit = lower(&bound);
+    assert!(unit.root().captures.is_empty());
 
     // Exclude declarations and reads inside the discarded source spans
     // independently of traversal order and code numbering.
@@ -77,7 +78,7 @@ fn check(input: &str) {
             continue;
         }
         let (_, owner) = unit
-            .computations()
+            .entries()
             .find(|(_, c)| &unit[c.site].range == range)
             .unwrap();
         let local = match &owner.action {
@@ -92,7 +93,7 @@ fn check(input: &str) {
         );
     }
 
-    let verify = |capture: Capture, range: TextRange| {
+    let verify = |capture: CapturePlan, range: TextRange| {
         // A free reference has its use inside and its declaration outside.
         let mut expected = Vec::new();
         for (_, expr) in bound.expressions() {
@@ -114,43 +115,50 @@ fn check(input: &str) {
         let mut actual: Vec<_> = unit.captures(capture).map(|l| declarations[&l]).collect();
         actual.sort_unstable();
         assert_eq!(actual, expected, "{input} at {range:?}");
+        expected.len()
     };
-    let operand = |op: &Operand| {
-        if let Operand::Delay(t) = op {
-            verify(t.captures, unit[unit[t.code].site].range.clone());
-        }
+    let operand = |op: &Operand| match op {
+        Operand::Reuse(_) => 0,
+        Operand::Delay(t) => verify(t.captures, unit[unit[t.code].site].range.clone()),
     };
-    for (_, code) in unit.computations() {
+    for (_, code) in unit.entries() {
         assert!(retained(&unit[code.site].range));
-        match &code.action {
+        let count = match &code.action {
             // Include parameter declarations when finding a closure's free locals.
             Action::Return(Form::Function(lambda)) => {
                 verify(lambda.captures, unit[code.site].range.clone())
             },
             Action::Return(Form::Arcanum(value)) => operand(value),
-            Action::Return(Form::Record(fields)) => fields.iter().for_each(|(_, v)| operand(v)),
-            Action::Return(Form::List(items)) => items.iter().for_each(operand),
+            Action::Return(Form::Record(fields)) => fields.iter().map(|(_, v)| operand(v)).sum(),
+            Action::Return(Form::List(items)) => items.iter().map(operand).sum(),
             Action::LetRec {
                 definitions,
                 body,
                 save,
             } => {
+                let mut count = verify(*save, unit[unit[*body].site].range.clone());
                 for (_, t) in definitions {
-                    verify(t.captures, unit[unit[t.code].site].range.clone());
+                    count += verify(t.captures, unit[unit[t.code].site].range.clone());
                 }
-                verify(*save, unit[unit[*body].site].range.clone());
+                count
             },
             Action::Eval { first, save, then } => {
+                if let Continuation::Apply(args) = then {
+                    let count: usize = args.operands().iter().map(operand).sum();
+                    assert_eq!(args.capture_count(), count, "{input} at {args:?}");
+                }
                 // Only reads following the first input can belong to the continuation.
                 verify(
                     *save,
                     unit[unit[*first].site].range.end..unit[code.site].range.end,
-                );
-                if let Continuation::Apply(args) = then {
-                    args.operands().iter().for_each(operand);
-                }
+                )
             },
-            _ => {},
-        }
+            Action::Load { .. }
+            | Action::Force(_)
+            | Action::Return(Form::Boolean(_) | Form::Null | Form::Integer(_) | Form::String(_)) => {
+                0
+            },
+        };
+        assert_eq!(code.capture_count(), count, "{input} at {code:?}");
     }
 }

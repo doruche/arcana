@@ -10,10 +10,10 @@ use std::sync::Arc;
 
 use arcana_source::{SourceText, TextRange};
 
-pub use captures::Capture;
+pub use captures::CapturePlan;
 pub use lower::lower;
 
-/// A static computation in one unit. Each entry can run many times.
+/// The address of a static code entry in one unit.
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub struct CodeId(usize);
 
@@ -49,13 +49,13 @@ impl fmt::Debug for Local {
     }
 }
 
-/// A deferred computation. Keep its origin for the lifetime of the handle,
-/// even if the code it enters performs an operation at a different site.
+/// Instructions for creating a deferred computation. Keep its origin for
+/// the lifetime of the handle, even if the code runs at a different site.
 #[derive(Clone, Copy, Debug)]
 pub struct Template {
     pub origin: SiteId,
     pub code: CodeId,
-    pub captures: Capture,
+    pub captures: CapturePlan,
 }
 
 /// Produce a handle without asking for its outer value.
@@ -87,7 +87,7 @@ pub enum Form {
 #[derive(Clone, Debug)]
 pub struct Lambda {
     pub parameters: Box<[Local]>,
-    pub captures: Capture,
+    pub captures: CapturePlan,
     pub body: CodeId,
 }
 
@@ -96,7 +96,7 @@ pub struct Lambda {
 #[derive(Clone, Debug)]
 pub struct Arguments {
     operands: Box<[Operand]>,
-    captures: usize,
+    capture_count: usize,
 }
 
 impl Arguments {
@@ -105,8 +105,8 @@ impl Arguments {
     }
 
     /// Total number of bindings carried by all newly delayed arguments.
-    pub fn template_captures(&self) -> usize {
-        self.captures
+    pub fn capture_count(&self) -> usize {
+        self.capture_count
     }
 }
 
@@ -179,32 +179,34 @@ pub enum Action {
         /// Enter the body directly with its free locals from the extended
         /// scope. The body needs no new cell.
         body: CodeId,
-        save: Capture,
+        save: CapturePlan,
     },
     /// Save the continuation's free locals and evaluate the first input
     /// in the current environment. Only a successful result enters `then`.
     Eval {
         first: CodeId,
-        save: Capture,
+        save: CapturePlan,
         then: Continuation,
     },
 }
 
-/// An executable action and the site of the operation it performs.
+/// An executable action and the site of its operation. The same entry
+/// can run in many different environments.
 #[derive(Debug)]
-pub struct Computation {
+pub struct CodeEntry {
     pub site: SiteId,
     pub action: Action,
-    template_captures: usize,
+    capture_count: usize,
 }
 
-impl Computation {
-    /// Total bindings captured when constructing a value or entering a
-    /// recursive group, including the projection for the group's body.
-    /// An `Eval` uses its own `save` plan and defers argument preparation
-    /// until application. See [`Arguments::template_captures`].
-    pub fn template_captures(&self) -> usize {
-        self.template_captures
+impl CodeEntry {
+    /// Total bindings in the projections performed on entry. Count a
+    /// binding once per plan, even if several plans save the same local.
+    /// `LetRec` includes the body and each definition. `Eval` counts only
+    /// the saved continuation. Preparing arguments after checking arity
+    /// has a separate [`Arguments::capture_count`].
+    pub fn capture_count(&self) -> usize {
+        self.capture_count
     }
 }
 
@@ -213,7 +215,7 @@ impl Computation {
 pub struct Unit {
     source: SourceText,
     root: Template,
-    code: Vec<Computation>,
+    code: Vec<CodeEntry>,
     sites: Vec<SourceSite>,
     uses: captures::Uses,
 }
@@ -230,7 +232,7 @@ impl Unit {
     fn from_code(
         source: SourceText,
         mut root: Template,
-        mut code: Vec<Computation>,
+        mut code: Vec<CodeEntry>,
         sites: Vec<SourceSite>,
     ) -> Self {
         let uses = inputs::analyze(&mut root, &mut code);
@@ -252,14 +254,16 @@ impl Unit {
         self.root
     }
 
-    pub fn computations(&self) -> impl ExactSizeIterator<Item = (CodeId, &Computation)> {
+    /// Every code entry once, in storage order. Execution starts at
+    /// [`Self::root`] and follows structural edges and lexical references.
+    pub fn entries(&self) -> impl ExactSizeIterator<Item = (CodeId, &CodeEntry)> {
         self.code.iter().enumerate().map(|(i, c)| (CodeId(i), c))
     }
 
     /// Each free local in the plan exactly once, including uses in nested
     /// code that may never run. Distinct locals can refer to the same cell.
     /// Enumeration specifies neither a storage layout nor a demand order.
-    pub fn captures(&self, plan: Capture) -> impl ExactSizeIterator<Item = Local> + '_ {
+    pub fn captures(&self, plan: CapturePlan) -> impl ExactSizeIterator<Item = Local> + '_ {
         self.uses.captures(plan)
     }
 
@@ -274,9 +278,9 @@ impl Unit {
 }
 
 impl Index<CodeId> for Unit {
-    type Output = Computation;
+    type Output = CodeEntry;
 
-    fn index(&self, id: CodeId) -> &Computation {
+    fn index(&self, id: CodeId) -> &CodeEntry {
         &self.code[id.0]
     }
 }

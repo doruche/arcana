@@ -2,7 +2,7 @@
 //! the code gives each local its meaning. Argument cells can originate
 //! in another unit, and equal maps can share storage across units.
 
-use arcana_computation::{Capture, Local, Operand, Template, Unit};
+use arcana_computation::{CapturePlan, Local, Operand, Template, Unit};
 
 use super::{Heap, Units, Value};
 use crate::heap::{CellId, Env};
@@ -23,7 +23,7 @@ impl<'a> Bindings<'a> {
         }
     }
 
-    pub(super) fn capture(&self, heap: &mut Heap, plan: Capture) -> Env {
+    pub(super) fn capture(&self, heap: &mut Heap, plan: CapturePlan) -> Env {
         heap.project(self.env, self.code.captures(plan))
     }
 
@@ -46,7 +46,7 @@ impl<'a> Bindings<'a> {
         &self,
         heap: &mut Heap,
         definitions: &[(Local, Template)],
-        body: Capture,
+        body: CapturePlan,
     ) -> Env {
         // Every definition, even a bare alias, gets its own suspension.
         // No demand or collection can occur between the two passes.

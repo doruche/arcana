@@ -13,7 +13,8 @@ See the [language rules](../../../reference/dynamic-semantics.md).
 | Type | Meaning |
 | --- | --- |
 | `Site` | A source location in one compiled unit |
-| `CodeId` | An executable action in that unit |
+| `CodeId` | The address of a static `CodeEntry` in that unit |
+| `CapturePlan` | The locals needed by a particular piece of code |
 | `CellId` | A computation slot in this heap |
 | `Env` | An immutable map from locals to cell IDs |
 | `Task` | The work a suspended cell must be able to start or retry |

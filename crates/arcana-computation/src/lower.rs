@@ -7,7 +7,7 @@ use std::sync::Arc;
 use arcana_bound::{self as bound, BinaryOp, BindingId, BindingKind, ExprId, ExprKind, UnaryOp};
 
 use super::{
-    Action, Arguments, Arithmetic, Capture, CodeId, Computation, Continuation, Form, Local,
+    Action, Arguments, Arithmetic, CapturePlan, CodeEntry, CodeId, Continuation, Form, Local,
     Operand, Order, SiteId, SourceSite, Template, Unit,
 };
 
@@ -25,10 +25,10 @@ pub fn lower(input: &bound::Unit) -> Unit {
     let root = compiler.delay(input.root());
     while let Some((operation, site)) = compiler.pending.pop_front() {
         let action = compiler.action(operation);
-        code.push(Computation {
+        code.push(CodeEntry {
             site,
             action,
-            template_captures: 0,
+            capture_count: 0,
         });
     }
     Unit::from_code(input.source().clone(), root, code, compiler.sites)
@@ -106,7 +106,7 @@ impl Compiler<'_> {
         Template {
             origin,
             code,
-            captures: Capture::EMPTY,
+            captures: CapturePlan::PENDING,
         }
     }
 
@@ -145,7 +145,7 @@ impl Compiler<'_> {
                 let parameters = parameters.iter().map(|&id| self.declare(id)).collect();
                 Return(Form::Function(Arc::new(super::Lambda {
                     parameters,
-                    captures: Capture::EMPTY,
+                    captures: CapturePlan::PENDING,
                     body: self.emit(*body),
                 })))
             },
@@ -159,7 +159,7 @@ impl Compiler<'_> {
                         .iter()
                         .map(|&id| (self.locals[&id], self.delay(definition(input, id))))
                         .collect(),
-                    save: Capture::EMPTY,
+                    save: CapturePlan::PENDING,
                 }
             },
             Prefix { op, operand } => match op {
@@ -182,7 +182,7 @@ impl Compiler<'_> {
                 let operands = arguments.iter().map(|&id| self.operand(id)).collect();
                 let args = Arguments {
                     operands,
-                    captures: 0,
+                    capture_count: 0,
                 };
                 eval(first, Continuation::Apply(Arc::new(args)))
             },
@@ -204,7 +204,7 @@ impl Compiler<'_> {
 fn eval(first: CodeId, then: Continuation) -> Action {
     Action::Eval {
         first,
-        save: Capture::EMPTY,
+        save: CapturePlan::PENDING,
         then,
     }
 }

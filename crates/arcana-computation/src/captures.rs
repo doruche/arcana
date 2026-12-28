@@ -10,13 +10,14 @@ use super::Local;
 
 /// An environment projection. Use [`super::Unit::captures`] to read it.
 #[derive(Clone, Copy, Debug)]
-pub struct Capture {
+pub struct CapturePlan {
     start: usize,
     count: usize,
 }
 
-impl Capture {
-    pub(super) const EMPTY: Self = Self { start: 0, count: 0 };
+impl CapturePlan {
+    // Input analysis replaces this slot before publishing a unit.
+    pub(super) const PENDING: Self = Self { start: 0, count: 0 };
 
     /// How many distinct locals the plan requires.
     pub fn len(self) -> usize {
@@ -87,7 +88,7 @@ impl Builder {
         }
     }
 
-    pub fn plan(&self, start: usize) -> Capture {
+    pub fn plan(&self, start: usize) -> CapturePlan {
         // Exactly 'start' events before the interval have a predecessor
         // before 'start'. The others counted by this prefix are free reads.
         let mut total = 0;
@@ -96,7 +97,7 @@ impl Builder {
             total += self.counts[i - 1];
             i &= i - 1;
         }
-        Capture {
+        CapturePlan {
             start,
             count: total - start,
         }
@@ -124,7 +125,7 @@ pub(super) struct Uses {
 }
 
 impl Uses {
-    pub fn captures(&self, plan: Capture) -> impl ExactSizeIterator<Item = Local> + '_ {
+    pub fn captures(&self, plan: CapturePlan) -> impl ExactSizeIterator<Item = Local> + '_ {
         Locals {
             events: &self.events,
             start: plan.start,

@@ -25,18 +25,14 @@ fn extra(units: &Units, next: &Control, frame: Option<&Frame>) -> usize {
                 Action::Return(Form::Record(fields)) => fields.len() / MEMBERS,
                 Action::LetRec { definitions, .. } => definitions.len() / MEMBERS,
                 Action::Return(Form::Integer(digits)) => arithmetic(digits.len()),
-                Action::Eval { save, .. } => return save.len() / MEMBERS,
                 _ => 0,
             };
-            extra.saturating_add(code.template_captures() / MEMBERS)
+            extra.saturating_add(code.capture_count() / MEMBERS)
         },
         Control::Return(data) => match (frame, data) {
             (Some(Frame::Continue(_, _, Continuation::Apply(args))), Data::Function(_)) => {
                 // Each suspended argument saves its own set of locals.
-                args.operands()
-                    .len()
-                    .saturating_add(args.template_captures())
-                    / MEMBERS
+                args.operands().len().saturating_add(args.capture_count()) / MEMBERS
             },
             (Some(Frame::Native(_, step)), Data::String(s)) => step.string_work(s.len()) / BYTES,
             (Some(Frame::CompareRight(_, Data::Record(a))), Data::Record(b))

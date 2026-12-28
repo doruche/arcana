@@ -73,6 +73,8 @@ derives which lexical bindings to save.
 The AST and both IRs share the original source buffer.
 After lowering, the evaluator can drop the AST and the bound tables.
 
+One static `CodeEntry` can run in many environments.
+Each `CapturePlan` describes which locals to keep at one boundary.
 A template tells the evaluator which code to run when a cell is demanded.
 Its origin identifies the source expression that produced the handle.
 The operation it runs has its own source site for diagnostics.
