@@ -9,6 +9,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use arcana_diagnostics::FileError;
 use arcana_resolver::{Dependencies, Dependency, Error};
 
 pub use manifest::Project;
@@ -27,8 +28,8 @@ pub struct Initialized {
 
 /// Create missing directories and an empty dependency table.
 /// Existing files, including an existing manifest, are never overwritten.
-pub fn init(directory: &Path) -> Result<Initialized, Error> {
-    fs::create_dir_all(directory).map_err(|error| Error::io(directory, error))?;
+pub fn init(directory: &Path) -> Result<Initialized, FileError> {
+    fs::create_dir_all(directory).map_err(|error| FileError::new(directory, error))?;
     let root = canonical_directory(directory)?;
     let manifest = root.join(MANIFEST);
     let mut parent = None;
@@ -40,7 +41,7 @@ pub fn init(directory: &Path) -> Result<Initialized, Error> {
     }
     File::create_new(&manifest)
         .and_then(|mut file| file.write_all(b"[dependencies]\n"))
-        .map_err(|error| Error::io(&manifest, error))?;
+        .map_err(|error| FileError::new(&manifest, error))?;
     Ok(Initialized { manifest, parent })
 }
 
@@ -49,9 +50,9 @@ pub fn init(directory: &Path) -> Result<Initialized, Error> {
 /// Start a fresh environment to pick up changes, including repairs to failures.
 pub struct Projects {
     libraries: PathBuf,
-    boundaries: HashMap<PathBuf, Result<bool, Error>>,
+    boundaries: HashMap<PathBuf, Result<bool, FileError>>,
     loaded: HashMap<PathBuf, Result<Project, Error>>,
-    targets: HashMap<OsString, Result<PathBuf, Error>>,
+    targets: HashMap<OsString, Result<PathBuf, FileError>>,
 }
 
 impl Default for Projects {
@@ -72,14 +73,14 @@ impl Projects {
         }
     }
 
-    fn boundary(&mut self, directory: &Path) -> Result<bool, Error> {
+    fn boundary(&mut self, directory: &Path) -> Result<bool, FileError> {
         self.boundaries
             .entry(directory.to_owned())
             .or_insert_with(|| has_manifest(directory))
             .clone()
     }
 
-    fn nearest_root<'a>(&mut self, directory: &'a Path) -> Result<Option<&'a Path>, Error> {
+    fn nearest_root<'a>(&mut self, directory: &'a Path) -> Result<Option<&'a Path>, FileError> {
         for root in directory.ancestors() {
             if self.boundary(root)? {
                 return Ok(Some(root));
@@ -152,33 +153,36 @@ impl Dependencies for Projects {
     }
 }
 
-fn canonical_directory(path: &Path) -> Result<PathBuf, Error> {
+fn canonical_directory(path: &Path) -> Result<PathBuf, FileError> {
     // Some platforms canonicalize "regular-file/.." to a directory even
     // though walking the original spelling would fail.
-    let metadata = path.metadata().map_err(|error| Error::io(path, error))?;
+    let metadata = path
+        .metadata()
+        .map_err(|error| FileError::new(path, error))?;
     if !metadata.is_dir() {
-        return Err(Error::io(
+        return Err(FileError::new(
             path,
             io::Error::new(io::ErrorKind::InvalidInput, "expected a project directory"),
         ));
     }
-    path.canonicalize().map_err(|error| Error::io(path, error))
+    path.canonicalize()
+        .map_err(|error| FileError::new(path, error))
 }
 
-fn has_manifest(directory: &Path) -> Result<bool, Error> {
+fn has_manifest(directory: &Path) -> Result<bool, FileError> {
     let path = directory.join(MANIFEST);
     // A dangling symlink is an invalid boundary. Falling back to an ancestor
     // would give the source a different project's dependencies.
     let metadata = match path.symlink_metadata() {
-        Ok(link) if link.is_symlink() => {
-            path.metadata().map_err(|error| Error::io(&path, error))?
-        },
+        Ok(link) if link.is_symlink() => path
+            .metadata()
+            .map_err(|error| FileError::new(&path, error))?,
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(Error::io(path, error)),
+        Err(error) => return Err(FileError::new(path, error)),
     };
     if !metadata.is_file() {
-        return Err(Error::io(
+        return Err(FileError::new(
             path,
             io::Error::new(
                 io::ErrorKind::InvalidInput,

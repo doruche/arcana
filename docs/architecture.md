@@ -249,6 +249,10 @@ Color, display widths and source highlighting stay in the CLI.
 Library callers can use the structured locations or the compact text display.
 
 Library errors retain the original cause and any available source text.
+A `FileError` keeps the path spelling and the original I/O error together
+across project creation, lookup and loading.
+Diagnostic labels escape control characters in paths.
+File lookup and successful `arcana resolve` output preserve line breaks.
 A separate [demand path](../crates/arcana/docs/evaluation.md#failure-context)
 can span multiple inputs.
 Two references to a missing file can share the I/O failure while reporting

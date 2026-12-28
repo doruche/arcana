@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use arcana_diagnostics::Diagnostic;
+use arcana_diagnostics::{Diagnostic, FileError};
 use arcana_resolver::{Error, dependency_name};
 use arcana_source::SourceText;
 use toml::Spanned;
@@ -23,7 +23,7 @@ pub struct Project {
 impl Project {
     pub(super) fn read(root: &Path) -> Result<Self, Error> {
         let path = root.join(MANIFEST);
-        let bytes = fs::read(&path).map_err(|error| Error::io(&path, error))?;
+        let bytes = fs::read(&path).map_err(|error| FileError::new(&path, error))?;
         let text = SourceText::from_bytes(bytes).map_err(|error| Error::Manifest {
             path: path.clone(),
             text: None,

@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::fmt;
+use std::path::Path;
 
 use arcana_source::{SourceText, TextRange};
 
@@ -27,6 +28,11 @@ pub fn single_line(text: &str) -> Cow<'_, str> {
         }
     }
     Cow::Owned(line)
+}
+
+/// Format a path as one diagnostic label. Keep the original path for I/O.
+pub fn display_path(path: &Path) -> impl fmt::Display + '_ {
+    fmt::from_fn(move |f| f.write_str(&single_line(&path.to_string_lossy())))
 }
 
 /// A diagnostic paired with its input, with one line per location.

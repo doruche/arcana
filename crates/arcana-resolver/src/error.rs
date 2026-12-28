@@ -1,9 +1,7 @@
 use std::fmt;
-use std::io;
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use arcana_diagnostics::Diagnostic;
+use arcana_diagnostics::{Diagnostic, FileError, single_line};
 use arcana_source::SourceText;
 
 /// A lookup failure before the target's source is read.
@@ -20,26 +18,21 @@ pub enum Error {
         diagnostic: Diagnostic,
     },
     /// A filesystem operation failed.
-    Io {
-        path: PathBuf,
-        error: Arc<io::Error>,
-    },
+    Io(FileError),
 }
 
-impl Error {
-    /// Attach a failed operation to the path that was requested.
-    pub fn io(path: impl Into<PathBuf>, error: impl Into<Arc<io::Error>>) -> Self {
-        Self::Io {
-            path: path.into(),
-            error: error.into(),
-        }
+impl From<FileError> for Error {
+    fn from(error: FileError) -> Self {
+        Self::Io(error)
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidReference(message) | Self::Dependency(message) => f.write_str(message),
+            Self::InvalidReference(message) | Self::Dependency(message) => {
+                f.write_str(&single_line(message))
+            },
             Self::Manifest {
                 path,
                 text,
@@ -51,7 +44,7 @@ impl fmt::Display for Error {
                     diagnostic.display(&path.to_string_lossy(), text.as_ref())
                 )
             },
-            Self::Io { path, error } => write!(f, "{}: {error}", path.display()),
+            Self::Io(error) => error.fmt(f),
         }
     }
 }
@@ -59,7 +52,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Io { error, .. } => Some(error.as_ref()),
+            Self::Io(error) => error.source(),
             _ => None,
         }
     }

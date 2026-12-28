@@ -28,8 +28,9 @@ fn initialization_preserves_existing_sources_and_marks_new_boundaries() {
     let source = target.join("main.arc");
     fs::write(&source, "123").unwrap();
     fs::write(&files.manifest, "# custom").unwrap();
-    assert!(matches!(init(&target), Err(Error::Io { error, .. })
-        if error.kind() == std::io::ErrorKind::AlreadyExists));
+    let error = init(&target).unwrap_err();
+    assert_eq!(error.path(), files.manifest);
+    assert_eq!(error.io_error().kind(), std::io::ErrorKind::AlreadyExists);
     assert_eq!(fs::read_to_string(&files.manifest).unwrap(), "# custom");
     fs::remove_file(&files.manifest).unwrap();
     init(&target).unwrap();
@@ -226,13 +227,13 @@ fn local_lookups_retain_the_first_target_and_manifest_results() {
     let mut projects = Projects::new(temp.path());
     assert!(matches!(
         projects.dependency(&app, "missing"),
-        Err(Error::Io { .. })
+        Err(Error::Io(_))
     ));
     let late = project(app.join("late"), "");
     project(app.clone(), "invalid");
     assert!(matches!(
         projects.dependency(&app, "missing"),
-        Err(Error::Io { .. })
+        Err(Error::Io(_))
     ));
     assert_eq!(
         projects.dependency(&app, "geo").unwrap(),
@@ -267,7 +268,7 @@ fn malformed_boundaries_never_expose_an_enclosing_project() {
     let mut projects = Projects::new(temp.path());
     for directory in [missing, folder] {
         let error = projects.discover(&directory).unwrap_err();
-        assert!(matches!(error, Error::Io { path, .. } if path == directory.join("arcana.toml")));
+        assert!(matches!(error, Error::Io(err) if err.path() == directory.join("arcana.toml")));
     }
 }
 
@@ -354,9 +355,9 @@ dependencies.file.path = 'world/a'",
         Dependency::Directory(world)
     );
     for (name, spelling) in [("bad", "world/a/.."), ("file", "world/a")] {
-        let Error::Io { path, .. } = projects.dependency(&app, name).unwrap_err() else {
+        let Error::Io(err) = projects.dependency(&app, name).unwrap_err() else {
             panic!("expected a directory error for {name}");
         };
-        assert_eq!(path.as_os_str(), app.join(spelling).as_os_str());
+        assert_eq!(err.path().as_os_str(), app.join(spelling).as_os_str());
     }
 }

@@ -291,3 +291,40 @@ fn data_streams_stay_plain_even_when_diagnostics_are_colored() {
     assert!(!out.contains('\x1b'));
     assert!(err.contains("\x1b["));
 }
+
+#[cfg(unix)]
+#[test]
+fn paths_are_escaped_in_diagnostics_and_preserved_for_file_lookup_and_resolution() {
+    let dir = tempdir().unwrap();
+    let cwd = dir.path();
+    let name = "two\nlines.arc";
+    let reference = format!("<./{name}>");
+    let invoke = |args: &[&str], status| {
+        run(
+            cli(&["--color", "never"]).args(args).current_dir(cwd),
+            b"",
+            status,
+        )
+    };
+    for args in [["check", name], ["test", name], ["resolve", &reference]] {
+        let (out, err) = invoke(&args, 1);
+        assert!(out.is_empty());
+        assert_eq!(err.lines().count(), 1, "{err}");
+        assert!(err.contains(r"two\nlines.arc"), "{err}");
+    }
+
+    let file = cwd.join(name);
+    fs::write(&file, "arcanum { check: false }").unwrap();
+    let (out, err) = invoke(&["resolve", &reference], 0);
+    assert_eq!(out, format!("{}\n", file.canonicalize().unwrap().display()));
+    assert!(err.is_empty());
+
+    let (_, err) = invoke(&["test", name], 1);
+    assert_eq!(err.lines().count(), 2, "{err}");
+    assert!(err.contains(r"two\nlines.arc:1:1"), "{err}");
+
+    fs::write(&file, "unknown").unwrap();
+    let (_, err) = invoke(&["check", name], 1);
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.contains(r"two\nlines.arc:1:1"), "{err}");
+}

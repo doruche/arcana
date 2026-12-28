@@ -34,3 +34,20 @@ The display escapes control characters and line separators in names and
 messages so that each location occupies one line.
 Use `single_line` for the same escaping in custom labels.
 The original diagnostic and note strings remain unchanged.
+
+`FileError` pairs a filesystem error with the path used for the operation.
+Its display uses `display_path` to escape the path in the same way as a
+source name.
+The path and underlying I/O error remain available to the caller.
+
+```rust
+use arcana_diagnostics::FileError;
+use std::io;
+use std::path::Path;
+
+let path = Path::new("two\nlines.arc");
+let failure = FileError::new(path, io::Error::new(io::ErrorKind::NotFound, "missing"));
+assert_eq!(failure.path(), path);
+assert_eq!(failure.io_error().kind(), io::ErrorKind::NotFound);
+assert_eq!(failure.to_string(), r"two\nlines.arc: missing");
+```

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arcana_computation::{SiteId, SourceSite, Unit, lower};
-use arcana_diagnostics::{Diagnostic, Note};
+use arcana_diagnostics::{Diagnostic, Note, display_path};
 use arcana_parser::Parser;
 use arcana_resolver::Resolver;
 use arcana_semantics::analyze;
@@ -60,7 +60,7 @@ impl fmt::Display for Origin {
             .text
             .position(self.range.start)
             .expect("checked expression");
-        write!(f, "{}:{}:{}", path.display(), start.line, start.column)
+        write!(f, "{}:{}:{}", display_path(path), start.line, start.column)
     }
 }
 

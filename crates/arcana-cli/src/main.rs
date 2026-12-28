@@ -8,6 +8,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use arcana_diagnostics::display_path;
 use arcana_project::Projects;
 use arcana_resolver::{Resolver, Target};
 use clap::{ColorChoice, Parser, Subcommand};
@@ -90,13 +91,13 @@ fn created(project: arcana_project::Initialized) -> io::Result<()> {
         writeln!(
             anstream::stderr().lock(),
             "{WARNING}warning{WARNING:#}: files in this project will no longer use dependencies from {}",
-            parent.display()
+            display_path(&parent)
         )?;
     }
     writeln!(
         anstream::stdout().lock(),
         "{SUCCESS}Created{SUCCESS:#} {}",
-        project.manifest.display()
+        display_path(&project.manifest)
     )
 }
 
@@ -108,9 +109,7 @@ fn resolve(from: Option<&Path>, reference: &str) -> Result<(), Box<dyn Error>> {
     let mut resolver = Resolver::new(Projects::default());
     let directory = match from {
         Some(file) => {
-            let path = resolver
-                .file(file)
-                .map_err(|error| arcana_resolver::Error::io(file, error))?;
+            let path = resolver.file(file)?;
             path.parent().expect("regular file").to_owned()
         },
         None => std::env::current_dir()?.canonicalize()?,

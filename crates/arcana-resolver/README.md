@@ -39,8 +39,12 @@ assert!(matches!(target, Target::File(_)));
 ## Lookups
 
 Use `file` for entry paths.
+On failure it returns an `arcana_diagnostics::FileError` with the requested
+spelling and the original I/O error.
 Use `resolve` with the referring unit’s canonical base directory and the
 exact text **inside** the angle brackets.
+Resolution can also fail on a malformed reference or dependency lookup.
+It wraps filesystem failures in `Error::Io`.
 
 | Content | Location |
 | --- | --- |

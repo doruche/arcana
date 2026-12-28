@@ -2,6 +2,8 @@
 
 Use `init` to create a project or add an `arcana.toml` to an existing
 directory.
+Creation preserves existing files and returns an
+`arcana_diagnostics::FileError` if a filesystem operation fails.
 An empty manifest defines a project with no local dependencies.
 For example, the following manifest in `app/` makes
 `<geo/cities.arc>` refer to `geography/cities.arc` next to `app/`.

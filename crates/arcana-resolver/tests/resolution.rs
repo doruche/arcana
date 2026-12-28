@@ -35,6 +35,33 @@ fn file_paths_bypass_name_lookup_and_preserve_spelling() {
 }
 
 #[test]
+fn entry_and_reference_errors_keep_the_failed_request_and_cause() {
+    use std::error::Error as _;
+    use std::io;
+
+    let temp = tempdir().unwrap();
+    let directory = temp.path().canonicalize().unwrap();
+    let path = directory.join("./missing");
+    let mut resolver = Resolver::default();
+    let first = resolver.file(&path).unwrap_err();
+    assert_eq!(first.path().as_os_str(), path.as_os_str());
+    assert_eq!(first.io_error().kind(), io::ErrorKind::NotFound);
+
+    // The same spelling must still report the first lookup's failure.
+    fs::write(&path, "null").unwrap();
+    let again = resolver.resolve(&directory, "./missing").unwrap_err();
+    let Error::Io(file) = &again else {
+        panic!("{again}")
+    };
+    assert_eq!(file.path().as_os_str(), path.as_os_str());
+    assert_eq!(file.io_error().kind(), io::ErrorKind::NotFound);
+    let cause = again.source().unwrap().downcast_ref::<io::Error>().unwrap();
+    assert_eq!(cause.kind(), io::ErrorKind::NotFound);
+    assert_eq!(again.to_string(), first.to_string());
+    assert!(Resolver::default().file(&path).is_ok());
+}
+
+#[test]
 fn names_follow_the_same_identifier_and_nfc_rules_as_bindings() {
     for name in ["a1", "_", "城市", "whereabouts", "a_b"] {
         assert_eq!(dependency_name(name).as_deref(), Some(name));

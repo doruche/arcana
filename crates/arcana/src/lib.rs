@@ -101,9 +101,7 @@ pub fn load_with(
 }
 
 fn load_file(path: &Path, mut resolver: Resolver) -> Result<Evaluation, Error> {
-    let key = resolver
-        .file(path)
-        .map_err(|error| Error::io(path, error))?;
+    let key = resolver.file(path)?;
     let mut units = Units::new(resolver);
     let entry = units.file(key)?;
     Ok(Evaluation::new(units, entry))

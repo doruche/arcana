@@ -26,6 +26,7 @@ Pass `--color` before or after the subcommand to override automatic detection.
 | `--color never` | Disable colors and keep source annotations on a terminal. |
 
 Plain redirected diagnostics use a compact location-first format.
+They escape control characters in file names, including line breaks.
 The data on stdout from `resolve`, `inspect` and `test --list -q` stays plain
 in all modes.
 
@@ -47,12 +48,13 @@ and refuses to overwrite a manifest.
 Both commands warn when the new project is nested under another project.
 Files in the new project then use the new manifest for dependency names.
 
-`arcana resolve [--from FILE] '<name/path>'` prints one target per line.
+`arcana resolve [--from FILE] '<name/path>'` prints the resolved target.
 Quote the reference to keep the shell from interpreting the angle brackets.
 By default, resolution begins in the current working directory.
 Pass an existing file to `--from` to use its canonical parent directory.
 For a file, the command checks that it is a regular file, prints its
 canonical path and leaves its contents unread.
+The path on stdout preserves any line breaks in the file name.
 
 ```sh
 target/debug/arcana resolve '<./examples/dependencies/world/earth.arc>'

@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use arcana_diagnostics::Diagnostic;
+use arcana_diagnostics::{Diagnostic, FileError};
 use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::SourceText;
@@ -62,9 +62,7 @@ fn run(input: &Path, inspect: Option<&Inspect>) -> Result<ExitCode, Box<dyn Erro
         io::stdin().lock().read_to_end(&mut bytes)?;
         ("<stdin>".into(), bytes)
     } else {
-        let bytes = fs::read(input).map_err(|error| {
-            io::Error::new(error.kind(), format!("{}: {error}", input.display()))
-        })?;
+        let bytes = fs::read(input).map_err(|error| FileError::new(input, error))?;
         (input.to_string_lossy(), bytes)
     };
 

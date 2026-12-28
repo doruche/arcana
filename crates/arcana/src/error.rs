@@ -1,10 +1,9 @@
 use std::borrow::Cow;
 use std::fmt;
-use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
-use arcana_diagnostics::{Diagnostic, Note};
+use arcana_diagnostics::{Diagnostic, FileError, Note};
 use arcana_source::SourceText;
 
 /// A category a consumer can handle without parsing a diagnostic message.
@@ -114,10 +113,7 @@ impl fmt::Debug for ErrorContext {
 }
 
 enum Failure {
-    Io {
-        path: Arc<Path>,
-        error: Arc<io::Error>,
-    },
+    Io(FileError),
     Source {
         kind: ErrorKind,
         path: Option<Arc<Path>>,
@@ -125,6 +121,12 @@ enum Failure {
         diagnostics: Vec<Diagnostic>,
     },
     ForeignHandle,
+}
+
+impl From<FileError> for Error {
+    fn from(error: FileError) -> Self {
+        Self::new(Failure::Io(error))
+    }
 }
 
 impl Error {
@@ -175,13 +177,6 @@ impl Error {
         std::iter::successors(self.context.as_deref(), |item| item.next.as_deref())
     }
 
-    pub(crate) fn io(path: &Path, error: impl Into<Arc<io::Error>>) -> Self {
-        Self::new(Failure::Io {
-            path: path.into(),
-            error: error.into(),
-        })
-    }
-
     pub(crate) fn source_error(
         kind: ErrorKind,
         path: Option<Arc<Path>>,
@@ -203,7 +198,7 @@ impl Error {
     /// Returns the category of the original failure, including on a repeated demand.
     pub fn kind(&self) -> ErrorKind {
         match &*self.cause {
-            Failure::Io { .. } => ErrorKind::Io,
+            Failure::Io(_) => ErrorKind::Io,
             Failure::Source { kind, .. } => *kind,
             Failure::ForeignHandle => ErrorKind::ForeignHandle,
         }
@@ -212,7 +207,7 @@ impl Error {
     /// The file containing the failure or the path of a failed I/O operation.
     pub fn path(&self) -> Option<&Path> {
         match &*self.cause {
-            Failure::Io { path, .. } => Some(path),
+            Failure::Io(error) => Some(error.path()),
             Failure::Source { path, .. } => path.as_deref(),
             Failure::ForeignHandle => None,
         }
@@ -239,7 +234,7 @@ impl Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match &*self.cause {
-            Failure::Io { error, .. } => Some(error.as_ref()),
+            Failure::Io(error) => error.source(),
             _ => None,
         }
     }
@@ -257,7 +252,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &*self.cause {
             Failure::ForeignHandle => f.write_str("handle belongs to another evaluation"),
-            Failure::Io { path, error } => write!(f, "{}: {error}", path.display()),
+            Failure::Io(error) => error.fmt(f),
             Failure::Source {
                 path,
                 text,

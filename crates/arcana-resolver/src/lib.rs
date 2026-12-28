@@ -10,6 +10,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use arcana_diagnostics::FileError;
 use arcana_syntax::identifier;
 
 pub use error::Error;
@@ -51,7 +52,7 @@ pub fn dependency_name(name: &str) -> Option<Cow<'_, str>> {
 #[derive(Default)]
 pub struct Resolver {
     dependencies: Option<Box<dyn Dependencies>>,
-    requests: HashMap<OsString, Result<Arc<Path>, Arc<io::Error>>>,
+    requests: HashMap<OsString, Result<Arc<Path>, FileError>>,
 }
 
 impl Resolver {
@@ -65,17 +66,13 @@ impl Resolver {
 
     /// Check a regular file and return its canonical path without reading it.
     /// Use this for an entry path, which is never a dependency reference.
-    pub fn file(&mut self, path: &Path) -> Result<Arc<Path>, Arc<io::Error>> {
+    pub fn file(&mut self, path: &Path) -> Result<Arc<Path>, FileError> {
         // Paths compare equal despite trailing slashes and some dot components.
         // Avoid turning a previous lookup of "a" into a success for "a/".
         self.requests
             .entry(path.as_os_str().to_owned())
-            .or_insert_with(|| canonical_file(path).map_err(Arc::new))
+            .or_insert_with(|| canonical_file(path).map_err(|error| FileError::new(path, error)))
             .clone()
-    }
-
-    fn locate(&mut self, path: PathBuf) -> Result<Arc<Path>, Error> {
-        self.file(&path).map_err(|error| Error::io(path, error))
     }
 
     /// Resolve the exact contents between the brackets from a canonical
@@ -93,7 +90,7 @@ impl Resolver {
                 Some(Component::CurDir | Component::ParentDir)
             )
         {
-            return self.locate(directory.join(path)).map(Target::File);
+            return Ok(Target::File(self.file(&directory.join(path))?));
         }
         let Some((name, suffix)) = content.split_once('/') else {
             return Err(Error::InvalidReference(format!(
@@ -113,7 +110,7 @@ impl Resolver {
                 Error::InvalidReference(format!("unknown native unit '<{content}>'"))
             });
         };
-        let target = self.locate(root.join(suffix))?;
+        let target = self.file(&root.join(suffix))?;
         if !target.starts_with(&root) {
             return Err(Error::InvalidReference(format!(
                 "target '{}' resolves outside dependency '{name}'",
