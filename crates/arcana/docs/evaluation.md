@@ -45,8 +45,8 @@ Ordinary handles expose no equality operation to the consumer.
 
 [Computation IR](../../arcana-computation/README.md) supplies the code
 for one source unit.
-The [machine](../src/machine/bindings.rs) interprets lexical names in the
-environment of that code.
+[`Bindings`](../src/heap/bindings.rs) pairs the current environment with
+the unit that owns the code.
 Each name maps to a cell ID.
 An argument cell can belong to a different source unit.
 
@@ -60,7 +60,8 @@ Neither operation reads the cell's result.
 A [capture plan](../../arcana-computation/docs/lowering.md#computing-free-locals)
 names exactly the free locals of a piece of code, including reads in nested
 functions and definitions.
-Projecting an environment keeps only those cells.
+`Bindings` gives the heap a lazy iterator over the plan's locals.
+Projecting the environment keeps only the selected bindings.
 For instance, in `|i, prev| [i + k]` the delayed element needs `i` and `k`.
 Keeping `prev` as well could retain a chain of previous calls.
 

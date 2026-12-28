@@ -4,18 +4,18 @@
 
 use arcana_computation::{CapturePlan, Local, Operand, Template, Unit};
 
-use super::{Handle, Heap, Units};
-use crate::heap::{CellId, Env};
-use crate::units::UnitId;
+use super::{CellId, Env, Handle, Heap};
+use crate::units::{UnitId, Units};
 
-pub(super) struct Bindings<'a> {
+/// A lexical environment interpreted in the unit that owns the code.
+pub(crate) struct Bindings<'a> {
     unit: UnitId,
     code: &'a Unit,
     env: Env,
 }
 
 impl<'a> Bindings<'a> {
-    pub(super) fn new(units: &'a Units, unit: UnitId, env: Env) -> Self {
+    pub fn new(units: &'a Units, unit: UnitId, env: Env) -> Self {
         Self {
             unit,
             code: &units[unit],
@@ -23,13 +23,18 @@ impl<'a> Bindings<'a> {
         }
     }
 
-    pub(super) fn capture(&self, heap: &mut Heap, plan: CapturePlan) -> Env {
+    pub fn lookup(&self, heap: &Heap, local: Local) -> CellId {
+        heap.binding(self.env, local)
+    }
+
+    /// Project a plan from this unit at the current lexical scope.
+    pub fn capture(&self, heap: &mut Heap, plan: CapturePlan) -> Env {
         heap.project(self.env, self.code.captures(plan))
     }
 
-    pub(super) fn cell(&self, heap: &mut Heap, operand: Operand) -> CellId {
+    pub fn cell(&self, heap: &mut Heap, operand: Operand) -> CellId {
         match operand {
-            Operand::Reuse(local) => heap.binding(self.env, local),
+            Operand::Reuse(local) => self.lookup(heap, local),
             Operand::Delay(template) => {
                 let env = self.capture(heap, template.captures);
                 heap.suspend(self.unit, template, env)
@@ -37,12 +42,12 @@ impl<'a> Bindings<'a> {
         }
     }
 
-    pub(super) fn handle(&self, heap: &mut Heap, operand: Operand) -> Handle {
+    pub fn handle(&self, heap: &mut Heap, operand: Operand) -> Handle {
         let cell = self.cell(heap, operand);
         heap.handle(cell)
     }
 
-    pub(super) fn recursive(
+    pub fn recursive(
         &self,
         heap: &mut Heap,
         definitions: &[(Local, Template)],
@@ -53,15 +58,18 @@ impl<'a> Bindings<'a> {
         let bindings: Vec<_> = definitions
             .iter()
             .map(|&(local, rhs)| {
-                let cell = heap.suspend(self.unit, rhs, Env::Empty);
+                let cell = heap.suspend(self.unit, rhs, Env::default());
                 (local, cell)
             })
             .collect();
-        let env = heap.extend(self.env, &bindings);
+        let group = Self {
+            env: heap.extend(self.env, &bindings),
+            ..*self
+        };
         for (&(_, rhs), (_, cell)) in definitions.iter().zip(bindings) {
-            let captured = heap.project(env, self.code.captures(rhs.captures));
+            let captured = group.capture(heap, rhs.captures);
             heap.set_environment(cell, captured);
         }
-        heap.project(env, self.code.captures(body))
+        group.capture(heap, body)
     }
 }

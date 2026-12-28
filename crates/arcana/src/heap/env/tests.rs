@@ -82,9 +82,26 @@ fn extensions_and_projections_agree_with_a_plain_map() {
     }
 }
 
+#[test]
+fn a_full_projection_reuses_the_map_without_enumerating_names() {
+    let (site, names) = parameters(129);
+    let mut heap = Heap::new();
+    let bindings: Vec<_> = names
+        .iter()
+        .map(|&name| (name, heap.ready(site, Data::Null)))
+        .collect();
+    let env = heap.extend(Env::default(), &bindings);
+    let all = names
+        .iter()
+        .rev()
+        .copied()
+        .inspect(|_| panic!("read a name"));
+    assert!(heap.project(env, all) == env);
+}
+
 // The remaining tests depend on the tree layout and its weak indexes.
 fn node(heap: &Heap, env: Env) -> &Node {
-    let Env::Node(i) = env else { panic!() };
+    let Root::Node(i) = env.0 else { panic!() };
     &heap.environments.nodes[i]
 }
 
@@ -101,12 +118,12 @@ fn allocation_and_marking_each_charge_shared_leaf_arrays_once() {
     let other = heap.ready(site, Data::Null);
     let bytes = LEAF_SIZE * size_of::<Binding>();
     let start = heap.remaining.bytes_left();
-    let first = heap.extend(Env::Empty, &entries);
+    let first = heap.extend(Env::default(), &entries);
     assert_eq!(start - heap.remaining.bytes_left(), 2 * bytes);
-    assert!(heap.extend(Env::Empty, &entries) == first);
+    assert!(heap.extend(Env::default(), &entries) == first);
     assert_eq!(start - heap.remaining.bytes_left(), 2 * bytes);
     entries[LEAF_SIZE].1 = other;
-    let changed = heap.extend(Env::Empty, &entries);
+    let changed = heap.extend(Env::default(), &entries);
     assert!(changed != first);
     assert_eq!(start - heap.remaining.bytes_left(), 3 * bytes);
 
@@ -129,12 +146,12 @@ fn dead_nodes_lose_their_keys_even_when_all_their_inputs_survive() {
         .iter()
         .map(|&name| (name, heap.ready(site, Data::Null)))
         .collect();
-    let env = heap.extend(Env::Empty, &entries);
+    let env = heap.extend(Env::default(), &entries);
     let left = heap.project(env, names[..LEAF_SIZE].iter().copied());
     let right = heap.project(env, names[LEAF_SIZE..].iter().copied());
     // Drop the branch and an overlapping leaf. Their children and cells
     // are independently reachable through the two projections.
-    heap.extend(Env::Empty, &entries[1..=LEAF_SIZE]);
+    heap.extend(Env::default(), &entries[1..=LEAF_SIZE]);
     heap.collect(|marker| {
         left.trace(marker);
         right.trace(marker);
@@ -145,10 +162,10 @@ fn dead_nodes_lose_their_keys_even_when_all_their_inputs_survive() {
     assert_eq!(heap.statistics().heap.cells, entries.len());
 
     // Refill the free slots before asking for the same keys again.
-    heap.extend(Env::Empty, &entries[..2]);
-    heap.extend(Env::Empty, &entries[2..4]);
+    heap.extend(Env::default(), &entries[..2]);
+    heap.extend(Env::default(), &entries[2..4]);
     for bindings in [&entries[..], &entries[1..=LEAF_SIZE]] {
-        let rebuilt = heap.extend(Env::Empty, bindings);
+        let rebuilt = heap.extend(Env::default(), bindings);
         assert_eq!(heap.count(rebuilt), bindings.len());
         for &(name, cell) in bindings {
             assert!(heap.binding(rebuilt, name) == cell);
@@ -167,7 +184,7 @@ fn wide_subsets_share_storage_but_only_live_environments_keep_it() {
             .iter()
             .map(|&name| (name, heap.ready(site, Data::Boolean(flag))))
             .collect();
-        let parent = heap.extend(Env::Empty, &bindings);
+        let parent = heap.extend(Env::default(), &bindings);
         let [a, b] = [true, false].map(|value| {
             let cell = heap.ready(site, Data::Boolean(value));
             let activation = heap.extend(parent, &[(parameter, cell)]);
@@ -223,7 +240,7 @@ fn equal_maps_have_the_same_root_across_groupings_and_nested_projections() {
             .iter()
             .map(|&name| (name, heap.ready(site, Data::Null)))
             .collect();
-        let mut env = Env::Empty;
+        let mut env = Env::default();
         for group in all.chunks(width) {
             env = heap.extend(env, group);
         }
@@ -233,7 +250,7 @@ fn equal_maps_have_the_same_root_across_groupings_and_nested_projections() {
             for &(name, cell) in &entries {
                 assert!(heap.binding(result, name) == cell);
             }
-            let direct = heap.extend(Env::Empty, &entries);
+            let direct = heap.extend(Env::default(), &entries);
             assert!(direct == result);
             check_tree(&heap, result);
             // Restricting the saved subset again must find the same map
@@ -246,7 +263,7 @@ fn equal_maps_have_the_same_root_across_groupings_and_nested_projections() {
 }
 
 fn check_tree(heap: &Heap, env: Env) {
-    if let Env::Node(i) = env {
+    if let Root::Node(i) = env.0 {
         let node = &heap.environments.nodes[i];
         match &node.kind {
             NodeKind::Leaf(entries) => {
@@ -279,14 +296,14 @@ fn each_unary_call_extends_only_the_rightmost_path() {
         .map(|&name| (name, heap.ready(site, Data::Null)))
         .collect();
     // Groups of size 128, 64, ..., 1 used to merge on every call.
-    let mut parent = Env::Empty;
+    let mut parent = Env::default();
     let mut rest = bindings.as_slice();
     while !rest.is_empty() {
         let (group, tail) = rest.split_at(rest.len().div_ceil(2));
         parent = heap.extend(parent, group);
         rest = tail;
     }
-    assert!(heap.extend(Env::Empty, &bindings) == parent);
+    assert!(heap.extend(Env::default(), &bindings) == parent);
     let mut calls = Vec::new();
     for _ in 0..64 {
         let argument = heap.ready(site, Data::Null);
@@ -324,12 +341,12 @@ fn changing_one_binding_preserves_every_subtree_outside_its_path() {
     let mut heap = Heap::new();
     let common = heap.ready(site, Data::Null);
     let mut entries: Vec<_> = names.iter().map(|&name| (name, common)).collect();
-    let original = heap.extend(Env::Empty, &entries);
+    let original = heap.extend(Env::default(), &entries);
     for position in [0, LEAF_SIZE - 1, LEAF_SIZE, WIDTH / 2, WIDTH - 1] {
         let mut rows = vec![original];
         for _ in 0..32 {
             entries[position].1 = heap.ready(site, Data::Null);
-            let row = heap.extend(Env::Empty, &entries);
+            let row = heap.extend(Env::default(), &entries);
             for &(local, cell) in &entries {
                 assert!(heap.binding(row, local) == cell);
             }

@@ -8,8 +8,7 @@ use std::time::Instant;
 
 use super::table::Marks;
 use super::{
-    Cell, CellId, Env, Generated, Generator, GeneratorId, Handle, Heap, Location, State, Task,
-    Update,
+    Cell, CellId, Generated, Generator, GeneratorId, Handle, Heap, Location, State, Task, Update,
 };
 use crate::statistics::HeapSize;
 
@@ -92,6 +91,10 @@ impl Marker {
             buffer_bytes: 0,
             shared: HashSet::new(),
         }
+    }
+
+    pub(super) fn env_node(&mut self, index: usize) {
+        self.mark(Work::EnvNode(index));
     }
 
     fn mark(&mut self, work: Work) {
@@ -235,16 +238,6 @@ impl Trace for Handle {
 impl Trace for GeneratorId {
     fn trace(&self, marker: &mut Marker) {
         marker.mark(Work::Generator(self.slot.get() - 1));
-    }
-}
-
-impl Trace for Env {
-    fn trace(&self, marker: &mut Marker) {
-        match self {
-            Self::Empty => {},
-            Self::One(_, value) => value.trace(marker),
-            Self::Node(i) => marker.mark(Work::EnvNode(*i)),
-        }
     }
 }
 

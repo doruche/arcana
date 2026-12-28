@@ -1,7 +1,6 @@
 //! One observation runs an explicit stack of demands and continuations.
 //! The stack is empty between requests. The heap survives success and failure.
 
-mod bindings;
 mod budget;
 mod call;
 mod equality;
@@ -10,11 +9,10 @@ mod native;
 use arcana_computation::{Action, Arithmetic, CodeId, Continuation, Form, Order};
 use arcana_resolver::Target;
 
-use crate::heap::{self, Env, Heap, Marker, Task, Trace, Update};
+use crate::heap::{self, Bindings, Env, Heap, Marker, Task, Trace, Update};
 use crate::units::{Site, UnitId, Units};
 use crate::value::{Data, Function};
 use crate::{Error, ErrorKind, Handle, List, Number, Record};
-use bindings::Bindings;
 use call::Call;
 use equality::Comparison;
 
@@ -214,8 +212,8 @@ impl Machine<'_> {
                 Return(data)
             },
             Action::Force(local) => {
-                let value = self.heap.handle(self.heap.binding(env, *local));
-                self.demand_from(site, value, "binding demanded here")
+                let cell = bindings.lookup(self.heap, *local);
+                self.demand_from(site, self.heap.handle(cell), "binding demanded here")
             },
             Action::Load { content } => match self.units.resolve(site, content.clone())? {
                 Target::Native(id) => Return(Data::Function(Function::Native(id))),

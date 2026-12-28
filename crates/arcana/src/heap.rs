@@ -1,10 +1,12 @@
 //! A non-moving, precisely traced heap of computations and environments.
 //! All recursion goes through table indices, including during destruction.
 
+mod bindings;
 mod collect;
 mod env;
 mod table;
 
+pub(crate) use bindings::Bindings;
 pub use collect::CollectionPolicy;
 pub(crate) use collect::{Marker, Trace};
 pub(crate) use env::Env;
@@ -230,7 +232,7 @@ impl Heap {
         }
     }
 
-    pub fn suspend(&mut self, unit: UnitId, template: Template, env: Env) -> CellId {
+    fn suspend(&mut self, unit: UnitId, template: Template, env: Env) -> CellId {
         let site = Site {
             unit,
             id: template.origin,
@@ -239,7 +241,7 @@ impl Heap {
     }
 
     /// Finish a recursive group within the transition that reserved it.
-    pub fn set_environment(&mut self, cell: CellId, env: Env) {
+    fn set_environment(&mut self, cell: CellId, env: Env) {
         let State::Suspended(Task::Expression(_, slot)) = &mut self.cells[cell.0].state else {
             unreachable!("only a fresh suspension can receive its environment")
         };
@@ -361,7 +363,7 @@ impl Heap {
             return root;
         }
         debug_assert!(template.captures.is_empty());
-        let cell = self.suspend(unit, template, Env::Empty);
+        let cell = self.suspend(unit, template, Env::default());
         let root = self.handle(cell);
         self.roots.insert(unit, root);
         root

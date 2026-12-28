@@ -77,7 +77,8 @@ Records likewise need only one visit per construction.
 ### Environments
 
 An [environment](../src/heap/env.rs) maps local numbers to cell IDs.
-The executing code supplies the unit that gives the numbers meaning.
+The machine uses [`Bindings`](../src/heap/bindings.rs) to look up locals
+and interpret capture plans in the unit that owns the code.
 Maps with the same numeric keys and cell IDs can share storage even across
 units in one evaluation.
 Two cells with equal contents remain distinct.
@@ -87,7 +88,8 @@ declarations after all enclosing locals.
 A call extends its closure's map with the parameters in declaration order.
 Repeated arguments can bind several parameters to the same cell.
 A capture plan selects a subset of names without duplicates.
-If the counts match, the machine can reuse the whole map.
+If the counts match, the heap reuses the whole map without enumerating
+the names.
 Otherwise it looks up the selected cells without demanding them, sorts
 the bindings by local and builds a map containing just those entries.
 A result can then release the other cells when no other reader needs them.
@@ -103,13 +105,15 @@ Each branch stores the last local in its left child to guide lookup.
 Both lookup and extension have depth bounded by the bits in a length.
 
 Only one child at a split can need both old and new bindings on extension.
-If the left child is complete, keep it and extend the right child.
+If the left child is complete, keep it without an index lookup and extend
+the right child.
 Otherwise fill the left child and build the right one from new bindings.
 Appending one argument can rebuild at most one partial leaf and a path
 of branches, even across [many calls to one closure](../../../docs/computation-inputs.md#when-can-one-argument-copy-every-outer-binding).
 
-The heap indexes leaves by their ordered bindings and branches by their
-two child maps.
+Two independent projections can also produce identical subtrees.
+To share them, the heap indexes leaves by their ordered bindings and
+branches by their two child maps.
 The split depends only on the number of bindings, so equal live maps
 have the same root however they were built.
 Across maps these shared nodes form a directed acyclic graph.
