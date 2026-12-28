@@ -1,4 +1,5 @@
 mod driver;
+mod inspect;
 mod scaffold;
 mod test;
 mod ui;
@@ -46,7 +47,10 @@ enum Command {
     Test(test::Options),
     /// Check the syntax and static semantics of one source unit.
     Check(driver::Input),
-    /// Print a representation of one source unit.
+    /// Show one source unit without loading references or evaluating it.
+    ///
+    /// Ranges are half-open byte offsets in the original UTF-8 input.
+    /// Labels belong to one inspection. The text format can change.
     #[command(subcommand)]
     Inspect(driver::Inspect),
     /// Print a source reference's canonical path or native name without evaluating it.

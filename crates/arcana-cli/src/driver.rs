@@ -1,6 +1,3 @@
-mod computation;
-mod emit;
-
 use std::error::Error;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -12,6 +9,7 @@ use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::SourceText;
 
+use crate::inspect;
 use crate::ui::Diagnostics;
 
 #[derive(clap::Args)]
@@ -29,8 +27,10 @@ impl Input {
 #[derive(clap::Subcommand)]
 pub(crate) enum Inspect {
     /// Show complete tokens in the order the parser reads them.
+    ///
+    /// On a parse error, stdout keeps the complete tokens read so far.
     Tokens(Input),
-    /// Show the parsed expression tree and source ranges.
+    /// Show syntax, grouping and original spellings before name resolution.
     Ast(Input),
     /// Show expressions and resolved bindings after static checks.
     Bound(Input),
@@ -80,9 +80,7 @@ fn run(input: &Path, inspect: Option<&Inspect>) -> Result<ExitCode, Box<dyn Erro
         },
     };
 
-    let mut output = io::stdout().lock();
-    let errors = process(&source, inspect, &mut output)?;
-    output.flush()?;
+    let errors = process(&source, inspect)?;
     if errors.is_empty() {
         return Ok(ExitCode::SUCCESS);
     }
@@ -92,30 +90,40 @@ fn run(input: &Path, inspect: Option<&Inspect>) -> Result<ExitCode, Box<dyn Erro
     Ok(ExitCode::FAILURE)
 }
 
-fn process(
-    source: &SourceText,
-    inspect: Option<&Inspect>,
-    output: &mut impl Write,
-) -> io::Result<Vec<Diagnostic>> {
+// A reader such as head can stop early. Only ignore a closed pipe on
+// inspection output, so source and diagnostic errors still reach the caller.
+fn print(write: impl FnOnce(&mut io::StdoutLock<'_>) -> io::Result<()>) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    match write(&mut out).and_then(|()| out.flush()) {
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        result => result,
+    }
+}
+
+fn process(source: &SourceText, inspect: Option<&Inspect>) -> io::Result<Vec<Diagnostic>> {
     let parser = Parser::new(source);
     if let Some(Inspect::Tokens(_)) = inspect {
-        let mut written = Ok(());
-        let result = parser
-            .on_token(|token| {
-                if written.is_ok() {
-                    written = emit::token(output, token);
-                }
-            })
-            .parse();
-        written?;
-        return Ok(result.err().into_iter().collect());
+        let mut errors = Vec::new();
+        print(|out| {
+            let mut written = Ok(());
+            let result = parser
+                .on_token(|token| {
+                    if written.is_ok() {
+                        written = inspect::token(out, token);
+                    }
+                })
+                .parse();
+            errors.extend(result.err());
+            written
+        })?;
+        return Ok(errors);
     }
     let ast = match parser.parse() {
         Ok(ast) => ast,
         Err(error) => return Ok(vec![error]),
     };
     if let Some(Inspect::Ast(_)) = inspect {
-        writeln!(output, "{ast:#?}")?;
+        print(|out| inspect::ast(out, &ast))?;
         return Ok(Vec::new());
     }
     let unit = match analyze(&ast) {
@@ -125,9 +133,11 @@ fn process(
     drop(ast);
     match inspect {
         None => {},
-        Some(Inspect::Bound(_)) => emit::bound(output, &unit)?,
+        Some(Inspect::Bound(_)) => print(|out| inspect::bound(out, &unit))?,
         Some(Inspect::Computation { full, .. }) => {
-            computation::emit(output, &arcana_computation::lower(&unit), *full)?;
+            let code = arcana_computation::lower(&unit);
+            drop(unit);
+            print(|out| inspect::computation(out, &code, *full))?;
         },
         Some(Inspect::Ast(_) | Inspect::Tokens(_)) => unreachable!("syntax inspection complete"),
     }

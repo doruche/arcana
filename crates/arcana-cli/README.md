@@ -125,27 +125,26 @@ A test can read files accessible to the process and can diverge.
 ## Checking and inspecting a source unit
 
 Supply a file or `-` for standard input.
-These commands process only the supplied unit.
-They leave source references unresolved and perform no evaluation.
-The [Rust library](../arcana/README.md) provides evaluation and on-demand
-source reference lookup.
+These commands leave source references unresolved and perform no evaluation.
+`inspect` writes plain text to stdout, so you can pipe or redirect the listing.
+If the reader closes the pipe early, Arcana still reports any source errors.
 
 | Command | Last stage | Output on success |
 | --- | --- | --- |
 | `check` | Static analysis | None |
 | `inspect tokens` | Parsing | Tokens as the parser reads them |
-| `inspect ast` | Parsing | Syntax tree with source ranges |
-| `inspect bound` | Static analysis | Resolved expressions and bindings |
+| `inspect ast` | Parsing | Syntax, grouping and original spellings |
+| `inspect bound` | Static analysis | Normalized names and links to declarations |
 | `inspect computation` | Lowering | Demands, deferred work and captured locals |
 
 ```sh
 printf 'x where { x = y, y = 42 }' | target/debug/arcana check -
 printf '城市 <= <=猫>' | target/debug/arcana inspect tokens -
-printf 'x where { x = 1 }' | target/debug/arcana inspect bound -
+target/debug/arcana inspect ast examples/route/main.arc | head
 ```
 
-The token example prints each token's original half-open byte range, kind,
-and quoted spelling.
+Ranges are half-open byte offsets in the original UTF-8 input.
+The token example shows how context changes the interpretation of `<=`.
 
 ```text
 0..6	Identifier	"城市"
@@ -153,18 +152,40 @@ and quoted spelling.
 10..16	SourceRef	"<=猫>"
 ```
 
-`inspect bound` prints the root ID followed by bindings and expressions.
+The other listings start with the root and give each node a label.
+Labels are local to a listing, so use source ranges to compare stages.
+The text format can change.
+
+Compare the syntax and bindings of the same expression.
+
+```sh
+printf 'x where { x = (001) }' | target/debug/arcana inspect ast -
+printf 'x where { x = (001) }' | target/debug/arcana inspect bound -
+```
+
+The syntax tree keeps the parentheses as a `Group`.
+The range after `@` locates a name or the text inside a source reference.
+For escapes and multiline strings, `from` shows the original spelling
+after the decoded string.
+
+```text
+root n3
+n0	0..1	Identifier "x"
+n1	15..18	Number "001"
+n2	14..19	Group n1
+n3	0..21	Where n0 {"x"@10..11 = n2}
+```
+
+In Bound IR, expression `e0` refers to binding `b0`.
+Its definition points directly to `e1`.
 
 ```text
 root e2
-b0	10..11	"x" Definition { value: e1 }
-e0	0..1	Reference(b0)
-e1	14..15	Integer("1")
-e2	0..17	Where { body: e0, definitions: [b0] }
+b0	10..11	Definition "x" = e1
+e0	0..1	Reference b0
+e1	15..18	Integer "001"
+e2	0..21	Where e0 [b0]
 ```
-
-Here `e0` refers to `b0`, whose right-hand side is `e1`.
-The AST display uses `n` IDs for syntax nodes, including grouping nodes.
 
 Use `inspect computation` to see which parts of an expression can run later.
 
@@ -177,7 +198,7 @@ printf 'f(x) where { x = 000, f = |a| [a, arcanum x] }' | \
 root c0
 c0	0..46	letrec {l0 = c2 [], l1 = c3 [l0]} in c1 [l1, l0]
 c1	0..4	eval c4 save [l0] then Apply [reuse l0]
-c2	17..20	return Integer("000")
+c2	17..20	return Integer "000"
 c3	26..44	return Function [l2] -> c5 [l0]
 c4	0..1	force l1
 c5	30..44	return List [reuse l2, delay c6 [l0]]
@@ -186,13 +207,12 @@ c6	34..43	return Arcanum reuse l0
 
 Start at the root `c0`.
 Its `letrec` binds locals `l0` and `l1` to the computations for `x` and `f`.
-A list of locals immediately following a code ID gives its captures.
+A list of locals after a code label gives its captures.
 For example, `c3 [l0]` keeps `x` available to the function.
 The call in `c1` saves `l0` for its argument while `c4` demands `f`.
 The function body in `c5` reuses the argument handle for the first element
 and delays a fresh Arcanum construction for the second.
-Each ID is local to this unit.
-Bound IR numbers bindings independently of the locals used in code.
+The order of a capture list has no execution significance.
 
 Nested functions can capture the same large group of locals.
 For plans with more than 32 locals, the default output gives the count,
@@ -200,12 +220,11 @@ for example `[128 locals]`.
 Use `arcana inspect computation --full FILE` to expand every capture plan.
 The parameter and operand lists are always shown in full.
 
-The range next to a code ID locates the operation.
+The range next to a code label locates the operation.
 When an entry or delayed handle originates elsewhere, `origin` gives that
 expression's range.
 For example, `if true then 007 else 0` produces one integer operation.
 Its digits occupy `13..16`, while the root originates at `0..23`.
-The inspection formats may change as the toolchain evolves.
 
 ## Errors
 

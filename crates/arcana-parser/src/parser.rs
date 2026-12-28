@@ -20,7 +20,7 @@ pub struct Parser<'src, F = fn(Token<'src>)> {
     lexer: Lexer<'src>,
     tree: Tree,
     lookahead: Option<Scan>,
-    observer: F,
+    observer: Option<F>,
 }
 
 impl<'src> Parser<'src> {
@@ -30,7 +30,7 @@ impl<'src> Parser<'src> {
             lexer: Lexer::new(source),
             tree: Tree::default(),
             lookahead: None,
-            observer: |_| {},
+            observer: None,
         }
     }
 
@@ -42,7 +42,7 @@ impl<'src> Parser<'src> {
             lexer: self.lexer,
             tree: self.tree,
             lookahead: self.lookahead,
-            observer,
+            observer: Some(observer),
         }
     }
 }
@@ -58,8 +58,10 @@ impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
     }
 
     fn cache(&mut self, scan: Scan) {
-        if let Scan::Token(token, _) = &scan {
-            (self.observer)(token.view(self.source));
+        if let Some(observer) = &mut self.observer
+            && let Scan::Token(token, _) = &scan
+        {
+            observer(token.view(self.source));
         }
         self.lookahead = Some(scan);
     }
