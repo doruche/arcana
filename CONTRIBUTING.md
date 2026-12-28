@@ -1,6 +1,19 @@
 # Contributing to Arcana
 
-See [Testing](docs/testing.md) for workspace checks and focused test runs.
+## Pull requests and issues
+
+Work on a branch and open a pull request against `main`.
+Direct pushes to `main` are disabled.
+Explain why the change is useful and how you [tested it](docs/testing.md).
+For design changes, record the alternatives you considered, the evidence
+behind your choice and any remaining trade-offs in the pull request.
+Resolve review conversations and wait for the Linux and macOS checks to pass
+before merging.
+
+Use [issues](https://github.com/doruche/arcana/issues) for problems that
+need discussion, span several pull requests or warrant follow-up.
+Link related issues from the pull request.
+A self-contained change can go straight to a pull request.
 
 ## Commits
 
@@ -20,6 +33,11 @@ Mark a breaking change with `!` immediately before the colon or with a
 `BREAKING CHANGE:` footer explaining the incompatibility.
 
 ## Documentation
+
+Describe the current system and the reasoning a reader needs to understand
+its design without looking up past discussions.
+Keep experiments and historical measurements in the relevant issue or
+pull request.
 
 The [language reference](reference/README.md) defines observable behavior.
 When resolving an open question, update its chapter, remove the question

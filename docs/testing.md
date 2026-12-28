@@ -16,8 +16,9 @@ cargo run --quiet --locked -p arcana --example route
 
 The [route example](../crates/arcana/examples/route.rs) prints `Meadow`
 and `Harbor` once each, on separate lines.
-[CI](../.github/workflows/ci.yml) runs these checks on Linux for pushes
-and pull requests and runs the debug tests and Arcana suites on macOS as well.
+[CI](../.github/workflows/ci.yml) runs these checks on Linux for pull requests
+and pushes to `main`.
+It also runs the debug tests and Arcana suites on macOS.
 
 The [link check](../scripts/check-rustdoc.py) uses the Python 3.9+ standard
 library.
