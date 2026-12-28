@@ -1,7 +1,10 @@
+use std::collections::{BTreeMap, HashSet};
+
 use arcana_computation::{Action, Form};
 use arcana_source::SourceText;
 
 use super::*;
+use crate::heap::Demand;
 use crate::units::{Site, Units};
 use crate::value::Data;
 
@@ -22,6 +25,64 @@ fn parameters(count: usize) -> (Site, Box<[Local]>) {
     (site, lambda.parameters.clone())
 }
 
+#[test]
+fn extensions_and_projections_agree_with_a_plain_map() {
+    fn check(heap: &Heap, env: Env, model: &BTreeMap<Local, CellId>) {
+        assert_eq!(heap.count(env), model.len());
+        for (&name, &cell) in model {
+            assert!(heap.binding(env, name) == cell, "wrong cell for {name:?}");
+        }
+    }
+
+    let (site, names) = parameters(257);
+    // Keep all, interleaved subsets, a single name or no names. Extend
+    // the surviving map after each collection, including across holes.
+    for (skip, stride) in [(0, 1), (0, 2), (1, 3), (0, names.len()), (names.len(), 1)] {
+        let mut heap = Heap::new();
+        let mut env = Env::default();
+        let mut model = BTreeMap::new();
+        for group in names.chunks(19) {
+            // Distinct names may alias a cell. Equal values alone must
+            // never make two independently allocated cells aliases.
+            let shared = heap.ready(site, Data::Null);
+            let bindings: Vec<_> = group
+                .iter()
+                .enumerate()
+                .map(|(i, &name)| {
+                    let cell = if i % 3 == 0 {
+                        shared
+                    } else {
+                        heap.ready(site, Data::Null)
+                    };
+                    (name, cell)
+                })
+                .collect();
+            let extended = heap.extend(env, &bindings);
+            check(&heap, env, &model);
+            model.extend(bindings);
+
+            let keep = model.iter().rev().skip(skip).step_by(stride);
+            env = heap.project(extended, keep.clone().map(|(&name, _)| name));
+            check(&heap, extended, &model);
+            model = keep.map(|(&name, &cell)| (name, cell)).collect();
+            heap.collect(|marker| {
+                env.trace(marker);
+                std::iter::empty()
+            });
+            check(&heap, env, &model);
+            let live: HashSet<_> = model.values().copied().collect();
+            assert_eq!(heap.statistics().heap.cells, live.len());
+            for cell in live {
+                assert!(matches!(
+                    heap.demand(heap.handle(cell)),
+                    Demand::Ready(Ok(Data::Null))
+                ));
+            }
+        }
+    }
+}
+
+// The remaining tests depend on the tree layout and its weak indexes.
 fn node(heap: &Heap, env: Env) -> &Node {
     let Env::Node(i) = env else { panic!() };
     &heap.environments.nodes[i]
@@ -154,7 +215,7 @@ fn wide_subsets_share_storage_but_only_live_environments_keep_it() {
 }
 
 #[test]
-fn extending_and_projecting_preserves_each_binding() {
+fn equal_maps_have_the_same_root_across_groupings_and_nested_projections() {
     let (site, names) = parameters(1023);
     for width in [1, 3, 17, 64, 511] {
         let mut heap = Heap::new();

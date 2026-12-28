@@ -141,8 +141,11 @@ Keep resource checks separate.
 For example, the [tail recursion test](../crates/arcana/tests/collection.rs)
 checks that collection runs during a long demand and bounds the number of
 occupied slots without prescribing how many nodes each call allocates.
-The [environment tests](../crates/arcana/src/heap/env/tests.rs) exercise
-the current storage strategy directly.
+The [environment tests](../crates/arcana/src/heap/env/tests.rs) compare
+extensions and projections with a `BTreeMap` of names to cell IDs.
+After each collection, the surviving cells must be exactly the distinct
+cells in that map.
+Separate tests check the tree layout, sharing and weak indexes.
 
 ## Runtime measurements
 
