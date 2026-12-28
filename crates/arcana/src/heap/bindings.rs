@@ -4,7 +4,7 @@
 
 use arcana_computation::{CapturePlan, Local, Operand, Template, Unit};
 
-use super::{CellId, Env, Handle, Heap};
+use super::{Cell, CellId, Env, Handle, Heap};
 use crate::units::{UnitId, Units};
 
 /// A lexical environment interpreted in the unit that owns the code.
@@ -32,12 +32,17 @@ impl<'a> Bindings<'a> {
         heap.project(self.env, self.code.captures(plan))
     }
 
+    fn suspension(&self, heap: &mut Heap, template: Template) -> Cell {
+        let env = self.capture(heap, template.captures);
+        Cell::expression(self.unit, template, env)
+    }
+
     pub fn cell(&self, heap: &mut Heap, operand: Operand) -> CellId {
         match operand {
             Operand::Reuse(local) => self.lookup(heap, local),
             Operand::Delay(template) => {
-                let env = self.capture(heap, template.captures);
-                heap.suspend(self.unit, template, env)
+                let cell = self.suspension(heap, template);
+                heap.insert_cell(cell)
             },
         }
     }
@@ -47,28 +52,26 @@ impl<'a> Bindings<'a> {
         heap.handle(cell)
     }
 
+    /// Reserve one slot per definition, including aliases. Projection
+    /// only copies IDs, so every task can be built with its final inputs
+    /// before the machine can demand a cell or collect the group.
     pub fn recursive(
         &self,
         heap: &mut Heap,
         definitions: &[(Local, Template)],
         body: CapturePlan,
     ) -> Env {
-        // Every definition, even a bare alias, gets its own suspension.
-        // No demand or collection can occur between the two passes.
         let bindings: Vec<_> = definitions
             .iter()
-            .map(|&(local, rhs)| {
-                let cell = heap.suspend(self.unit, rhs, Env::default());
-                (local, cell)
-            })
+            .map(|&(local, _)| (local, heap.reserve_cell()))
             .collect();
         let group = Self {
             env: heap.extend(self.env, &bindings),
             ..*self
         };
-        for (&(_, rhs), (_, cell)) in definitions.iter().zip(bindings) {
-            let captured = group.capture(heap, rhs.captures);
-            heap.set_environment(cell, captured);
+        for (&(_, rhs), (_, id)) in definitions.iter().zip(bindings) {
+            let cell = group.suspension(heap, rhs);
+            heap.initialize_cell(id, cell);
         }
         group.capture(heap, body)
     }

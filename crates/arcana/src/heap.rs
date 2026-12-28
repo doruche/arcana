@@ -93,6 +93,18 @@ struct Cell {
     state: State,
 }
 
+impl Cell {
+    fn expression(unit: UnitId, template: Template, env: Env) -> Self {
+        Self {
+            site: Site {
+                unit,
+                id: template.origin,
+            },
+            state: State::Suspended(Task::Expression(template.code, env)),
+        }
+    }
+}
+
 /// Enough information to produce a list element at any index. Inspecting
 /// a list shape alone never builds entry records or rational numbers.
 pub(crate) enum Generator {
@@ -219,10 +231,24 @@ impl Heap {
         Data::Number(number)
     }
 
-    fn cell(&mut self, site: Site, state: State) -> CellId {
+    fn charge_cell(&mut self) {
         self.remaining.object();
         self.statistics.cells_allocated += 1;
-        CellId(self.cells.insert(Cell { site, state }))
+    }
+
+    fn insert_cell(&mut self, cell: Cell) -> CellId {
+        self.charge_cell();
+        CellId(self.cells.insert(cell))
+    }
+
+    #[must_use = "initialize the reserved cell during this transition"]
+    fn reserve_cell(&mut self) -> CellId {
+        self.charge_cell();
+        CellId(self.cells.reserve())
+    }
+
+    fn initialize_cell(&mut self, id: CellId, cell: Cell) {
+        self.cells.initialize(id.0, cell);
     }
 
     pub fn handle(&self, cell: CellId) -> Handle {
@@ -232,24 +258,11 @@ impl Heap {
         }
     }
 
-    fn suspend(&mut self, unit: UnitId, template: Template, env: Env) -> CellId {
-        let site = Site {
-            unit,
-            id: template.origin,
-        };
-        self.cell(site, State::Suspended(Task::Expression(template.code, env)))
-    }
-
-    /// Finish a recursive group within the transition that reserved it.
-    fn set_environment(&mut self, cell: CellId, env: Env) {
-        let State::Suspended(Task::Expression(_, slot)) = &mut self.cells[cell.0].state else {
-            unreachable!("only a fresh suspension can receive its environment")
-        };
-        *slot = env;
-    }
-
     pub fn ready(&mut self, site: Site, value: Data) -> CellId {
-        self.cell(site, State::Ready(Ok(value)))
+        self.insert_cell(Cell {
+            site,
+            state: State::Ready(Ok(value)),
+        })
     }
 
     pub fn generate(&mut self, site: Site, source: Generator) -> List {
@@ -294,7 +307,7 @@ impl Heap {
                 State::Ready(Ok(Data::Record(self.record(fields))))
             },
         };
-        let position = self.cell(site, state);
+        let position = self.insert_cell(Cell { site, state });
         self.generators[slot.get() - 1]
             .elements
             .insert(index, position);
@@ -363,7 +376,7 @@ impl Heap {
             return root;
         }
         debug_assert!(template.captures.is_empty());
-        let cell = self.suspend(unit, template, Env::default());
+        let cell = self.insert_cell(Cell::expression(unit, template, Env::default()));
         let root = self.handle(cell);
         self.roots.insert(unit, root);
         root

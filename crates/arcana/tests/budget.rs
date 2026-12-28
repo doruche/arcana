@@ -313,6 +313,33 @@ fn entering_a_recursive_group_accounts_for_the_body_before_allocation() {
 }
 
 #[test]
+fn retry_can_rebuild_a_recursive_group_collected_before_the_body_ran() {
+    let mut eval = evaluate(
+        "a == b and (decipher b) == a and not (b == c) where {
+            a = b, b = arcanum a, c = arcanum null,
+        }",
+    )
+    .unwrap();
+    let before = eval.statistics();
+    // Start the root and enter LetRec, then cancel before entering its body.
+    let mut work = 2;
+    assert!(
+        eval.observe_with_budget(eval.root(), &mut work)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        eval.statistics().cells_allocated,
+        before.cells_allocated + 3
+    );
+    eval.collect_garbage();
+    assert_eq!(eval.statistics().heap, before.heap);
+
+    eval.set_collection_policy(arcana::CollectionPolicy::Stress);
+    assert!(matches!(eval.observe(eval.root()), Ok(View::Boolean(true))));
+}
+
+#[test]
 fn resuming_a_call_checks_the_work_to_delay_its_arguments() {
     // Each of two arguments captures the same 1,024 bindings. The union
     // fits the budget, but preparing those arguments would exceed it.

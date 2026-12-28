@@ -131,8 +131,15 @@ and rebuild both kinds of node.
 ### Slot reuse
 
 The [slot tables](../src/heap/table.rs) keep an occupancy bitmap.
-A sweep compares it to the new marks one word at a time and drops only
-newly dead objects.
+A free slot is empty and unoccupied.
+Reserving a slot for a [recursive definition](../src/heap/bindings.rs)
+sets its occupancy bit and charges for one cell.
+Only an occupied, empty slot can be initialized.
+All reservations are filled in the same transition, before the next
+possible collection.
+
+A sweep compares the bitmap to the new marks one word at a time and drops
+only newly dead objects.
 A high surviving slot can keep the table wide without requiring each
 sweep to access every empty slot.
 

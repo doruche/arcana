@@ -77,11 +77,14 @@ The [shared storage](collection.md#environments) for those bindings is
 independent of the order in which the body demands them.
 Entering the body switches to the unit containing the lambda.
 
-A `LetRec` first reserves a cell for every definition, including those
-whose right-hand sides are references.
-It then fills in the environments from the entire group.
-It projects that same extended environment for the body and enters the
-body directly.
+A `LetRec` first [reserves a slot](collection.md#slot-reuse) for every
+definition, including those whose right-hand sides are references.
+The resulting cell IDs extend the environment for the entire group.
+Capturing an ID never reads its cell, so each definition can use the same
+suspension constructor as a delayed operand, even for a forward reference.
+Each suspension goes into its reserved slot with its final environment.
+The machine then enters the body directly with its own projection of the
+extended environment.
 This also releases outer bindings needed only to create a suspension.
 In `a where { a = b, b = a }` the body needs only `a`.
 The cell for `a` already retains `b`, which in turn retains `a`.
