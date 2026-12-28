@@ -109,6 +109,10 @@ A [static continuation](../crates/arcana-computation/src/lib.rs) describes
 how to use the first result of an operation.
 A [machine frame](../crates/arcana/src/machine.rs) carries any values or
 handles that must stay alive while waiting.
+Each frame represents work to finish once a result arrives.
+Calling a closure in a different unit changes where its body runs and
+can add a diagnostic location to the waiting frame.
+It requires no additional return step.
 This boundary leaves the physical encoding of code open.
 [Inputs to a computation](computation-inputs.md) examines how a call
 transfers handles and which choices the interpreter can make about storage.
@@ -253,7 +257,7 @@ A `FileError` keeps the path spelling and the original I/O error together
 across project creation, lookup and loading.
 Diagnostic labels escape control characters in paths.
 File lookup and successful `arcana resolve` output preserve line breaks.
-A separate [demand path](../crates/arcana/docs/evaluation.md#failure-context)
-can span multiple inputs.
+A [demand path](../crates/arcana/docs/evaluation.md#failure-context)
+can span multiple inputs and omit intermediate tail calls.
 Two references to a missing file can share the I/O failure while reporting
 their own reference locations.

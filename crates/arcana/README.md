@@ -115,13 +115,16 @@ A live graph or a large pending computation can still exhaust memory.
 Errors retain their causes and source locations independently.
 An invalid reference or unavailable name points to the reference itself.
 A manifest error identifies its own file and declaration.
-`Error::kind` identifies the failure and `Error::context` lists locations
-that led to it, from the outermost demand inward.
+`Error::kind` identifies the failure and `Error::context` lists selected
+locations that led to it, from the outermost demand inward.
+An observation starts a fresh demand path.
+Calls in tail position can leave out intermediate locations, including
+calls between files.
 `ErrorKind::ExplicitError` preserves a program's message in its first
 diagnostic.
 `ErrorKind::InvalidArgument` reports a value of the required kind that an
 operation cannot accept, such as a negative list length.
-Use `format!("{error:#}")` to display long paths in full.
+Use `format!("{error:#}")` to display all retained locations.
 
 ## Measuring an evaluation
 

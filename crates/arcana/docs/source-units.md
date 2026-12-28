@@ -51,8 +51,8 @@ Manifest diagnostics retain the manifest path, byte range and available
 source text.
 I/O errors retain the requested path.
 The loader adds a reference note to failures located outside the caller.
-Once file resolution succeeds, a machine frame supplies that note for later
-loading or evaluation errors.
+Once file resolution succeeds, the operation awaiting the file's value
+keeps the reference site for later loading or evaluation errors.
 
 ## Sharing
 

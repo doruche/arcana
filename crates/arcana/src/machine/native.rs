@@ -9,7 +9,7 @@ use arcana_resolver::Native;
 use arcana_syntax::identifier;
 
 use super::{
-    Call, Control, Data, Error, ErrorKind, Frame, Handle, List, Machine, Number, Record, Return,
+    Call, Control, Data, Error, ErrorKind, Handle, List, Machine, Number, Pending, Record, Return,
     Site,
 };
 use crate::heap::{Generator, Marker, Trace};
@@ -83,7 +83,7 @@ impl Machine<'_> {
     }
 
     fn native_demand(&mut self, site: Site, step: Step, value: Handle) -> Control {
-        self.stack.push(Frame::Native(site, step));
+        self.push(Pending::Native(site, step));
         self.demand_from(site, value, "native argument demanded here")
     }
 

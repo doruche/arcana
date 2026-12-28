@@ -159,6 +159,8 @@ A conditional saves the union of the two branches' free locals.
 
 A successful return enters the continuation with one outer value.
 A branch chooses the next code entry and leaves no extra frame.
+Applying a closure enters the body directly in its defining unit.
+In both cases the result goes to the operation already waiting for it.
 An index operation checks that it has a list and holds that list in an
 `Index` frame while requesting the index.
 The frame then demands the selected element directly.
@@ -222,12 +224,33 @@ For example, consider `b where { b = arcanum (decipher b) }`.
 
 ## Failure context
 
-An [error](../src/error.rs) shares its cause and retains a path of notes.
-The machine pushes a context frame when a source reference requests a file.
-It also records calls and demands that cross unit boundaries, such as a
-function body reading a delayed argument from its caller.
-A successful return discards the frame.
-On failure each context frame prepends a note as the machine unwinds.
+An [error](../src/error.rs) shares its cause and retains selected locations
+on the path to that cause.
+Each frame holds the work to resume on success and optional
+[context](../src/machine/context.rs) to report on failure.
+Returning a value or cancelling a demand discards that frame's context.
+
+Calls that return to the same frame share its context.
+For example, in `1 + f(x)`, the addition waits for the result of `f`.
+If `f` returns `g(x)` directly, the addition is still the only operation
+waiting for that result.
+The frame remembers the first and last calls that crossed unit boundaries,
+reporting a repeated site only once.
+This can locate both a call into a library and a failing precondition
+inside a callback.
+Intermediate calls can disappear.
+Even a long chain of tail calls across files takes constant space for
+these notes.
+Pending additions or cell updates can still need a frame each.
+
+A file reference or a demand across units can also record the site of
+the request on the waiting frame.
+For instance, demanding a delayed argument can lead from a function body
+back to its caller.
+If the requested cell starts work, its own update sits above that frame.
+On failure the machine unwinds from the inside out.
+It caches the cell's failure before adding the requesting site's note.
+
 An update for a delayed call also records the call site unless it is
 already the primary diagnostic or the next note.
 Lowering records whether the delayed expression is a call.
@@ -239,9 +262,6 @@ A branch that later enters a call shares the branch's update and adds no
 separate local call note.
 This identifies a failing model constructor such as `leg(cove, 0)` even
 if its precondition calls `core.require` in another unit.
-Using the existing update keeps local tail calls free of extra frames.
-Each update saves the path accumulated so far, before any outer request
-adds its own location.
 
 Suppose the entry has two fields `{ a: <./a>, b: <./b> }`.
 Files `a` and `b` both contain `<./shared>`, and `shared` contains `<./bad>`.

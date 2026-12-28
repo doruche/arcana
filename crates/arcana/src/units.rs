@@ -21,7 +21,7 @@ use crate::{Error, ErrorKind};
 pub(crate) struct UnitId(usize);
 
 /// A source location qualified by the unit that owns its text.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Site {
     pub unit: UnitId,
     pub id: SiteId,
@@ -154,22 +154,6 @@ impl Units {
             text: source.code.source().clone(),
             range: self[site].range.clone(),
         }
-    }
-
-    pub fn delayed_call(&self, error: Error, site: Site) -> Error {
-        let at = self.origin(site);
-        // A cross-unit call already has a context frame. Other failures
-        // (e.g. arity errors) point to the call itself.
-        if error
-            .context()
-            .next()
-            .is_some_and(|c| c.path() == at.path() && c.note().range == at.range)
-            || (error.path() == at.path()
-                && error.diagnostics().iter().any(|d| d.range == at.range))
-        {
-            return error;
-        }
-        self.context(error, site, "while evaluating this call")
     }
 
     pub fn context(&self, error: Error, site: Site, message: impl Into<String>) -> Error {

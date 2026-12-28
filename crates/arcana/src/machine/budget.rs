@@ -2,7 +2,7 @@
 //! amount of work. These estimates use existing lengths without traversing
 //! values, forcing a member, constructing a buffer or inspecting digits.
 
-use super::{Action, Continuation, Control, Data, Form, Frame, Units};
+use super::{Action, Continuation, Control, Data, Form, Frame, Pending, Units};
 
 // One step covers a small batch. These weights are heuristics for
 // optional work, independent of the collector's scheduling heuristics.
@@ -15,7 +15,7 @@ fn arithmetic(bytes: usize) -> usize {
     blocks.saturating_mul(blocks)
 }
 
-fn extra(units: &Units, next: &Control, frame: Option<&Frame>) -> usize {
+fn extra(units: &Units, next: &Control, pending: Option<&Pending>) -> usize {
     match next {
         Control::Demand(_) => 0,
         Control::Eval(unit, id, _) => {
@@ -29,29 +29,29 @@ fn extra(units: &Units, next: &Control, frame: Option<&Frame>) -> usize {
             };
             extra.saturating_add(code.capture_count() / MEMBERS)
         },
-        Control::Return(data) => match (frame, data) {
-            (Some(Frame::Continue(_, _, Continuation::Apply(args))), Data::Function(_)) => {
+        Control::Return(data) => match (pending, data) {
+            (Some(Pending::Continue(_, _, Continuation::Apply(args))), Data::Function(_)) => {
                 // Each suspended argument saves its own set of locals.
                 args.operands().len().saturating_add(args.capture_count()) / MEMBERS
             },
-            (Some(Frame::Native(_, step)), Data::String(s)) => step.string_work(s.len()) / BYTES,
-            (Some(Frame::CompareRight(_, Data::Record(a))), Data::Record(b))
+            (Some(Pending::Native(_, step)), Data::String(s)) => step.string_work(s.len()) / BYTES,
+            (Some(Pending::CompareRight(_, Data::Record(a))), Data::Record(b))
                 if a.len() == b.len() =>
             {
                 a.len() / MEMBERS
             },
-            (Some(Frame::CompareRight(_, Data::String(a))), Data::String(b))
+            (Some(Pending::CompareRight(_, Data::String(a))), Data::String(b))
                 if a.len() == b.len() =>
             {
                 a.len() / BYTES
             },
-            (Some(Frame::Arithmetic(_, _, a) | Frame::Order(_, _, a)), Data::Number(b)) => {
+            (Some(Pending::Arithmetic(_, _, a) | Pending::Order(_, _, a)), Data::Number(b)) => {
                 arithmetic(a.storage_bytes().saturating_add(b.storage_bytes()))
             },
-            (Some(Frame::Continue(_, _, Continuation::Negate)), Data::Number(n)) => {
+            (Some(Pending::Continue(_, _, Continuation::Negate)), Data::Number(n)) => {
                 n.storage_bytes() / BYTES
             },
-            (Some(Frame::Index(_, _)), Data::Number(n)) => n.storage_bytes() / BYTES,
+            (Some(Pending::Index(_, _)), Data::Number(n)) => n.storage_bytes() / BYTES,
             _ => 0,
         },
     }
@@ -63,7 +63,7 @@ pub(super) fn spend(
     next: &Control,
     frame: Option<&Frame>,
 ) -> bool {
-    let cost = extra(units, next, frame).saturating_add(1);
+    let cost = extra(units, next, frame.map(|f| &f.pending)).saturating_add(1);
     let fits = *remaining >= cost;
     *remaining = remaining.saturating_sub(cost);
     fits

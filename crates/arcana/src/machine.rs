@@ -3,6 +3,7 @@
 
 mod budget;
 mod call;
+mod context;
 mod equality;
 mod native;
 
@@ -14,6 +15,7 @@ use crate::units::{Site, UnitId, Units};
 use crate::value::{Data, Function};
 use crate::{Error, ErrorKind, Handle, List, Number, Record};
 use call::Call;
+use context::Context;
 use equality::Comparison;
 
 enum Control {
@@ -24,10 +26,15 @@ enum Control {
 
 use Control::{Demand, Eval, Return};
 
-enum Frame {
+struct Frame {
+    pending: Pending,
+    // A frame that stays within one unit normally needs no extra storage.
+    context: Option<Box<Context>>,
+}
+
+enum Pending {
     // The write is weak. The call site survives even if its target dies.
     Update { target: Update, call: Option<Site> },
-    Context(Site, &'static str),
     Continue(Site, Env, Continuation),
     Generate(Site, usize),
     Native(Site, native::Step),
@@ -72,32 +79,18 @@ impl Stack {
 }
 
 impl Machine<'_> {
-    fn unwind(&mut self, mut error: Error) -> Error {
-        // A shared computation caches the path starting at that computation.
-        // Only after its update do we attach the requesting unit's context.
-        while let Some(frame) = self.stack.pop() {
-            match frame {
-                Frame::Update { target, call } => {
-                    if let Some(site) = call {
-                        error = self.units.delayed_call(error, site);
-                    }
-                    self.heap.complete(target, Err(error.clone()));
-                },
-                Frame::Context(site, message) => error = self.units.context(error, site, message),
-                Frame::CompareLeft(comparison, _) | Frame::CompareRight(comparison, _) => {
-                    error = comparison.context(self.units, error);
-                },
-                _ => {},
-            }
-        }
-        error
+    fn push(&mut self, pending: Pending) {
+        self.stack.push(Frame {
+            pending,
+            context: None,
+        });
     }
 
     // An outer value can already be ready when accessing a field, element,
     // argument or payload starts a new demand in a different unit.
     fn demand_from(&mut self, site: Site, handle: Handle, message: &'static str) -> Control {
         if site.unit != self.heap.site(handle).unit {
-            self.stack.push(Frame::Context(site, message));
+            self.context().request(site, message);
         }
         Demand(handle)
     }
@@ -112,7 +105,7 @@ impl Machine<'_> {
             {
                 // Exhaustion is a consumer decision. Never cache it as a failure.
                 while let Some(frame) = self.stack.pop() {
-                    if let Frame::Update { target, .. } = frame {
+                    if let Pending::Update { target, .. } = frame.pending {
                         self.heap.cancel(target);
                     }
                 }
@@ -124,10 +117,12 @@ impl Machine<'_> {
                 self.heap.collect(|marker| {
                     next.trace(marker);
                     marker.stack(self.stack);
-                    self.stack.iter_mut().filter_map(|frame| match frame {
-                        Frame::Update { target, .. } => Some(target),
-                        _ => None,
-                    })
+                    self.stack
+                        .iter_mut()
+                        .filter_map(|frame| match &mut frame.pending {
+                            Pending::Update { target, .. } => Some(target),
+                            _ => None,
+                        })
                 });
             }
             let stats = &mut self.heap.statistics;
@@ -137,7 +132,7 @@ impl Machine<'_> {
                 Eval(unit, code, env) => self.eval(unit, code, env)?,
                 Return(data) => match self.stack.pop() {
                     None => return Ok(Some(data)),
-                    Some(frame) => self.resume(frame, data)?,
+                    Some(frame) => self.resume(frame.pending, data)?,
                 },
             };
         }
@@ -154,13 +149,13 @@ impl Machine<'_> {
             heap::Demand::Start(site, Task::Generate(generator, index), target) => {
                 // The element has the generation site's origin but does
                 // not execute the source call that constructed the list.
-                self.stack.push(Frame::Update { target, call: None });
-                self.stack.push(Frame::Generate(site, index));
+                self.push(Pending::Update { target, call: None });
+                self.push(Pending::Generate(site, index));
                 Ok(self.demand_from(site, generator, "generator demanded here"))
             },
             heap::Demand::Start(site, Task::Expression(code, env), target) => {
                 let call = self.units[site].is_call.then_some(site);
-                self.stack.push(Frame::Update { target, call });
+                self.push(Pending::Update { target, call });
                 Ok(Eval(site.unit, code, env))
             },
         }
@@ -218,7 +213,7 @@ impl Machine<'_> {
             Action::Load { content } => match self.units.resolve(site, content.clone())? {
                 Target::Native(id) => Return(Data::Function(Function::Native(id))),
                 Target::File(path) => {
-                    self.stack.push(Frame::Context(site, "referenced here"));
+                    self.context().request(site, "referenced here");
                     let target = self.units.file(path)?;
                     Demand(self.heap.root(target, self.units[target].root()))
                 },
@@ -232,9 +227,10 @@ impl Machine<'_> {
                 Eval(unit, *body, env)
             },
             Action::Eval { first, save, then } => {
+                let input = Eval(unit, *first, env);
                 let saved = bindings.capture(self.heap, *save);
-                self.stack.push(Frame::Continue(site, saved, then.clone()));
-                Eval(unit, *first, env)
+                self.push(Pending::Continue(site, saved, then.clone()));
+                input
             },
         })
     }
@@ -265,7 +261,7 @@ impl Machine<'_> {
                 let Data::List(list) = data else {
                     return Err(self.mismatch(site, "list", &data));
                 };
-                self.stack.push(Frame::Index(site, list));
+                self.push(Pending::Index(site, list));
                 eval(index)
             },
             Continuation::Negate => {
@@ -289,50 +285,48 @@ impl Machine<'_> {
                 if value == stop_on {
                     return Ok(Return(data));
                 }
-                self.stack.push(Frame::Boolean(site));
+                self.push(Pending::Boolean(site));
                 eval(right)
             },
             Continuation::Arithmetic { op, right } => {
                 let left = self.number(site, data)?;
-                self.stack.push(Frame::Arithmetic(site, op, left));
+                self.push(Pending::Arithmetic(site, op, left));
                 eval(right)
             },
             Continuation::Order { op, right } => {
                 let left = self.number(site, data)?;
-                self.stack.push(Frame::Order(site, op, left));
+                self.push(Pending::Order(site, op, left));
                 eval(right)
             },
             Continuation::Equal { negate, right } => {
-                self.stack
-                    .push(Frame::CompareRight(Comparison::new(site, negate), data));
+                self.push(Pending::CompareRight(Comparison::new(site, negate), data));
                 eval(right)
             },
         })
     }
 
-    fn resume(&mut self, frame: Frame, data: Data) -> Result<Control, Error> {
-        Ok(match frame {
-            Frame::Update { target, .. } => {
+    fn resume(&mut self, pending: Pending, data: Data) -> Result<Control, Error> {
+        Ok(match pending {
+            Pending::Update { target, .. } => {
                 self.heap.complete(target, Ok(data.clone()));
                 Return(data)
             },
-            Frame::Context(..) => Return(data),
-            Frame::Continue(site, env, then) => self.proceed(site, env, then, data)?,
-            Frame::Generate(site, index) => self.call(Call::Generated(site, index), data)?,
-            Frame::Native(site, step) => self.native(site, step, data)?,
-            Frame::Index(site, list) => self.index(site, list, data)?,
-            Frame::Boolean(site) => match data {
+            Pending::Continue(site, env, then) => self.proceed(site, env, then, data)?,
+            Pending::Generate(site, index) => self.call(Call::Generated(site, index), data)?,
+            Pending::Native(site, step) => self.native(site, step, data)?,
+            Pending::Index(site, list) => self.index(site, list, data)?,
+            Pending::Boolean(site) => match data {
                 Data::Boolean(_) => Return(data),
                 _ => return Err(self.mismatch(site, "Boolean operand", &data)),
             },
-            Frame::Arithmetic(site, op, left) => {
+            Pending::Arithmetic(site, op, left) => {
                 let right = self.number(site, data)?;
                 let result = left.arithmetic(op, &right).map_err(|message| {
                     self.units.error(site, ErrorKind::DivisionByZero, message)
                 })?;
                 Return(self.heap.computed_number(result))
             },
-            Frame::Order(site, op, left) => {
+            Pending::Order(site, op, left) => {
                 let right = self.number(site, data)?;
                 Return(Data::Boolean(match op {
                     Order::Less => left < right,
@@ -341,11 +335,11 @@ impl Machine<'_> {
                     Order::GreaterEqual => left >= right,
                 }))
             },
-            Frame::CompareLeft(comparison, right) => {
-                self.stack.push(Frame::CompareRight(comparison, data));
+            Pending::CompareLeft(comparison, right) => {
+                self.push(Pending::CompareRight(comparison, data));
                 Demand(right)
             },
-            Frame::CompareRight(comparison, left) => self.compare(comparison, left, data)?,
+            Pending::CompareRight(comparison, left) => self.compare(comparison, left, data)?,
         })
     }
 
@@ -407,22 +401,22 @@ impl Trace for Control {
 
 impl Trace for Frame {
     fn trace(&self, marker: &mut Marker) {
-        match self {
+        match &self.pending {
             // Updates are weak and considered after tracing the stack.
-            Self::Update { .. } => {},
-            Self::Continue(_, env, _) => env.trace(marker),
-            Self::Native(_, step) => step.trace(marker),
-            Self::Index(_, list) => list.trace(marker),
-            Self::CompareLeft(comparison, right) => {
+            Pending::Update { .. } => {},
+            Pending::Continue(_, env, _) => env.trace(marker),
+            Pending::Native(_, step) => step.trace(marker),
+            Pending::Index(_, list) => list.trace(marker),
+            Pending::CompareLeft(comparison, right) => {
                 comparison.trace(marker);
                 right.trace(marker);
             },
-            Self::CompareRight(comparison, left) => {
+            Pending::CompareRight(comparison, left) => {
                 comparison.trace(marker);
                 left.trace(marker);
             },
-            Self::Context(_, _) | Self::Generate(_, _) | Self::Boolean(_) => {},
-            Self::Arithmetic(_, _, n) | Self::Order(_, _, n) => n.trace(marker),
+            Pending::Generate(_, _) | Pending::Boolean(_) => {},
+            Pending::Arithmetic(_, _, n) | Pending::Order(_, _, n) => n.trace(marker),
         }
     }
 }

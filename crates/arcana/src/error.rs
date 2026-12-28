@@ -50,7 +50,7 @@ pub enum ErrorKind {
 /// A retained failure. Several deferred computations can share one cause.
 ///
 /// Display abbreviates long demand paths. Use `format!("{error:#}")` for
-/// all locations or [`Self::context`] to inspect them individually.
+/// all retained locations or [`Self::context`] to inspect them individually.
 /// For I/O failures, [`std::error::Error::source`] returns the I/O error.
 #[derive(Clone)]
 pub struct Error {
@@ -152,7 +152,10 @@ impl Error {
         self
     }
 
-    /// Locations leading to the cause, from the outermost demand inward.
+    /// Selected locations leading to the cause, from the outermost demand inward.
+    /// Calls that return directly to the same operation can share a single
+    /// frame, so intermediate calls may be absent even in the full display.
+    ///
     /// Each note refers to its own [`ErrorContext::source_text`].
     /// Observing a retained handle starts a new demand, so this path excludes
     /// earlier consumer navigation. See [`Self::diagnostics`] for the original

@@ -1,6 +1,6 @@
 use std::error::Error as _;
 
-use arcana::{Error, ErrorKind, View};
+use arcana::{CollectionPolicy, Error, ErrorKind, View};
 
 use super::Files;
 
@@ -282,7 +282,7 @@ fn reentry_reports_the_whole_suspended_definition_after_branch_selection() {
     let files = Files::new();
     let source = "[x, x] where { x = if true then (if false then 0 else x) else null }";
     let mut eval = files.entry(source);
-    eval.set_collection_policy(arcana::CollectionPolicy::Stress);
+    eval.set_collection_policy(CollectionPolicy::Stress);
     let View::List(items) = eval.observe(eval.root()).unwrap() else {
         panic!()
     };
@@ -348,10 +348,92 @@ fn local_call_notes_follow_the_delayed_expression() {
 }
 
 #[test]
-fn long_cross_unit_failures_can_outlive_the_heap_and_be_dropped_iteratively() {
+fn crossing_a_unit_boundary_adds_no_return_steps_or_budget_cost() {
     let files = Files::new();
-    files.write("odd", "|n| <./even>(n - 1)");
-    files.write("even", "|n| if n == 0 then 1 / 0 else <./odd>(n - 1)");
+    let body = "|n, f, g| if n == 0 then true else f(n - 1, g, f)";
+    files.write("remote", body);
+    let mut eval = files.entry(&format!(
+        "[local, remote, local(100, local, local), local(100, remote, local)]
+         where {{ local = {body}, remote = <./remote> }}"
+    ));
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    // Load both functions before comparing the two runs of the same body.
+    for i in [0, 1] {
+        assert!(matches!(
+            eval.observe(items.get(i).unwrap()),
+            Ok(View::Function)
+        ));
+    }
+    let mut cost = |i| {
+        let before = eval.statistics().steps;
+        let mut budget = usize::MAX;
+        let view = eval.observe_with_budget(items.get(i).unwrap(), &mut budget);
+        assert!(matches!(view, Ok(Some(View::Boolean(true)))));
+        (eval.statistics().steps - before, usize::MAX - budget)
+    };
+    assert_eq!(cost(2), cost(3));
+}
+
+#[test]
+fn alternating_tail_calls_keep_stack_depth_and_failure_context_bounded() {
+    let files = Files::new();
+    files.write("even", "|n| if n == 0 then true else <./odd>(n - 1)");
+    files.write("odd", "|n| if n == 0 then 1 / 0 else <./even>(n - 1)");
+    let mut eval = files.entry("[<./even>(10000), <./even>(10001)]");
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    assert!(matches!(
+        eval.observe(items.get(0).unwrap()),
+        Ok(View::Boolean(true))
+    ));
+    let error = eval.observe(items.get(1).unwrap()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::DivisionByZero);
+    assert!(error.path().unwrap().ends_with("odd"));
+    let stats = eval.statistics();
+    assert!(stats.peak_stack_depth < 16, "{stats:?}");
+    assert_eq!(
+        sites(&error),
+        [("main.arc", "<./even>(10001)"), ("even", "<./odd>(n - 1)")]
+    );
+}
+
+#[test]
+fn a_retry_keeps_the_callers_of_a_shared_failure_separate() {
+    let files = Files::new();
+    files.write("a", "|n, x| if n == 0 then x else <./b>(n - 1, x)");
+    files.write("b", "|n, x| <./a>(n - 1, x)");
+    let mut eval = files.entry("[<./a>(20, bad), <./b>(1, bad), bad] where { bad = 1 / 0 }");
+    eval.set_collection_policy(CollectionPolicy::Stress);
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let [first, other, direct] = [0, 1, 2].map(|i| items.get(i).unwrap());
+    let mut budget = 100;
+    assert!(
+        eval.observe_with_budget(first, &mut budget)
+            .unwrap()
+            .is_none()
+    );
+    eval.collect_garbage();
+    for (item, call) in [(other, "<./b>(1, bad)"), (first, "<./a>(20, bad)")] {
+        let error = eval.observe(item).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::DivisionByZero);
+        assert_eq!(
+            sites(&error),
+            [("main.arc", call), ("b", "<./a>(n - 1, x)"), ("a", "x")]
+        );
+    }
+    assert!(sites(&eval.observe(direct).unwrap_err()).is_empty());
+}
+
+#[test]
+fn pending_additions_retain_a_long_path_that_can_be_dropped_iteratively() {
+    let files = Files::new();
+    files.write("odd", "|n| 1 + <./even>(n - 1)");
+    files.write("even", "|n| if n == 0 then 1 / 0 else 1 + <./odd>(n - 1)");
     let mut eval = files.entry("<./even>(10000)");
     let error = eval.observe(eval.root()).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::DivisionByZero);

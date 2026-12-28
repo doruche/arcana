@@ -6,8 +6,8 @@ use std::sync::Arc;
 use arcana_computation::Arguments;
 
 use super::{
-    Bindings, Control, Data, Env, Error, ErrorKind, Eval, Frame, Function, Handle, Heap, Machine,
-    Number, Site, Units,
+    Bindings, Control, Data, Env, Error, ErrorKind, Eval, Function, Handle, Heap, Machine, Number,
+    Site, Units,
 };
 use crate::heap::CellId;
 
@@ -65,8 +65,7 @@ impl Machine<'_> {
                 let bindings: Vec<_> = parameters.iter().copied().zip(cells).collect();
                 let env = self.heap.extend(env, &bindings);
                 if site.unit != unit {
-                    self.stack
-                        .push(Frame::Context(site, "function called here"));
+                    self.context().call(site);
                 }
                 Ok(Eval(unit, lambda.body, env))
             },

@@ -302,7 +302,7 @@ the index.
 Changing how code addresses its inputs can leave this rule intact.
 
 A rewrite must also preserve the source of a delayed call for
-[failure reporting](../crates/arcana/src/units.rs).
+[failure reporting](../crates/arcana/src/machine/context.rs).
 The compiler records this information at the template's origin.
 The machine can then retain the [failure path](../crates/arcana/docs/evaluation.md#failure-context)
 even if a rewrite changes the instructions implementing the call.

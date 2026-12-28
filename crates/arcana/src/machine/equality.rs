@@ -6,7 +6,7 @@ use std::fmt::Write;
 use std::sync::Arc;
 
 use super::{
-    Control, Data, Demand, Error, ErrorKind, Frame, Handle, List, Machine, Record, Return, Site,
+    Control, Data, Demand, Error, ErrorKind, Handle, List, Machine, Pending, Record, Return, Site,
 };
 use crate::heap::{CollectionId, Marker, Trace};
 use crate::units::Units;
@@ -152,7 +152,7 @@ impl Machine<'_> {
             },
         };
         if equal && let Some((a, b)) = comparison.next() {
-            self.stack.push(Frame::CompareLeft(comparison, b));
+            self.push(Pending::CompareLeft(comparison, b));
             return Ok(Demand(a));
         }
         Ok(Return(Data::Boolean(equal != comparison.negate)))
