@@ -86,6 +86,32 @@ fn syntax_errors_stop_token_output_after_the_offending_lookahead() {
 }
 
 #[test]
+fn closing_the_inspection_pipe_keeps_the_frontend_status() {
+    let inspect = |stage: &str, file: &str| {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        support::cli(&["inspect", stage, file])
+            .stdout(writer)
+            .output()
+            .unwrap()
+    };
+    for stage in ["tokens", "ast", "bound", "computation"] {
+        let output = inspect(stage, "src/template/main.arc");
+        assert!(output.status.success(), "{stage}: {output:?}");
+        assert!(output.stderr.is_empty());
+    }
+
+    // Tokens can reach the pipe before the parser finds an error.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("broken.arc");
+    std::fs::write(&file, "[1 2]").unwrap();
+    let file = file.to_str().unwrap();
+    let output = inspect("tokens", file);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stderr, run(&["check", file], b"").stderr);
+}
+
+#[test]
 fn invalid_utf8_uses_byte_ranges_without_scanning_partial_input() {
     for (input, range) in [
         (&b"x\xff where"[..], "1..2"),
