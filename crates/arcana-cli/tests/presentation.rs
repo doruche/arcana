@@ -1,35 +1,13 @@
 //! Presentation is a CLI concern. Exercise the executable with redirected streams.
 
+pub mod support;
+
 use std::fs;
 use std::io::Write;
-use std::process::{Command, Stdio};
 
 use tempfile::tempdir;
 
-fn cli(args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_arcana"));
-    command
-        .args(args)
-        .env_remove("CLICOLOR_FORCE")
-        .env_remove("NO_COLOR");
-    command
-}
-
-fn run(command: &mut Command, input: &[u8], status: i32) -> (String, String) {
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert_eq!(output.status.code(), Some(status), "{command:?} {output:?}");
-    (
-        String::from_utf8(output.stdout).unwrap(),
-        String::from_utf8(output.stderr).unwrap(),
-    )
-}
+use support::{checked as run, cli};
 
 fn plain(output: &str) -> String {
     let mut stripped = anstream::StripStream::new(Vec::new());

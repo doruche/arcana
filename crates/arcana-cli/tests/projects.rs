@@ -1,17 +1,12 @@
+pub mod support;
+
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::tempdir;
 
-fn run(directory: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcana"))
-        .env_remove("CLICOLOR_FORCE")
-        .current_dir(directory)
-        .args(args)
-        .output()
-        .unwrap()
-}
+use support::run;
 
 fn resolved(directory: &Path, args: &[&str], target: &Path) {
     let output = run(directory, args);
@@ -182,27 +177,22 @@ fn stage_sources(from: &Path, to: &Path) {
 fn installed_cli_locates_libraries_relative_to_the_executable() {
     let install = tempdir().unwrap();
     let caller = tempdir().unwrap();
-    let binary = Path::new(env!("CARGO_BIN_EXE_arcana"));
-    let bin = install.path().join("bin");
-    fs::create_dir(&bin).unwrap();
-    let installed = bin.join(binary.file_name().unwrap());
-    fs::copy(binary, &installed).unwrap();
+    let installed = support::install(install.path());
+    let cli = |args: &[&str]| {
+        let mut command = support::command(&installed, args);
+        command.current_dir(caller.path());
+        command
+    };
     let libraries = install.path().join("lib/arcana");
     let checkout = arcana_project::library_root();
     stage_sources(&checkout, &libraries);
     for name in ["core", "std", "test"] {
         let target = libraries.join(name).join("main.arc");
-        let output = Command::new(&installed)
-            .env_remove("CLICOLOR_FORCE")
-            .current_dir(caller.path())
-            .args(["resolve", &format!("<{name}/main.arc>")])
+        let output = cli(&["resolve", &format!("<{name}/main.arc>")])
             .output()
             .unwrap();
         assert_resolved(output, &target);
-        let output = Command::new(&installed)
-            .env_remove("CLICOLOR_FORCE")
-            .current_dir(caller.path())
-            .args(["resolve", "--from"])
+        let output = cli(&["resolve", "--from"])
             .arg(&target)
             .arg("<native/type>")
             .output()
@@ -216,9 +206,7 @@ fn installed_cli_locates_libraries_relative_to_the_executable() {
         }
     }
     // Even an identical copy of the core project has a different origin.
-    let output = Command::new(&installed)
-        .current_dir(caller.path())
-        .args(["resolve", "--from"])
+    let output = cli(&["resolve", "--from"])
         .arg(checkout.join("core/main.arc"))
         .arg("<native/type>")
         .output()
@@ -249,9 +237,7 @@ fn installed_cli_locates_libraries_relative_to_the_executable() {
         }"#,
     )
     .unwrap();
-    let output = Command::new(&installed)
-        .current_dir(caller.path())
-        .args(["test", "suite.arc", "--color=never", "-q"])
+    let output = cli(&["test", "suite.arc", "--color=never", "-q"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");

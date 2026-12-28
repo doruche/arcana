@@ -1,27 +1,16 @@
 //! End-to-end tests through the installed command interface.
 
+pub mod support;
+
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
 
 use tempfile::tempdir;
 
-fn run(dir: &Path, args: &[&str], status: i32) -> (String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_arcana"))
-        .env_remove("CLICOLOR_FORCE")
-        .current_dir(dir)
-        .args(args)
-        .output()
-        .unwrap();
-    check(output, status)
-}
+use support::{checked, cli};
 
-fn check(output: Output, status: i32) -> (String, String) {
-    assert_eq!(output.status.code(), Some(status), "{output:?}");
-    (
-        String::from_utf8(output.stdout).unwrap(),
-        String::from_utf8(output.stderr).unwrap(),
-    )
+fn run(dir: &Path, args: &[&str], status: i32) -> (String, String) {
+    checked(cli(args).current_dir(dir), b"", status)
 }
 
 #[test]
@@ -211,13 +200,9 @@ fn invalid_usage_missing_selection_and_bad_entries_cannot_silently_pass() {
 fn installed_command_runs_a_new_project_with_its_own_library() {
     let dir = tempdir().unwrap();
     let root = dir.path();
-    let bin = root.join("bin");
+    let installed = support::install(root);
     let library = root.join("lib/arcana/test");
-    fs::create_dir_all(&bin).unwrap();
     fs::create_dir_all(&library).unwrap();
-    let binary = Path::new(env!("CARGO_BIN_EXE_arcana"));
-    let installed = bin.join(binary.file_name().unwrap());
-    fs::copy(binary, &installed).unwrap();
     for file in ["main.arc", "arcana.toml"] {
         fs::copy(
             arcana_project::library_root().join("test").join(file),
@@ -225,21 +210,20 @@ fn installed_command_runs_a_new_project_with_its_own_library() {
         )
         .unwrap();
     }
-    let invoke = |cwd: &Path, args: &[&str]| {
-        Command::new(&installed)
-            .env_remove("CLICOLOR_FORCE")
-            .current_dir(cwd)
-            .args(args)
-            .output()
-            .unwrap()
+    let invoke = |cwd: &Path, args: &[&str], status| {
+        checked(
+            support::command(&installed, args).current_dir(cwd),
+            b"",
+            status,
+        )
     };
-    check(invoke(root, &["new", "app"]), 0);
+    invoke(root, &["new", "app"], 0);
     let project = root.join("app");
-    let (out, err) = check(invoke(&project, &["test"]), 0);
+    let (out, err) = invoke(&project, &["test"], 0);
     assert!(out.contains("PASS     answer"));
     assert!(err.is_empty());
     fs::write(library.join("main.arc"), "{}").unwrap();
-    let (_, err) = check(invoke(&project, &["test"]), 1);
+    let (_, err) = invoke(&project, &["test"], 1);
     assert!(err.contains("equal"), "{err}");
 }
 

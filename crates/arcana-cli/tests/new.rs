@@ -1,17 +1,10 @@
+pub mod support;
+
 use std::fs;
-use std::path::Path;
-use std::process::{Command, Output};
 
 use tempfile::tempdir;
 
-fn run(directory: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcana"))
-        .env_remove("CLICOLOR_FORCE")
-        .current_dir(directory)
-        .args(args)
-        .output()
-        .unwrap()
-}
+use support::run;
 
 #[test]
 fn new_creates_a_model_and_test_under_a_fresh_project_boundary() {

@@ -1,5 +1,6 @@
-use std::io::Write;
-use std::process::{Command, Output, Stdio};
+pub mod support;
+
+use std::process::Output;
 
 const CHECKED_STAGES: &[&[&str]] = &[
     &["check", "-"],
@@ -8,16 +9,7 @@ const CHECKED_STAGES: &[&[&str]] = &[
 ];
 
 fn run(args: &[&str], bytes: &[u8]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_arcana"))
-        .env_remove("CLICOLOR_FORCE")
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(bytes).unwrap();
-    child.wait_with_output().unwrap()
+    support::with_input(&mut support::cli(args), bytes)
 }
 
 #[test]
