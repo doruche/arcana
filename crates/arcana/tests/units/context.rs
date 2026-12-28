@@ -195,6 +195,28 @@ fn delayed_arguments_can_cross_back_into_the_calling_unit() {
 }
 
 #[test]
+fn only_the_pending_call_explains_a_failed_operand() {
+    let files = Files::new();
+    files.write("id", "|x| x");
+    let mut eval = files.entry("[<./id>(1) + <./id>(bad), bad] where { bad = <./missing> }");
+    let View::List(items) = eval.observe(eval.root()).unwrap() else {
+        panic!()
+    };
+    let error = eval.observe(items.get(0).unwrap()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Io);
+    assert_eq!(
+        sites(&error),
+        [
+            ("main.arc", "<./id>(bad)"),
+            ("id", "x"),
+            ("main.arc", "<./missing>"),
+        ]
+    );
+    let direct = eval.observe(items.get(1).unwrap()).unwrap_err();
+    assert_eq!(sites(&direct), [("main.arc", "<./missing>")]);
+}
+
+#[test]
 fn a_forwarded_argument_and_a_local_alias_keep_their_own_origins() {
     let files = Files::new();
     let body = "|x| ({ direct: x, alias: y } where { y = x })";

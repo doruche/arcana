@@ -60,6 +60,35 @@ fn explicit_errors_preserve_the_message_and_identify_the_caller() {
 }
 
 #[test]
+fn library_failures_locate_both_user_calls_and_user_callbacks() {
+    let files = Files::new();
+    let query = "std.references.collect_to_depth(arcanum {}, -1)";
+    let check = r#"<core/main.arc>.require(false, "bad distance", n)"#;
+    files.write("leg.arc", format!("|n| {check}"));
+    for (source, file, expected) in [
+        (format!("if true then {query} else null"), "main.arc", query),
+        (
+            "core.list.map([1], <./leg.arc>)[0]".into(),
+            "leg.arc",
+            check,
+        ),
+    ] {
+        let mut eval = model(&files, &source);
+        let error = eval.observe(eval.root()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ExplicitError);
+        assert!(error.path().unwrap().ends_with("core/main.arc"));
+        let path = files.path(file).canonicalize().unwrap();
+        assert!(
+            error.context().any(|context| {
+                context.path() == Some(&path)
+                    && context.source_text().slice(context.note().range.clone()) == Some(expected)
+            }),
+            "{error:#}"
+        );
+    }
+}
+
+#[test]
 fn a_delayed_model_call_keeps_its_site_separate_from_its_callers() {
     let files = Files::new();
     let mut eval = model(
