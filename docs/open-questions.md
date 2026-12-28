@@ -11,9 +11,12 @@ The [collector](../crates/arcana/docs/collection.md) can release the
 previous activation of a tail call.
 It cannot discard the work a caller still needs to do.
 With 100,000 elements, summing with [`foldl`](../library/core/list.arc)
-reached 400,007 pending frames.
-An unsuccessful `any` search through `foldr` reached 200,009.
-Both stacks grow with the input.
+and an unsuccessful `any` search through `foldr` each reached 200,006
+pending frames in the [runtime workloads](testing.md#runtime-measurements).
+At `4495c5d` these counts were 400,007 and 200,009 respectively.
+Attaching [failure context](#cross-unit-tail-calls) to existing frames
+removed the extra returns across files.
+Both stacks still grow with the input.
 
 Forcing every accumulator would change which programs succeed.
 For example, `list.foldl([1 / 0, 42], 1 / 0, |acc, x| x)` returns `42`.
@@ -252,3 +255,38 @@ The timing includes all changes to evaluation and collection.
 For example, the median observation of `ring` took about 55% longer.
 The [wide closure measurements](computation-inputs.md#when-can-one-argument-copy-every-outer-binding)
 separately count storage retained across many observations.
+
+### Cross-unit tail calls
+
+Consider two files, `even` and `odd`.
+In `even` the expression is `|n| if n == 0 then true else <./odd>(n - 1)`.
+In `odd` the same function calls `<./even>`.
+Observe the root of `<./even>(100000)` with an in-memory entry in that
+directory.
+For the failure case, replace `true` with `1 / 0` in both files.
+
+At `4495c5d` every call across files left a diagnostic frame to pop.
+At `cd009bc` the [waiting operation](../crates/arcana/docs/evaluation.md#failure-context)
+keeps just the first and last such calls on the way to its result.
+The failure retained two call locations instead of 100,001.
+Doubling the successful run to 200,000 calls still needed five frames.
+The [regression tests](../crates/arcana/tests/units/context.rs) also
+compare steps and budget costs after loading both functions.
+
+| Workload | Peak frames before / after | Peak RSS in MiB before / after | Observation in ms before / after |
+| --- | ---: | ---: | ---: |
+| 100,000 calls, success | 100,008 / 5 | 12.64 / 2.91 | 74.41 / 74.33 |
+| 100,000 calls, failure | 100,008 / 5 | 24.98 / 2.91 | 75.86 / 73.46 |
+| `stack 160000` | 160,006 / 160,006 | 33.06 / 34.02 | 134.70 / 138.19 |
+
+These are interleaved release runs on an Apple M5 with macOS 27.3.1,
+Rust 1.99.1 and automatic collection.
+The medians cover nine fresh processes per revision for each tail call
+case and seven for the [pending additions](testing.md#runtime-measurements).
+RSS covers the whole process.
+Observation time excludes formatting the error.
+
+The main saving was space on long tail calls.
+Each frame now carries an optional pointer to context allocated on demand,
+increasing its inline size from 72 to 80 bytes on this build.
+The additions in `stack` still need a frame each and used more memory.
