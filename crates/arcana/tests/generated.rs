@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use arcana::{ErrorKind, View, evaluate};
+use arcana::{CollectionPolicy, ErrorKind, View, evaluate};
 
 // First follow every 'a' field, then compare 'z' values on the way back.
 // Vary declaration order and use aliases for edges.
@@ -55,10 +55,86 @@ fn the_last_pair_before_a_back_edge_determines_which_member_is_demanded_first() 
     }
 }
 
+enum Expected {
+    Token(&'static str, char),
+    Failure(&'static [&'static str]),
+}
+
+// Visit each member twice in opposite orders. On the second run, interrupt
+// the first demand and let its neighbor complete before retrying.
+fn observe_members(source: &str, expected: &[Expected], start: usize, policy: CollectionPolicy) {
+    // Expected origins are the first occurrences, even when a later call
+    // repeats the same argument or constructs an identical Arcanum.
+    let range = |expression: &str| {
+        let offset = source.find(expression).unwrap();
+        offset..offset + expression.len()
+    };
+    let mut remaining = usize::MAX;
+    for retry in [false, true] {
+        let case = format_args!("{source} with {policy:?}, start {start}, retry {retry}");
+        let mut eval = evaluate(source).unwrap();
+        eval.set_collection_policy(policy);
+        let View::List(items) = eval.observe(eval.root()).unwrap() else {
+            panic!("{case}")
+        };
+        assert_eq!(items.len(), expected.len());
+        let mut order: Vec<_> = (0..items.len()).collect();
+        order.rotate_left(start);
+        if retry {
+            // Choose a point inside this demand without fixing its cost.
+            let mut budget = (usize::MAX - remaining) / 2;
+            let first = items.get(start).unwrap();
+            let attempt = eval.observe_with_budget(first, &mut budget);
+            assert!(matches!(attempt, Ok(None)), "{case}: {attempt:?}");
+            eval.collect_garbage();
+            order.swap(0, 1);
+        }
+
+        let mut seen = Vec::new();
+        for (visit, &i) in order.iter().chain(order.iter().rev()).enumerate() {
+            if retry && visit == 1 {
+                eval.collect_garbage();
+            }
+            let handle = items.get(i).unwrap();
+            let origin = eval.origin(handle).unwrap().range();
+            let outcome = if !retry && visit == 0 {
+                eval.observe_with_budget(handle, &mut remaining)
+                    .map(Option::unwrap)
+            } else {
+                eval.observe(handle)
+            };
+            match expected[i] {
+                Expected::Token(expression, label) => {
+                    assert_eq!(origin, range(expression), "{case} at {i}");
+                    let View::Arcanum(value) = outcome.unwrap() else {
+                        panic!("{case} at {i}")
+                    };
+                    for &(prior, id) in &seen {
+                        assert_eq!(label == prior, value.identity() == id, "{case} at {i}");
+                    }
+                    seen.push((label, value.identity()));
+                },
+                Expected::Failure(path) => {
+                    assert_eq!(origin, range(path[0]), "{case} at {i}");
+                    let error = outcome.unwrap_err();
+                    assert_eq!(error.kind(), ErrorKind::DivisionByZero);
+                    assert_eq!(error.diagnostics()[0].range, range("1 / 0"));
+                    let calls: Vec<_> = error
+                        .context()
+                        .map(|frame| &source[frame.note().range.clone()])
+                        .collect();
+                    assert_eq!(calls, path, "{case} at {i}");
+                },
+            }
+        }
+    }
+}
+
 #[test]
-fn captured_arguments_and_call_arguments_share_by_origin_in_any_observation_order() {
-    // The two labels predict which construction each call returns.
-    // Only their equality matters, never the runtime's allocation order.
+fn closures_preserve_sharing_origins_and_failure_paths_in_any_observation_order() {
+    use Expected::{Failure, Token};
+    // Labels predict which construction each call returns. Only their
+    // equality matters, never the runtime's allocation order.
     let members = [
         ("x", ['x', 'x']),
         ("y", ['a', 'b']),
@@ -70,32 +146,32 @@ fn captured_arguments_and_call_arguments_share_by_origin_in_any_observation_orde
     for (first, [a0, b0]) in members {
         for (second, [a1, b1]) in members {
             let source = format!(
-                "[a[0], b[1], b[0], a[1], outer] where {{
+                "[a[0], b[1], b[0], a[1], outer, if true then outer else null,
+                  read(a[0]), read(b[1]), bad] where {{
+                    outer = arcanum bad, read = |v| decipher v,
                     make = (|x| |y| [{first}, {second}])(arcanum bad),
                     a = make(arcanum bad), b = make(arcanum bad),
-                    outer = arcanum bad, bad = 1 / 0,
+                    bad = fail(), fail = || 1 / 0,
                 }}"
             );
-            let labels = [a0, b1, b0, a1, 'o'];
-            for start in 0..labels.len() {
-                let mut eval = evaluate(&source).unwrap();
-                let View::List(list) = eval.observe(eval.root()).unwrap() else {
-                    panic!("{source}")
-                };
-                let order = (start..labels.len()).chain(0..start);
-                let mut seen = Vec::new();
-                for i in order.clone().chain(order.rev()) {
-                    let View::Arcanum(value) = eval.observe(list.get(i).unwrap()).unwrap() else {
-                        panic!("{source}")
-                    };
-                    for &(label, id) in &seen {
-                        assert_eq!(
-                            labels[i] == label,
-                            value.identity() == id,
-                            "{source} at {i}"
-                        );
-                    }
-                    seen.push((labels[i], value.identity()));
+            let expected = [
+                Token("a[0]", a0),
+                Token("b[1]", b1),
+                Token("b[0]", b0),
+                Token("a[1]", a1),
+                Token("arcanum bad", 'o'),
+                Token("if true then outer else null", 'o'),
+                Failure(&["read(a[0])", "fail()"]),
+                Failure(&["read(b[1])", "fail()"]),
+                Failure(&["fail()"]),
+            ];
+            for start in 0..expected.len() {
+                for policy in [
+                    CollectionPolicy::Automatic,
+                    CollectionPolicy::Disabled,
+                    CollectionPolicy::Stress,
+                ] {
+                    observe_members(&source, &expected, start, policy);
                 }
             }
         }

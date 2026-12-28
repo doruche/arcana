@@ -273,6 +273,9 @@ Compare sequences of public observations, including identities, origins,
 failure paths and retries after an unrelated observation.
 Also use returned functions in Arcana calls, since the Rust view reveals
 only that a result is a function.
+The [generated closure tests](testing.md#generated-cases) exercise these
+observations against independent expectations on the current build.
+
 For the annotated interpreter, alternative control and closure layouts,
 and the combined request with source markings, the checks covered 248
 programs in different traversal orders and 3,000 generated inputs.

@@ -29,10 +29,11 @@ If you use a custom Cargo target directory, pass its `doc` directory.
 
 The release tests also [run the workspace suite under every collection
 policy](../crates/arcana-test/tests/collection.rs).
-The stress run collects before each transition and checks the case paths,
-outcomes, cell and generator allocations, environment node requests,
-step count and maximum control stack depth against a run with automatic
-collection disabled.
+The stress run collects before each transition.
+All three runs must pass the same cases in the same order, with the same
+origin file and range for each case.
+Within one build, also compare cell and generator allocations, environment
+node requests, step count and maximum control stack depth across policies.
 A [shared node](../crates/arcana/docs/collection.md#environments) can be
 collected between requests, so physical node allocations can differ.
 To repeat just this comparison use
@@ -102,6 +103,7 @@ For a focused run, select the package and integration test by name.
 ```sh
 cargo test --locked -p arcana-semantics --test resolution
 cargo test --locked -p arcana-computation
+cargo test --locked -p arcana --test generated
 cargo test --locked -p arcana --test collection --test budget
 cargo test --locked -p arcana --test units
 ```
@@ -124,8 +126,23 @@ input to follow a reference through lowering.
 
 The [runtime tests](../crates/arcana/tests/generated.rs) use ring lengths
 and marker positions to predict which member determines a comparison.
-They also vary the order of observations and check which Arcanum identities
-a closure shares across calls.
+The closure cases predict which calls share an Arcanum identity, the
+origin of each handle and the demand paths to a shared failure.
+They vary the first observation and visit members in both directions under
+all three collection policies.
+Each case also interrupts a demand, collects, observes a neighbor and
+retries.
+The interruption point is relative to the cost of the first demand on
+that build.
+These expectations can be reused across implementations with different
+allocation counts and step costs.
+
+Keep resource checks separate.
+For example, the [tail recursion test](../crates/arcana/tests/collection.rs)
+checks that collection runs during a long demand and bounds the number of
+occupied slots without prescribing how many nodes each call allocates.
+The [environment tests](../crates/arcana/src/heap/env/tests.rs) exercise
+the current storage strategy directly.
 
 ## Runtime measurements
 

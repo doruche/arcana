@@ -3,7 +3,7 @@
 
 use arcana::{CollectionPolicy, load_with};
 use arcana_project::Projects;
-use arcana_test::{Mode, run};
+use arcana_test::{Mode, Outcome, run};
 
 #[test]
 #[cfg_attr(debug_assertions, ignore = "full stress run in the release profile")]
@@ -19,10 +19,22 @@ fn the_workspace_suite_has_identical_observations_under_every_policy() {
         eval.set_collection_policy(policy);
         let report = run(&mut eval, Mode::Run, None);
         assert!(report.is_success(), "{policy:?}: {report:#?}");
+        let cases: Vec<_> = report
+            .entries
+            .into_iter()
+            .map(|entry| {
+                assert!(matches!(entry.outcome, Outcome::Passed), "{entry:?}");
+                (
+                    entry.path,
+                    entry.origin.path().unwrap().to_owned(),
+                    entry.origin.range(),
+                )
+            })
+            .collect();
+
+        // Compare costs only between collection policies on this build.
         let stats = eval.statistics();
-        let paths: Vec<_> = report.entries.into_iter().map(|entry| entry.path).collect();
-        let observation = (
-            paths,
+        let cost = (
             stats.steps,
             stats.peak_stack_depth,
             stats.cells_allocated,
@@ -30,10 +42,11 @@ fn the_workspace_suite_has_identical_observations_under_every_policy() {
             stats.env_node_requests,
             stats.generators_allocated,
         );
-        if let Some(expected) = &baseline {
-            assert_eq!(expected, &observation, "{policy:?}");
+        if let Some((expected_cases, expected_cost)) = &baseline {
+            assert_eq!(expected_cases, &cases, "{policy:?}");
+            assert_eq!(expected_cost, &cost, "{policy:?}");
         } else {
-            baseline = Some(observation);
+            baseline = Some((cases, cost));
         }
         match policy {
             CollectionPolicy::Disabled => assert_eq!(stats.collections, 0),

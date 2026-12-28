@@ -1,4 +1,5 @@
-//! Allocation and lifetime regressions use heap counts rather than wall time.
+//! Storage regressions use heap counts rather than wall time. For retention,
+//! bound peak and live slots without requiring one allocation per iteration.
 
 use arcana::{CollectionPolicy, Evaluation, HeapSize, View, evaluate, evaluate_with};
 use arcana_project::Projects;
@@ -15,12 +16,12 @@ fn check_accounting(eval: &Evaluation) {
 
 #[test]
 fn tail_recursion_collects_during_one_demand_with_bounded_occupancy() {
-    let source = |n| format!("go({n}) where {{ go = |i| if i == 0 then true else go(i - 1) }}");
-    let mut eval = evaluate(source(100_000)).unwrap();
+    let mut eval =
+        evaluate("go(100000) where { go = |i| if i == 0 then true else go(i - 1) }").unwrap();
     assert!(matches!(eval.observe(eval.root()), Ok(View::Boolean(true))));
     let stats = eval.statistics();
     assert!(stats.collections > 1);
-    assert!(stats.env_nodes_allocated >= 100_000);
+    assert!(stats.objects_reclaimed > 0);
     assert!(stats.peak_objects < 20_000, "{stats:?}");
     check_accounting(&eval);
     eval.collect_garbage();
@@ -223,7 +224,7 @@ fn closed_results_release_a_large_consumed_argument() {
         assert!(!matches!(view, View::Null));
         eval.collect_garbage();
         let stats = eval.statistics();
-        assert!(stats.cells_allocated > 2000);
+        assert!(stats.generators_allocated > 0, "{result}: {stats:?}");
         assert_eq!(stats.heap.generators, 0, "{result}: {stats:?}");
         assert!(stats.heap.cells < 100, "{result}: {stats:?}");
         check_accounting(&eval);
@@ -262,7 +263,7 @@ fn a_pending_write_does_not_pin_an_unshared_argument() {
     .unwrap();
     assert!(matches!(eval.observe(eval.root()), Ok(View::Boolean(true))));
     let stats = eval.statistics();
-    assert!(stats.cells_allocated >= 20_000);
+    assert!(stats.objects_reclaimed > 0);
     assert!(stats.peak_objects < 10_000, "{stats:?}");
     check_accounting(&eval);
 }
@@ -438,7 +439,7 @@ fn waiting_for_a_condition_or_callee_releases_a_consumed_local_list() {
         eval.collect_garbage();
         let stats = eval.statistics();
         assert!(stats.peak_stack_depth >= 64);
-        assert!(stats.cells_allocated > 64 * 256);
+        assert!(stats.generators_allocated > 0, "{pending}: {stats:?}");
         assert!(stats.peak_objects < 10_000, "{pending}: {stats:?}");
         assert_eq!(stats.heap.generators, 0);
         check_accounting(&eval);
