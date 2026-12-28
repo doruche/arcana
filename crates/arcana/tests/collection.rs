@@ -7,9 +7,9 @@ fn check_accounting(eval: &Evaluation) {
     let stats = eval.statistics();
     assert_eq!(
         stats.objects_reclaimed + stats.heap.total() as u64,
-        stats.cells_allocated + stats.scopes_allocated + stats.generators_allocated
+        stats.cells_allocated + stats.env_nodes_allocated + stats.generators_allocated
     );
-    assert!(stats.scopes_allocated <= stats.scope_requests);
+    assert!(stats.env_nodes_allocated <= stats.env_node_requests);
     assert!(stats.heap.total() <= stats.peak_objects);
 }
 
@@ -20,7 +20,7 @@ fn tail_recursion_collects_during_one_demand_with_bounded_occupancy() {
     assert!(matches!(eval.observe(eval.root()), Ok(View::Boolean(true))));
     let stats = eval.statistics();
     assert!(stats.collections > 1);
-    assert!(stats.scopes_allocated >= 100_000);
+    assert!(stats.env_nodes_allocated >= 100_000);
     assert!(stats.peak_objects < 20_000, "{stats:?}");
     check_accounting(&eval);
     eval.collect_garbage();
@@ -28,7 +28,7 @@ fn tail_recursion_collects_during_one_demand_with_bounded_occupancy() {
         eval.statistics().heap,
         HeapSize {
             cells: 1,
-            scopes: 0,
+            env_nodes: 0,
             generators: 0
         }
     );
@@ -120,7 +120,7 @@ fn stress_and_disabled_modes_preserve_control_costs_and_can_switch_back() {
             before.steps,
             before.peak_stack_depth,
             before.cells_allocated,
-            before.scope_requests,
+            before.env_node_requests,
         );
         assert_eq!(*reference.get_or_insert(cost), cost);
         assert_eq!(
@@ -159,8 +159,8 @@ fn evicting_shared_bindings_does_not_change_the_observation_budget() {
     };
     let (left, shared) = run(CollectionPolicy::Disabled);
     let (right, swept) = run(CollectionPolicy::Stress);
-    assert!(shared.scopes_allocated < swept.scopes_allocated);
-    assert_eq!(shared.scope_requests, swept.scope_requests);
+    assert!(shared.env_nodes_allocated < swept.env_nodes_allocated);
+    assert_eq!(shared.env_node_requests, swept.env_node_requests);
     assert_eq!(shared.cells_allocated, swept.cells_allocated);
     assert_eq!(shared.steps, swept.steps);
     assert_eq!(left, right);
@@ -203,7 +203,7 @@ fn a_generated_length_alone_creates_no_buffer_pressure() {
 }
 
 #[test]
-fn closed_results_release_the_scope_of_a_large_consumed_argument() {
+fn closed_results_release_a_large_consumed_argument() {
     // The argument is forced before returning. In each case nothing in the
     // result should keep the generated range or its memoized elements.
     for result in [
@@ -322,10 +322,10 @@ fn unary_calls_share_a_wide_closure_even_after_an_interruption() {
         eval.collect_garbage();
         // At most one node per tree level, even with singleton leaves.
         let check_path = |eval: &Evaluation, before: u64| {
-            let requests = eval.statistics().scope_requests - before;
+            let requests = eval.statistics().env_node_requests - before;
             assert!((1..=9).contains(&requests), "{requests} requests");
         };
-        let before = eval.statistics().scope_requests;
+        let before = eval.statistics().env_node_requests;
         assert!(
             eval.observe_with_budget(xs.get(1).unwrap(), &mut budget)
                 .unwrap()
@@ -334,7 +334,7 @@ fn unary_calls_share_a_wide_closure_even_after_an_interruption() {
         check_path(&eval, before);
         eval.collect_garbage();
         for i in [1, 2] {
-            let before = eval.statistics().scope_requests;
+            let before = eval.statistics().env_node_requests;
             assert!(matches!(
                 eval.observe(xs.get(i).unwrap()),
                 Ok(View::Arcanum(_))
@@ -382,7 +382,7 @@ fn aliases_charge_for_distinct_blocks_and_reuse_unchanged_blocks() {
     let stable = run(", x");
     let changing = run(", i");
     assert!(changing.collections > 1, "{changing:?}");
-    assert!(stable.scopes_allocated < changing.scopes_allocated);
+    assert!(stable.env_nodes_allocated < changing.env_nodes_allocated);
 }
 
 #[test]

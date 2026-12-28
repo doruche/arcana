@@ -5,7 +5,7 @@ use std::fmt;
 use std::ops::Range;
 use std::str::FromStr;
 
-use arcana::{Arcanum, CollectionId, Error, Evaluation, Origin, Record, Value, View};
+use arcana::{Arcanum, CollectionId, Error, Evaluation, Handle, Origin, Record, View};
 use arcana_syntax::identifier::{is_identifier, normalize};
 
 /// Which parts of selected tests to observe.
@@ -49,9 +49,9 @@ pub enum Outcome {
     /// `check` yielded `false`. Diagnostics are optional and remain deferred.
     Failed {
         /// Optional failure explanation, conventionally a string.
-        message: Option<Value>,
+        message: Option<Handle>,
         /// Additional data such as the arguments to an equality assertion.
-        details: Option<Value>,
+        details: Option<Handle>,
     },
     /// A required observation failed.
     Error(Error),
@@ -213,14 +213,14 @@ struct Cursor {
 
 #[derive(Default)]
 struct Walk {
-    root: Option<Value>,
+    root: Option<Handle>,
     path: String,
     active: HashSet<CollectionId>,
     stack: Vec<Cursor>,
 }
 
 impl Walk {
-    fn next(&mut self) -> Option<Value> {
+    fn next(&mut self) -> Option<Handle> {
         if let Some(root) = self.root.take() {
             return Some(root);
         }

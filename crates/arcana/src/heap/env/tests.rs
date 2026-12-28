@@ -22,14 +22,14 @@ fn parameters(count: usize) -> (Site, Box<[Local]>) {
     (site, lambda.parameters.clone())
 }
 
-fn scope(heap: &Heap, env: Env) -> &Scope {
-    let Env::Scope(i) = env else { panic!() };
-    &heap.scopes.nodes[i]
+fn node(heap: &Heap, env: Env) -> &Node {
+    let Env::Node(i) = env else { panic!() };
+    &heap.environments.nodes[i]
 }
 
 #[test]
 fn allocation_and_marking_each_charge_shared_leaf_arrays_once() {
-    // A large number of scope slots alone could trigger a collection.
+    // A large number of node slots alone could trigger a collection.
     // Isolate the byte charge for two new leaves, two hits and one miss.
     let (site, names) = parameters(2 * LEAF_SIZE);
     let mut heap = Heap::new();
@@ -79,8 +79,8 @@ fn dead_nodes_lose_their_keys_even_when_all_their_inputs_survive() {
         right.trace(marker);
         std::iter::empty()
     });
-    assert_eq!(heap.scopes.leaves.len(), 2);
-    assert!(heap.scopes.branches.is_empty());
+    assert_eq!(heap.environments.leaves.len(), 2);
+    assert!(heap.environments.branches.is_empty());
     assert_eq!(heap.statistics().heap.cells, entries.len());
 
     // Refill the free slots before asking for the same keys again.
@@ -117,7 +117,7 @@ fn wide_subsets_share_storage_but_only_live_environments_keep_it() {
         });
         assert!(heap.binding(a, parameter) != heap.binding(b, parameter));
         let prefix = |env| {
-            let Node::Branch { left, .. } = scope(&heap, env).kind else {
+            let NodeKind::Branch { left, .. } = node(&heap, env).kind else {
                 panic!()
             };
             left
@@ -125,9 +125,9 @@ fn wide_subsets_share_storage_but_only_live_environments_keep_it() {
         assert!(prefix(a) == prefix(b));
         let mut current = prefix(a);
         let weak = loop {
-            match &scope(&heap, current).kind {
-                Node::Branch { left, .. } => current = *left,
-                Node::Leaf(entries) => break Arc::downgrade(entries),
+            match &node(&heap, current).kind {
+                NodeKind::Branch { left, .. } => current = *left,
+                NodeKind::Leaf(entries) => break Arc::downgrade(entries),
             }
         };
 
@@ -137,7 +137,7 @@ fn wide_subsets_share_storage_but_only_live_environments_keep_it() {
             std::iter::empty()
         });
         assert_eq!(heap.statistics().heap.cells, 64 + 2);
-        assert_eq!(heap.scopes.leaves.len(), 64 / LEAF_SIZE);
+        assert_eq!(heap.environments.leaves.len(), 64 / LEAF_SIZE);
         heap.collect(|marker| {
             b.trace(marker);
             std::iter::empty()
@@ -148,7 +148,7 @@ fn wide_subsets_share_storage_but_only_live_environments_keep_it() {
         }
         heap.collect(|_| std::iter::empty());
         assert_eq!(heap.statistics().heap.total(), 0);
-        assert!(heap.scopes.leaves.is_empty() && heap.scopes.branches.is_empty());
+        assert!(heap.environments.leaves.is_empty() && heap.environments.branches.is_empty());
         assert!(weak.upgrade().is_none());
     }
 }
@@ -185,15 +185,15 @@ fn extending_and_projecting_preserves_each_binding() {
 }
 
 fn check_tree(heap: &Heap, env: Env) {
-    if let Env::Scope(i) = env {
-        let node = &heap.scopes.nodes[i];
+    if let Env::Node(i) = env {
+        let node = &heap.environments.nodes[i];
         match &node.kind {
-            Node::Leaf(entries) => {
+            NodeKind::Leaf(entries) => {
                 assert!((2..=LEAF_SIZE).contains(&entries.len()));
                 assert_eq!(node.count, entries.len());
                 assert_eq!(node.last, entries.last().unwrap().0);
             },
-            Node::Branch { left, pivot, right } => {
+            NodeKind::Branch { left, pivot, right } => {
                 assert!(node.count > LEAF_SIZE);
                 assert_eq!(heap.count(*left), 1 << (node.count - 1).ilog2());
                 assert_eq!(node.count, heap.count(*left) + heap.count(*right));
@@ -235,8 +235,8 @@ fn each_unary_call_extends_only_the_rightmost_path() {
         // Rebuilding the whole map could find the same live subtrees.
         // Count requests as well as allocations to catch that work.
         let path = 1 + u64::from(LEAVES.ilog2());
-        assert_eq!(after.scope_requests - before.scope_requests, path);
-        assert_eq!(after.scopes_allocated - before.scopes_allocated, path);
+        assert_eq!(after.env_node_requests - before.env_node_requests, path);
+        assert_eq!(after.env_nodes_allocated - before.env_nodes_allocated, path);
         calls.push((result, argument));
     }
     heap.collect(|marker| {
@@ -245,7 +245,7 @@ fn each_unary_call_extends_only_the_rightmost_path() {
         }
         std::iter::empty()
     });
-    assert_eq!(heap.scopes.leaves.len(), LEAVES - 1 + calls.len());
+    assert_eq!(heap.environments.leaves.len(), LEAVES - 1 + calls.len());
     assert_eq!(heap.statistics().heap.cells, outer.len() + calls.len());
     for (env, argument) in calls {
         assert!(heap.binding(env, parameter) == argument);
@@ -282,9 +282,9 @@ fn changing_one_binding_preserves_every_subtree_outside_its_path() {
             std::iter::empty()
         });
         // Each changed position adds one leaf and one node at each split.
-        assert_eq!(heap.scopes.leaves.len(), LEAVES + 32);
+        assert_eq!(heap.environments.leaves.len(), LEAVES + 32);
         assert_eq!(
-            heap.scopes.branches.len(),
+            heap.environments.branches.len(),
             LEAVES - 1 + 32 * LEAVES.ilog2() as usize
         );
         assert_eq!(heap.statistics().heap.cells, 33);

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use arcana_computation::Arguments;
 
 use super::{
-    Bindings, Control, Data, Env, Error, ErrorKind, Eval, Frame, Function, Heap, Machine, Number,
-    Site, Units, Value,
+    Bindings, Control, Data, Env, Error, ErrorKind, Eval, Frame, Function, Handle, Heap, Machine,
+    Number, Site, Units,
 };
 use crate::heap::CellId;
 
@@ -44,7 +44,7 @@ impl Call {
         }
         Ok(move |i| match &self {
             Self::Source(site, env, arguments) => {
-                Bindings::new(units, site.unit, *env).operand(heap, arguments.operands()[i])
+                Bindings::new(units, site.unit, *env).cell(heap, arguments.operands()[i])
             },
             Self::Generated(site, index) => {
                 heap.ready(*site, Data::Number(Number::natural(*index)))
@@ -77,9 +77,9 @@ impl Machine<'_> {
     pub(super) fn native_arguments<const N: usize>(
         &mut self,
         call: Call,
-    ) -> Result<[Value; N], Error> {
+    ) -> Result<[Handle; N], Error> {
         let arguments = call.arguments(self.units, self.heap, N)?;
         let cells = std::array::from_fn(arguments);
-        Ok(cells.map(|cell| self.heap.value(cell)))
+        Ok(cells.map(|cell| self.heap.handle(cell)))
     }
 }

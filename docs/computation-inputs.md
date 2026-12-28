@@ -232,7 +232,7 @@ Peak process memory is a separate measurement.
 | Revised Computation IR (`b57d2f7`, `dd1b166`) | 120.32 | 32,832.32 |
 | Persistent trees (`18b8530`) | 1,137.43 | 1,137.34 |
 
-The [current implementation](../crates/arcana/src/heap/scope.rs) splits
+The [current implementation](../crates/arcana/src/heap/env.rs) splits
 the ordered map by position, independently of declaration groups.
 In this example the 4,095 outer bindings occupy 255 full leaves of 16
 and a final leaf of 15.
@@ -254,7 +254,7 @@ The request total fell from 196,576 to 544 bytes.
 The [budget](../crates/arcana/src/machine/budget.rs) still estimates
 work from the operation, independently of which nodes the heap can reuse.
 
-The [storage test](../crates/arcana/src/heap/scope/tests.rs) extends one
+The [storage test](../crates/arcana/src/heap/env/tests.rs) extends one
 environment of 255 bindings 64 times, each time adding a fresh parameter
 to the original environment.
 At `b57d2f7` one group left 319 entries and eight groups left 16,384.

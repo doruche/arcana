@@ -13,14 +13,14 @@ use arcana_resolver::Target;
 use crate::heap::{self, Env, Heap, Marker, Task, Trace, Update};
 use crate::units::{Site, UnitId, Units};
 use crate::value::{Data, Function};
-use crate::{Error, ErrorKind, List, Number, Record, Value};
+use crate::{Error, ErrorKind, Handle, List, Number, Record};
 use bindings::Bindings;
 use call::Call;
 use equality::Comparison;
 
 enum Control {
     Eval(UnitId, CodeId, Env),
-    Demand(Value),
+    Demand(Handle),
     Return(Data),
 }
 
@@ -37,7 +37,7 @@ enum Frame {
     Boolean(Site),
     Arithmetic(Site, Arithmetic, Number),
     Order(Site, Order, Number),
-    CompareLeft(Box<Comparison>, Value),
+    CompareLeft(Box<Comparison>, Handle),
     CompareRight(Box<Comparison>, Data),
 }
 
@@ -56,7 +56,7 @@ impl Stack {
         &mut self,
         units: &mut Units,
         heap: &mut Heap,
-        value: Value,
+        handle: Handle,
         budget: Option<&mut usize>,
     ) -> Result<Option<Data>, Error> {
         debug_assert!(self.0.is_empty());
@@ -66,7 +66,7 @@ impl Stack {
             stack: &mut self.0,
         };
         let result = machine
-            .run(value, budget)
+            .run(handle, budget)
             .map_err(|error| machine.unwind(error));
         debug_assert!(self.0.is_empty());
         result
@@ -97,14 +97,14 @@ impl Machine<'_> {
 
     // An outer value can already be ready when accessing a field, element,
     // argument or payload starts a new demand in a different unit.
-    fn demand_from(&mut self, site: Site, value: Value, message: &'static str) -> Control {
-        if site.unit != self.heap.site(value).unit {
+    fn demand_from(&mut self, site: Site, handle: Handle, message: &'static str) -> Control {
+        if site.unit != self.heap.site(handle).unit {
             self.stack.push(Frame::Context(site, message));
         }
-        Demand(value)
+        Demand(handle)
     }
 
-    fn run(&mut self, root: Value, mut budget: Option<&mut usize>) -> Result<Option<Data>, Error> {
+    fn run(&mut self, root: Handle, mut budget: Option<&mut usize>) -> Result<Option<Data>, Error> {
         let mut next = Demand(root);
         loop {
             let stats = &mut self.heap.statistics;
@@ -145,8 +145,8 @@ impl Machine<'_> {
         }
     }
 
-    fn demand(&mut self, value: Value) -> Result<Control, Error> {
-        match self.heap.demand(value) {
+    fn demand(&mut self, handle: Handle) -> Result<Control, Error> {
+        match self.heap.demand(handle) {
             heap::Demand::Ready(result) => result.map(Return),
             heap::Demand::Cycle(site) => Err(self.units.error(
                 site,
@@ -193,7 +193,7 @@ impl Machine<'_> {
                         let fields = fields
                             .iter()
                             .map(|(name, operand)| {
-                                let value = bindings.delay(self.heap, *operand);
+                                let value = bindings.handle(self.heap, *operand);
                                 (name.clone(), value)
                             })
                             .collect();
@@ -202,19 +202,19 @@ impl Machine<'_> {
                     Form::List(items) => {
                         let items = items
                             .iter()
-                            .map(|&item| bindings.delay(self.heap, item))
+                            .map(|&item| bindings.handle(self.heap, item))
                             .collect();
                         Data::List(self.heap.list(items))
                     },
                     Form::Arcanum(operand) => {
-                        let payload = bindings.delay(self.heap, *operand);
+                        let payload = bindings.handle(self.heap, *operand);
                         Data::Arcanum(self.heap.arcanum(payload))
                     },
                 };
                 Return(data)
             },
             Action::Force(local) => {
-                let value = self.heap.value(self.heap.binding(env, *local));
+                let value = self.heap.handle(self.heap.binding(env, *local));
                 self.demand_from(site, value, "binding demanded here")
             },
             Action::Load { content } => match self.units.resolve(site, content.clone())? {

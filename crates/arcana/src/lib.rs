@@ -17,7 +17,7 @@ use arcana_source::SourceText;
 
 pub use error::{Error, ErrorContext, ErrorKind};
 use heap::Heap;
-pub use heap::{CollectionId, CollectionPolicy, Value};
+pub use heap::{CollectionId, CollectionPolicy, Handle};
 pub use list::List;
 pub use number::Number;
 pub use statistics::{HeapSize, Statistics};
@@ -115,7 +115,7 @@ pub struct Evaluation {
     units: Units,
     heap: Heap,
     stack: machine::Stack,
-    root: Value,
+    root: Handle,
 }
 
 impl Evaluation {
@@ -131,7 +131,7 @@ impl Evaluation {
     }
 
     /// Returns a handle to the entry's result without evaluating it.
-    pub fn root(&self) -> Value {
+    pub fn root(&self) -> Handle {
         self.root
     }
 
@@ -157,12 +157,12 @@ impl Evaluation {
     /// A reference can reuse its binding's handle, in which case this points
     /// to the binding's computation. A generated element points to the call
     /// that generated the list. The origin survives success and failure.
-    /// A handle from another evaluation yields [`ErrorKind::ForeignValue`].
-    pub fn origin(&self, value: Value) -> Result<Origin, Error> {
-        if !self.heap.owns(value) {
-            return Err(Error::foreign_value());
+    /// A handle from another evaluation yields [`ErrorKind::ForeignHandle`].
+    pub fn origin(&self, handle: Handle) -> Result<Origin, Error> {
+        if !self.heap.owns(handle) {
+            return Err(Error::foreign_handle());
         }
-        Ok(self.units.origin(self.heap.site(value)))
+        Ok(self.units.origin(self.heap.site(handle)))
     }
 
     /// Demands the outer value. Members in the returned view are handles
@@ -170,9 +170,9 @@ impl Evaluation {
     ///
     /// An observation can require arbitrarily many steps or diverge.
     /// A failing observation leaves other handles usable. Supplying a handle
-    /// from another evaluation produces [`ErrorKind::ForeignValue`].
-    pub fn observe(&mut self, value: Value) -> Result<View, Error> {
-        Ok(self.demand(value, None)?.expect("unlimited observation"))
+    /// from another evaluation produces [`ErrorKind::ForeignHandle`].
+    pub fn observe(&mut self, handle: Handle) -> Result<View, Error> {
+        Ok(self.demand(handle, None)?.expect("unlimited observation"))
     }
 
     /// Like [`Self::observe`], with a work budget shared across observations.
@@ -194,20 +194,24 @@ impl Evaluation {
     /// ```
     pub fn observe_with_budget(
         &mut self,
-        value: Value,
+        handle: Handle,
         remaining: &mut usize,
     ) -> Result<Option<View>, Error> {
-        self.demand(value, Some(remaining))
+        self.demand(handle, Some(remaining))
     }
 
-    fn demand(&mut self, value: Value, budget: Option<&mut usize>) -> Result<Option<View>, Error> {
-        if !self.heap.owns(value) {
-            return Err(Error::foreign_value());
+    fn demand(
+        &mut self,
+        handle: Handle,
+        budget: Option<&mut usize>,
+    ) -> Result<Option<View>, Error> {
+        if !self.heap.owns(handle) {
+            return Err(Error::foreign_handle());
         }
         let collections = self.heap.statistics.collections;
         let result = self
             .stack
-            .observe(&mut self.units, &mut self.heap, value, budget);
+            .observe(&mut self.units, &mut self.heap, handle, budget);
         // A large observation may drop most of its live set on the last
         // return, failure or cancellation. Avoid rescanning for every small
         // observation, particularly when walking a large shared result.

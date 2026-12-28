@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::Value;
+use crate::Handle;
 use crate::heap::{CollectionId, GeneratorId, Marker, Trace};
 
 /// An ordered sequence of handles. Reading a handle demands no element.
@@ -15,7 +15,7 @@ pub struct List {
 
 #[derive(Clone)]
 enum Items {
-    Stored(Arc<[Value]>),
+    Stored(Arc<[Handle]>),
     Generated(GeneratorId, usize),
     Joined(Arc<Branch>),
 }
@@ -142,7 +142,7 @@ impl std::fmt::Debug for List {
 }
 
 impl List {
-    pub(crate) fn stored(id: CollectionId, values: Arc<[Value]>) -> Self {
+    pub(crate) fn stored(id: CollectionId, values: Arc<[Handle]>) -> Self {
         Self {
             id,
             items: Items::Stored(values),
@@ -172,7 +172,7 @@ impl List {
     }
 
     /// Returns the handle at a zero-based index, if present.
-    pub fn get(&self, mut index: usize) -> Option<Value> {
+    pub fn get(&self, mut index: usize) -> Option<Handle> {
         if index >= self.len() {
             return None;
         }
@@ -195,7 +195,7 @@ impl List {
     }
 
     /// Yields element handles in index order.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = Value> + DoubleEndedIterator {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = Handle> + DoubleEndedIterator {
         (0..self.len()).map(|i| self.get(i).unwrap())
     }
 }

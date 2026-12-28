@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 
-use arcana::{CollectionId, Evaluation, Identity, Value, View};
+use arcana::{CollectionId, Evaluation, Handle, Identity, View};
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::{ACCENT, ERROR, SUCCESS};
@@ -16,8 +16,8 @@ const MAX_CHARS: usize = 96;
 pub(super) fn write(
     out: &mut impl Write,
     eval: &mut Evaluation,
-    message: Option<Value>,
-    details: Option<Value>,
+    message: Option<Handle>,
+    details: Option<Handle>,
 ) -> io::Result<()> {
     let mut preview = Preview {
         eval,
@@ -33,8 +33,8 @@ pub(super) fn write(
     if let Some(details) = details {
         match preview.observe(details) {
             Ok(View::Record(fields)) if !fields.is_empty() => {
-                for (name, value) in fields.iter().take(MAX_MEMBERS) {
-                    rows.push((shorten(name), preview.value(value, 0)));
+                for (name, handle) in fields.iter().take(MAX_MEMBERS) {
+                    rows.push((shorten(name), preview.value(handle, 0)));
                 }
                 if fields.len() > MAX_MEMBERS {
                     rows.push(("…".to_owned(), String::new()));
@@ -84,7 +84,7 @@ struct Preview<'a> {
 }
 
 impl Preview<'_> {
-    fn observe(&mut self, value: Value) -> Result<View, String> {
+    fn observe(&mut self, handle: Handle) -> Result<View, String> {
         if self.nodes == 0 {
             return Err("…".into());
         }
@@ -93,7 +93,7 @@ impl Preview<'_> {
         // an expensive operation solely for display.
         let allowance = self.work.min(1024);
         let mut remaining = allowance;
-        let result = self.eval.observe_with_budget(value, &mut remaining);
+        let result = self.eval.observe_with_budget(handle, &mut remaining);
         self.work -= allowance - remaining;
         match result {
             Ok(Some(view)) => Ok(view),
@@ -102,11 +102,11 @@ impl Preview<'_> {
         }
     }
 
-    fn value(&mut self, value: Value, depth: usize) -> String {
+    fn value(&mut self, handle: Handle, depth: usize) -> String {
         if depth >= MAX_DEPTH {
             return "…".into();
         }
-        match self.observe(value) {
+        match self.observe(handle) {
             Ok(view) => self.render(view, depth),
             Err(note) => note,
         }
@@ -144,19 +144,19 @@ impl Preview<'_> {
     fn members<'a>(
         &mut self,
         id: CollectionId,
-        members: impl Iterator<Item = (Option<&'a str>, Value)>,
+        members: impl Iterator<Item = (Option<&'a str>, Handle)>,
         depth: usize,
     ) -> String {
         if !self.active.insert(id) {
             return "<cycle>".into();
         }
         let mut parts = Vec::new();
-        for (name, value) in members {
+        for (name, handle) in members {
             if parts.len() == MAX_MEMBERS || self.nodes == 0 {
                 parts.push("…".into());
                 break;
             }
-            let text = self.value(value, depth + 1);
+            let text = self.value(handle, depth + 1);
             parts.push(match name {
                 Some(name) => format!("{}: {text}", shorten(name)),
                 None => text,

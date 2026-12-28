@@ -4,7 +4,7 @@
 
 use arcana_computation::{CapturePlan, Local, Operand, Template, Unit};
 
-use super::{Heap, Units, Value};
+use super::{Handle, Heap, Units};
 use crate::heap::{CellId, Env};
 use crate::units::UnitId;
 
@@ -27,7 +27,7 @@ impl<'a> Bindings<'a> {
         heap.project(self.env, self.code.captures(plan))
     }
 
-    pub(super) fn operand(&self, heap: &mut Heap, operand: Operand) -> CellId {
+    pub(super) fn cell(&self, heap: &mut Heap, operand: Operand) -> CellId {
         match operand {
             Operand::Reuse(local) => heap.binding(self.env, local),
             Operand::Delay(template) => {
@@ -37,9 +37,9 @@ impl<'a> Bindings<'a> {
         }
     }
 
-    pub(super) fn delay(&self, heap: &mut Heap, operand: Operand) -> Value {
-        let cell = self.operand(heap, operand);
-        heap.value(cell)
+    pub(super) fn handle(&self, heap: &mut Heap, operand: Operand) -> Handle {
+        let cell = self.cell(heap, operand);
+        heap.handle(cell)
     }
 
     pub(super) fn recursive(

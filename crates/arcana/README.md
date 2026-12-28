@@ -27,8 +27,9 @@ assert_eq!(n.as_i64(), Some(42));
 
 ## Observations
 
-A `Value` is an opaque handle to a computation.
-`observe` returns an owned `View` of one layer.
+A `Handle` identifies a computation in one evaluation.
+Copying it preserves sharing without triggering evaluation.
+`observe` demands its outer value and returns an owned `View` of one layer.
 
 | View | What a consumer can read |
 | --- | --- |
@@ -41,14 +42,14 @@ A `Value` is an opaque handle to a computation.
 
 `View::type_name` gives the lowercase name used by `core.type`.
 `View::kind` gives the spelling used in diagnostics.
-`get`, `iter` and `payload` leave member computations deferred.
+`get`, `iter` and `payload` return handles without demanding the members.
 A missing field or index yields `None` in Rust and an error when selected
 in Arcana source.
 Express calls and composition in the source.
 
 Views and child handles remain usable across observations, including
 failures.
-A handle from another evaluation yields `ForeignValue`.
+A handle from another evaluation yields `ForeignHandle`.
 The route example follows a cycle using Arcanum identities.
 Run it with `cargo run --locked -p arcana --example route`.
 Records and lists can also be recursive.
@@ -127,9 +128,9 @@ Use `format!("{error:#}")` to display long paths in full.
 `Evaluation::statistics` reports interpreter steps, peak stack depth, allocation
 counts, occupied heap slots and collection costs.
 An environment can share nodes with other environments.
-`scope_requests` counts requests for nodes, including hits in the heap's
+`env_node_requests` counts requests for nodes, including hits in the heap's
 sharing tables.
-`scopes_allocated` counts new nodes and can vary with collection policy.
+`env_nodes_allocated` counts new nodes and can vary with collection policy.
 Calling `collect_garbage` explicitly leaves just the objects reachable from
 the unit roots, without evaluating any of them.
 Reclaimed slots can be reused.
@@ -141,7 +142,7 @@ let _ = eval.observe(eval.root())?;
 eval.collect_garbage();
 let stats = eval.statistics();
 assert_eq!(stats.heap.cells, 1);
-assert_eq!(stats.heap.scopes, 0);
+assert_eq!(stats.heap.env_nodes, 0);
 # Ok::<(), arcana::Error>(())
 ```
 

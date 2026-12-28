@@ -9,8 +9,8 @@ use arcana_resolver::Native;
 use arcana_syntax::identifier;
 
 use super::{
-    Call, Control, Data, Error, ErrorKind, Frame, List, Machine, Number, Record, Return, Site,
-    Value,
+    Call, Control, Data, Error, ErrorKind, Frame, Handle, List, Machine, Number, Record, Return,
+    Site,
 };
 use crate::heap::{Generator, Marker, Trace};
 use crate::list::Parts;
@@ -19,8 +19,8 @@ pub(super) enum Step {
     Type,
     Error,
     ListLength,
-    Generate { function: Value },
-    Record { name: Value, has: bool },
+    Generate { function: Handle },
+    Record { name: Handle, has: bool },
     Entries,
     CodePoints,
     ConcatLists,
@@ -29,7 +29,7 @@ pub(super) enum Step {
     FromCodePoints,
     Lookup { record: Record, has: bool },
     Member(Box<Scan>),
-    Name(Box<Scan>, Value),
+    Name(Box<Scan>, Handle),
 }
 
 // A scan only demands the next input once the current one is valid.
@@ -43,7 +43,7 @@ pub(super) struct Scan {
 enum Output {
     Lists(Parts),
     Fields {
-        fields: Vec<(Arc<str>, Value)>,
+        fields: Vec<(Arc<str>, Handle)>,
         names: HashSet<Arc<str>>,
     },
     Strings(String),
@@ -82,7 +82,7 @@ impl Machine<'_> {
         Ok(self.native_demand(site, step, value))
     }
 
-    fn native_demand(&mut self, site: Site, step: Step, value: Value) -> Control {
+    fn native_demand(&mut self, site: Site, step: Step, value: Handle) -> Control {
         self.stack.push(Frame::Native(site, step));
         self.demand_from(site, value, "native argument demanded here")
     }
@@ -167,7 +167,7 @@ impl Machine<'_> {
         &mut self,
         site: Site,
         mut scan: Box<Scan>,
-        value: Value,
+        value: Handle,
         data: Data,
     ) -> Result<Control, Error> {
         let Data::String(name) = data else {

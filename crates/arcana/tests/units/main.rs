@@ -212,7 +212,7 @@ fn the_same_file_loaded_twice_has_independent_identities_and_handles() {
     assert_ne!(a.identity(), b.identity());
     assert_eq!(
         second.observe(a.payload()).unwrap_err().kind(),
-        ErrorKind::ForeignValue
+        ErrorKind::ForeignHandle
     );
 }
 

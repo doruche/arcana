@@ -12,7 +12,7 @@ use arcana_syntax::identifier;
 
 use crate::heap::{CollectionId, Env, Marker, Owner, Trace};
 use crate::units::UnitId;
-use crate::{List, Number, Value};
+use crate::{Handle, List, Number};
 
 #[cfg(test)]
 mod tests;
@@ -119,7 +119,7 @@ struct FieldIndex {
 #[derive(Clone)]
 pub struct Record {
     id: CollectionId,
-    pub(crate) fields: Arc<[(Arc<str>, Value)]>,
+    pub(crate) fields: Arc<[(Arc<str>, Handle)]>,
     index: Option<Arc<FieldIndex>>,
 }
 
@@ -133,7 +133,7 @@ impl fmt::Debug for Record {
 }
 
 impl Record {
-    pub(crate) fn new(id: CollectionId, fields: Arc<[(Arc<str>, Value)]>) -> Self {
+    pub(crate) fn new(id: CollectionId, fields: Arc<[(Arc<str>, Handle)]>) -> Self {
         // Small records, including each {name, value} pair made by
         // record.entries, need no additional allocation.
         const LINEAR_LIMIT: usize = 16;
@@ -158,7 +158,7 @@ impl Record {
 
     /// Looks up a field using the same NFC comparison as an Arcana selector.
     /// Repeated lookups in large records share an index across clones.
-    pub fn get(&self, name: &str) -> Option<Value> {
+    pub fn get(&self, name: &str) -> Option<Handle> {
         const INITIAL_SCANS: usize = 8;
         let key = identifier::normalize(name);
         if let Some(index) = &self.index
@@ -182,21 +182,21 @@ impl Record {
     /// Returns the name and handle at a zero-based position in construction
     /// order. A cursor can visit fields in constant time per step without
     /// borrowing the record across observations.
-    pub fn field_at(&self, index: usize) -> Option<(&str, Value)> {
+    pub fn field_at(&self, index: usize) -> Option<(&str, Handle)> {
         self.fields
             .get(index)
             .map(|(name, value)| (name.as_ref(), *value))
     }
 
     /// Structural comparison has a different order from enumeration.
-    pub(crate) fn sorted_fields(&self) -> Vec<(Arc<str>, Value)> {
+    pub(crate) fn sorted_fields(&self) -> Vec<(Arc<str>, Handle)> {
         let mut fields = self.fields.to_vec();
         fields.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         fields
     }
 
     /// Yields each normalized name with the corresponding handle.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, Value)> + DoubleEndedIterator {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, Handle)> + DoubleEndedIterator {
         self.fields
             .iter()
             .map(|(name, value)| (name.as_ref(), *value))
@@ -221,7 +221,7 @@ impl fmt::Debug for Identity {
 #[derive(Clone, Copy, Debug)]
 pub struct Arcanum {
     pub(crate) identity: Identity,
-    pub(crate) payload: Value,
+    pub(crate) payload: Handle,
 }
 
 impl Arcanum {
@@ -245,7 +245,7 @@ impl Arcanum {
     }
 
     /// Returns a handle without evaluating or recursively deciphering it.
-    pub fn payload(&self) -> Value {
+    pub fn payload(&self) -> Handle {
         self.payload
     }
 }
@@ -272,7 +272,7 @@ impl Trace for Record {
     }
 }
 
-impl Trace for [(Arc<str>, Value)] {
+impl Trace for [(Arc<str>, Handle)] {
     fn trace(&self, marker: &mut Marker) {
         marker.buffer(size_of_val(self));
         for (name, value) in self {

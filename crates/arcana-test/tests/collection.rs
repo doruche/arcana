@@ -27,7 +27,7 @@ fn the_workspace_suite_has_identical_observations_under_every_policy() {
             stats.peak_stack_depth,
             stats.cells_allocated,
             // Collection can evict a shared node between identical requests.
-            stats.scope_requests,
+            stats.env_node_requests,
             stats.generators_allocated,
         );
         if let Some(expected) = &baseline {

@@ -17,7 +17,7 @@ The machine can pause between complete transitions.
 Allocation itself never collects, so temporaries in Rust locals need no
 registration within a transition.
 
-A consumer can copy a `Value` and drop the view that supplied it.
+A consumer can copy a `Handle` and drop the view that supplied it.
 This works without external root registration because of three invariants.
 
 1. The first handle is the permanent entry root.
@@ -76,7 +76,7 @@ Records likewise need only one visit per construction.
 
 ### Environments
 
-An [environment](../src/heap/scope.rs) maps local numbers to cell IDs.
+An [environment](../src/heap/env.rs) maps local numbers to cell IDs.
 The executing code supplies the unit that gives the numbers meaning.
 Maps with the same numeric keys and cell IDs can share storage even across
 units in one evaluation.
@@ -121,7 +121,7 @@ The two indexes supply no roots.
 Before reusing any slots, remove every entry whose node went unmarked.
 A dead branch can have two live children, and a dead leaf can contain
 only live cells.
-The [storage tests](../src/heap/scope/tests.rs) refill the freed slots
+The [storage tests](../src/heap/env/tests.rs) refill the freed slots
 and rebuild both kinds of node.
 
 ### Slot reuse
@@ -156,8 +156,8 @@ Small observations can share one allowance.
 `Evaluation::collect_garbage` runs a full collection between observations.
 Use `Evaluation::statistics` before and after it to distinguish occupied
 slots from reachable objects.
-`scope_requests` counts requests to the two environment indexes.
-Only a miss increments `scopes_allocated` and consumes an object allowance.
+`env_node_requests` counts requests to the two environment indexes.
+Only a miss increments `env_nodes_allocated` and consumes an object allowance.
 A new leaf also consumes the byte allowance for its array.
 Collection can turn a later hit into a miss without changing the
 [observation budget](evaluation.md#control-and-updates).

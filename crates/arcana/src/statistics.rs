@@ -15,10 +15,10 @@ pub struct Statistics {
     /// Requests for environment nodes, including those served by sharing.
     /// Inline bindings, full captures and subtrees kept directly on
     /// extension need no request.
-    pub scope_requests: u64,
+    pub env_node_requests: u64,
     /// Environment nodes allocated, including those placed in reclaimed slots.
     /// Collection can change which requests find an existing node.
-    pub scopes_allocated: u64,
+    pub env_nodes_allocated: u64,
     /// List generators allocated, independently of their logical lengths.
     pub generators_allocated: u64,
     /// Occupied slots including unreachable objects awaiting collection.
@@ -40,7 +40,7 @@ pub struct HeapSize {
     /// Suspended computations, completed results and pending updates.
     pub cells: usize,
     /// Nodes of shared lexical environments.
-    pub scopes: usize,
+    pub env_nodes: usize,
     /// Deferred list descriptors.
     pub generators: usize,
 }
@@ -48,6 +48,6 @@ pub struct HeapSize {
 impl HeapSize {
     /// Count occupied objects, excluding unused slots and Rust-owned buffers.
     pub fn total(self) -> usize {
-        self.cells + self.scopes + self.generators
+        self.cells + self.env_nodes + self.generators
     }
 }

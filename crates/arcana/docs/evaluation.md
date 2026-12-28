@@ -18,7 +18,7 @@ See the [language rules](../../../reference/dynamic-semantics.md).
 | `CellId` | A computation slot in this heap |
 | `Env` | An immutable map from locals to cell IDs |
 | `Task` | The work a suspended cell must be able to start or retry |
-| `Value` | A handle identifying an evaluation and a cell or generated element |
+| `Handle` | An evaluation and a cell or generated element in it |
 | `Data` | A result whose outer kind has been established |
 | `View` | The part of that result available to a consumer |
 | `Identity` | The fresh name carried by one Arcanum construction |
@@ -287,8 +287,8 @@ Dropping a table releases its entries without recursively following lexical
 or member links.
 Errors can outlive the table and share tails of the same path.
 Dropping a path releases its unshared prefix iteratively.
-The [collector](collection.md) reclaims cells, scopes and generators that
-are unreachable from the unit roots and the current observation.
+The [collector](collection.md) reclaims cells, environment nodes and generators
+unreachable from the unit roots and the current observation.
 Compiled units and the results of file lookups persist for the evaluation.
 An external view can keep its own primitive data and member handles alive.
 Its handles require the original evaluation to make further observations.

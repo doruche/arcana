@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use arcana::{Arcanum, ErrorKind, Evaluation, Value, View, evaluate};
+use arcana::{Arcanum, ErrorKind, Evaluation, Handle, View, evaluate};
 
 fn root(source: &str) -> (Evaluation, View) {
     let mut eval = evaluate(source).unwrap();
@@ -10,8 +10,8 @@ fn root(source: &str) -> (Evaluation, View) {
     (eval, view)
 }
 
-fn arcanum(eval: &mut Evaluation, value: Value) -> Arcanum {
-    let View::Arcanum(token) = eval.observe(value).unwrap() else {
+fn arcanum(eval: &mut Evaluation, handle: Handle) -> Arcanum {
+    let View::Arcanum(token) = eval.observe(handle).unwrap() else {
         panic!("expected an Arcanum")
     };
     token
@@ -201,19 +201,19 @@ fn each_call_checks_its_own_arity_before_demanding_arguments() {
 }
 
 #[test]
-fn values_remain_bound_to_their_original_evaluation() {
+fn handles_remain_bound_to_their_original_evaluation() {
     let (original, View::List(list)) = root("[true]") else {
         panic!()
     };
     let mut other = evaluate("[false]").unwrap();
     let error = other.observe(original.root()).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::ForeignValue);
+    assert_eq!(error.kind(), ErrorKind::ForeignHandle);
     drop(original);
     let View::List(own) = other.observe(other.root()).unwrap() else {
         panic!()
     };
     let error = other.observe(list.get(0).unwrap()).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::ForeignValue);
+    assert_eq!(error.kind(), ErrorKind::ForeignHandle);
     assert!(matches!(
         other.observe(own.get(0).unwrap()),
         Ok(View::Boolean(false))
@@ -272,6 +272,6 @@ fn origins_preserve_the_deferred_expression_even_after_a_failed_observation() {
     let other = evaluate("false").unwrap();
     assert_eq!(
         other.origin(value).unwrap_err().kind(),
-        ErrorKind::ForeignValue
+        ErrorKind::ForeignHandle
     );
 }

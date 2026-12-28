@@ -6,7 +6,7 @@ use std::fmt::Write;
 use std::sync::Arc;
 
 use super::{
-    Control, Data, Demand, Error, ErrorKind, Frame, List, Machine, Record, Return, Site, Value,
+    Control, Data, Demand, Error, ErrorKind, Frame, Handle, List, Machine, Record, Return, Site,
 };
 use crate::heap::{CollectionId, Marker, Trace};
 use crate::units::Units;
@@ -15,7 +15,7 @@ use crate::units::Units;
 // very large length while a difference at its first element suffices.
 enum Members {
     Lists(List, List),
-    Records(Vec<(Arc<str>, Value)>, Vec<(Arc<str>, Value)>),
+    Records(Vec<(Arc<str>, Handle)>, Vec<(Arc<str>, Handle)>),
 }
 
 struct Cursor {
@@ -24,7 +24,7 @@ struct Cursor {
 }
 
 impl Cursor {
-    fn advance(&mut self) -> Option<(Value, Value)> {
+    fn advance(&mut self) -> Option<(Handle, Handle)> {
         let i = self.next;
         let pair = match &self.members {
             Members::Lists(a, b) => (a.get(i)?, b.get(i)?),
@@ -52,7 +52,7 @@ impl Comparison {
         })
     }
 
-    fn next(&mut self) -> Option<(Value, Value)> {
+    fn next(&mut self) -> Option<(Handle, Handle)> {
         while let Some(parent) = self.path.last_mut() {
             if let Some(pair) = parent.advance() {
                 return Some(pair);

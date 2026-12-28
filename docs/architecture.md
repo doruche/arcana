@@ -168,6 +168,8 @@ retains the caller's environment and unit.
 
 Arcana source composes computations and invokes functions.
 The consumer chooses which existing handles to observe.
+An `arcana::Handle` identifies one computation in one evaluation.
+Observing it returns a `View` of the outer value or reports a failure.
 Each observation runs an [interpreter](../crates/arcana/docs/evaluation.md)
 over Computation IR with an empty control stack.
 The evaluation shares a heap across observations.

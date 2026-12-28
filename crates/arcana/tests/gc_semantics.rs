@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::fs;
 
 use arcana::CollectionPolicy::{Disabled, Stress};
-use arcana::{Arcanum, CollectionPolicy, ErrorKind, Evaluation, Value, View, evaluate_with, load};
+use arcana::{Arcanum, CollectionPolicy, ErrorKind, Evaluation, Handle, View, evaluate_with, load};
 use arcana_project::Projects;
 use tempfile::tempdir;
 
@@ -15,16 +15,16 @@ fn entry(source: &str, policy: CollectionPolicy) -> Evaluation {
     eval
 }
 
-fn members<const N: usize>(eval: &mut Evaluation, value: Value) -> [Value; N] {
-    let View::List(list) = eval.observe(value).unwrap() else {
+fn members<const N: usize>(eval: &mut Evaluation, handle: Handle) -> [Handle; N] {
+    let View::List(list) = eval.observe(handle).unwrap() else {
         panic!("expected a list")
     };
     assert_eq!(list.len(), N);
     std::array::from_fn(|i| list.get(i).unwrap())
 }
 
-fn token(eval: &mut Evaluation, value: Value) -> Arcanum {
-    let View::Arcanum(token) = eval.observe(value).unwrap() else {
+fn token(eval: &mut Evaluation, handle: Handle) -> Arcanum {
+    let View::Arcanum(token) = eval.observe(handle).unwrap() else {
         panic!("expected an Arcanum")
     };
     token

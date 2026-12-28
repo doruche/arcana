@@ -20,7 +20,7 @@ fn snapshots_do_not_demand_values_and_count_work_across_observations() {
     );
     let after = eval.statistics();
     assert_eq!(after.steps - before.steps, 500);
-    assert!(after.scopes_allocated > before.scopes_allocated);
+    assert!(after.env_nodes_allocated > before.env_nodes_allocated);
     assert!(after.cells_allocated > before.cells_allocated);
     assert_eq!(after.generators_allocated, 0);
     assert!(matches!(

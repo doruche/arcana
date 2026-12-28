@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use super::table::Marks;
 use super::{
-    Cell, CellId, Env, Generated, Generator, GeneratorId, Heap, Location, State, Task, Update,
-    Value,
+    Cell, CellId, Env, Generated, Generator, GeneratorId, Handle, Heap, Location, State, Task,
+    Update,
 };
 use crate::statistics::HeapSize;
 
@@ -67,13 +67,13 @@ pub(crate) trait Trace {
 
 enum Work {
     Cell(usize),
-    Scope(usize),
+    EnvNode(usize),
     Generator(usize),
 }
 
 pub(crate) struct Marker {
     cells: Marks,
-    scopes: Marks,
+    env_nodes: Marks,
     generators: Marks,
     pending: Vec<Work>,
     scans: usize,
@@ -85,7 +85,7 @@ impl Marker {
     fn new(heap: &Heap) -> Self {
         Self {
             cells: heap.cells.marks(),
-            scopes: heap.scopes.marks(),
+            env_nodes: heap.environments.marks(),
             generators: heap.generators.marks(),
             pending: Vec::new(),
             scans: 0,
@@ -98,7 +98,7 @@ impl Marker {
         self.scans += 1;
         let fresh = match work {
             Work::Cell(i) => self.cells.insert(i),
-            Work::Scope(i) => self.scopes.insert(i),
+            Work::EnvNode(i) => self.env_nodes.insert(i),
             Work::Generator(i) => self.generators.insert(i),
         };
         if fresh {
@@ -140,7 +140,7 @@ impl Marker {
     }
 
     fn sweep(self, heap: &mut Heap) {
-        heap.scopes.sweep(self.scopes);
+        heap.environments.sweep(self.env_nodes);
         heap.cells.sweep(self.cells);
         heap.generators.sweep(self.generators);
         // Charging only for surviving slots can cause quadratic retracing
@@ -153,7 +153,7 @@ impl Marker {
         while let Some(work) = self.pending.pop() {
             match work {
                 Work::Cell(i) => heap.cells[i].trace(self),
-                Work::Scope(i) => heap.scopes.trace(i, self),
+                Work::EnvNode(i) => heap.environments.trace(i, self),
                 Work::Generator(i) => heap.generators[i].trace(self),
             }
         }
@@ -164,7 +164,7 @@ impl Heap {
     fn size(&self) -> HeapSize {
         HeapSize {
             cells: self.cells.occupied(),
-            scopes: self.scopes.occupied(),
+            env_nodes: self.environments.occupied(),
             generators: self.generators.occupied(),
         }
     }
@@ -223,7 +223,7 @@ impl Trace for CellId {
     }
 }
 
-impl Trace for Value {
+impl Trace for Handle {
     fn trace(&self, marker: &mut Marker) {
         match self.location {
             Location::Cell(id) => id.trace(marker),
@@ -243,7 +243,7 @@ impl Trace for Env {
         match self {
             Self::Empty => {},
             Self::One(_, value) => value.trace(marker),
-            Self::Scope(i) => marker.mark(Work::Scope(*i)),
+            Self::Node(i) => marker.mark(Work::EnvNode(*i)),
         }
     }
 }

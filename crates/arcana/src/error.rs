@@ -45,7 +45,7 @@ pub enum ErrorKind {
     /// A program explicitly reported an error through `core.error`.
     ExplicitError,
     /// A handle came from a different evaluation.
-    ForeignValue,
+    ForeignHandle,
 }
 
 /// A retained failure. Several deferred computations can share one cause.
@@ -124,7 +124,7 @@ enum Failure {
         text: Option<SourceText>,
         diagnostics: Vec<Diagnostic>,
     },
-    ForeignValue,
+    ForeignHandle,
 }
 
 impl Error {
@@ -196,8 +196,8 @@ impl Error {
         })
     }
 
-    pub(crate) fn foreign_value() -> Self {
-        Self::new(Failure::ForeignValue)
+    pub(crate) fn foreign_handle() -> Self {
+        Self::new(Failure::ForeignHandle)
     }
 
     /// Returns the category of the original failure, including on a repeated demand.
@@ -205,7 +205,7 @@ impl Error {
         match &*self.cause {
             Failure::Io { .. } => ErrorKind::Io,
             Failure::Source { kind, .. } => *kind,
-            Failure::ForeignValue => ErrorKind::ForeignValue,
+            Failure::ForeignHandle => ErrorKind::ForeignHandle,
         }
     }
 
@@ -214,7 +214,7 @@ impl Error {
         match &*self.cause {
             Failure::Io { path, .. } => Some(path),
             Failure::Source { path, .. } => path.as_deref(),
-            Failure::ForeignValue => None,
+            Failure::ForeignHandle => None,
         }
     }
 
@@ -256,7 +256,7 @@ impl fmt::Debug for Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &*self.cause {
-            Failure::ForeignValue => f.write_str("value belongs to another evaluation"),
+            Failure::ForeignHandle => f.write_str("handle belongs to another evaluation"),
             Failure::Io { path, error } => write!(f, "{}: {error}", path.display()),
             Failure::Source {
                 path,

@@ -21,29 +21,29 @@ pub(crate) enum Env {
     #[default]
     Empty,
     One(Local, CellId),
-    Scope(usize),
+    Node(usize),
 }
 
-struct Scope {
+struct Node {
     count: usize,
     last: Local,
-    kind: Node,
+    kind: NodeKind,
 }
 
-enum Node {
+enum NodeKind {
     Leaf(Arc<[Binding]>),
     Branch { left: Env, pivot: Local, right: Env },
 }
 
 // The keys contain only local numbers and heap handles. The code using
 // an environment supplies its unit. Neither code nor results are interned.
-pub(super) struct Scopes {
-    nodes: Table<Scope>,
+pub(super) struct Environments {
+    nodes: Table<Node>,
     leaves: HashMap<Arc<[Binding]>, usize>,
     branches: HashMap<(Env, Env), usize>,
 }
 
-impl Scopes {
+impl Environments {
     pub(super) fn new() -> Self {
         Self {
             nodes: Table::new(),
@@ -77,15 +77,15 @@ impl Heap {
     // Looking up a cell never demands it. A recursive group can therefore
     // project the handles it has reserved before filling in their tasks.
     pub fn binding(&self, mut env: Env, local: Local) -> CellId {
-        while let Env::Scope(index) = env {
-            match &self.scopes.nodes[index].kind {
-                Node::Leaf(entries) => {
+        while let Env::Node(index) = env {
+            match &self.environments.nodes[index].kind {
+                NodeKind::Leaf(entries) => {
                     let i = entries
                         .binary_search_by_key(&local, |&(name, _)| name)
                         .expect("declared local");
                     return entries[i].1;
                 },
-                Node::Branch { left, pivot, right } => {
+                NodeKind::Branch { left, pivot, right } => {
                     env = if local <= *pivot { *left } else { *right };
                 },
             }
@@ -102,7 +102,7 @@ impl Heap {
         match env {
             Env::Empty => 0,
             Env::One(..) => 1,
-            Env::Scope(index) => self.scopes.nodes[index].count,
+            Env::Node(index) => self.environments.nodes[index].count,
         }
     }
 
@@ -110,7 +110,7 @@ impl Heap {
         match env {
             Env::Empty => unreachable!("a branch has two nonempty children"),
             Env::One(local, _) => local,
-            Env::Scope(index) => self.scopes.nodes[index].last,
+            Env::Node(index) => self.environments.nodes[index].last,
         }
     }
 
@@ -163,10 +163,10 @@ impl Heap {
         let split = 1usize << (total - 1).ilog2();
         if old > split {
             // The parent already has this split. Keep its left subtree.
-            let Env::Scope(index) = parent else {
+            let Env::Node(index) = parent else {
                 unreachable!("a wide map has a root slot")
             };
-            let Node::Branch { left, right, .. } = self.scopes.nodes[index].kind else {
+            let NodeKind::Branch { left, right, .. } = self.environments.nodes[index].kind else {
                 unreachable!("the existing split lies inside the parent")
             };
             let right = self.append(right, extra);
@@ -178,18 +178,18 @@ impl Heap {
         self.branch(left, right)
     }
 
-    fn allocate_scope(&mut self, scope: Scope) -> usize {
+    fn allocate_node(&mut self, node: Node) -> usize {
         self.remaining.object();
-        self.statistics.scopes_allocated += 1;
-        self.scopes.nodes.insert(scope)
+        self.statistics.env_nodes_allocated += 1;
+        self.environments.nodes.insert(node)
     }
 
     fn append_leaf(&mut self, parent: Env, extra: &[Binding]) -> Env {
         let prefix: &[Binding] = match parent {
             Env::Empty => return self.leaf(extra),
             Env::One(name, cell) => &[(name, cell)],
-            Env::Scope(index) => {
-                let Node::Leaf(entries) = &self.scopes.nodes[index].kind else {
+            Env::Node(index) => {
+                let NodeKind::Leaf(entries) = &self.environments.nodes[index].kind else {
                     unreachable!("a small map fits in one leaf")
                 };
                 entries
@@ -202,51 +202,51 @@ impl Heap {
         if let &[(name, cell)] = entries {
             return Env::One(name, cell);
         }
-        self.statistics.scope_requests += 1;
-        if let Some(&index) = self.scopes.leaves.get(entries) {
-            return Env::Scope(index);
+        self.statistics.env_node_requests += 1;
+        if let Some(&index) = self.environments.leaves.get(entries) {
+            return Env::Node(index);
         }
         self.remaining.buffer(size_of_val(entries));
         let bindings: Arc<[Binding]> = entries.into();
-        let index = self.allocate_scope(Scope {
+        let index = self.allocate_node(Node {
             count: entries.len(),
             last: entries.last().unwrap().0,
-            kind: Node::Leaf(bindings.clone()),
+            kind: NodeKind::Leaf(bindings.clone()),
         });
-        self.scopes.leaves.insert(bindings, index);
-        Env::Scope(index)
+        self.environments.leaves.insert(bindings, index);
+        Env::Node(index)
     }
 
     fn branch(&mut self, left: Env, right: Env) -> Env {
-        self.statistics.scope_requests += 1;
-        if let Some(&index) = self.scopes.branches.get(&(left, right)) {
-            return Env::Scope(index);
+        self.statistics.env_node_requests += 1;
+        if let Some(&index) = self.environments.branches.get(&(left, right)) {
+            return Env::Node(index);
         }
-        let index = self.allocate_scope(Scope {
+        let index = self.allocate_node(Node {
             count: self.count(left) + self.count(right),
             last: self.last(right),
-            kind: Node::Branch {
+            kind: NodeKind::Branch {
                 left,
                 pivot: self.last(left),
                 right,
             },
         });
-        self.scopes.branches.insert((left, right), index);
-        Env::Scope(index)
+        self.environments.branches.insert((left, right), index);
+        Env::Node(index)
     }
 }
 
-impl Trace for Scope {
+impl Trace for Node {
     fn trace(&self, marker: &mut Marker) {
         match &self.kind {
-            Node::Leaf(entries) => {
+            NodeKind::Leaf(entries) => {
                 // Each shared array belongs to exactly one marked slot.
                 marker.buffer(size_of_val(entries.as_ref()));
                 for (_, cell) in entries.iter() {
                     cell.trace(marker);
                 }
             },
-            Node::Branch { left, right, .. } => {
+            NodeKind::Branch { left, right, .. } => {
                 left.trace(marker);
                 right.trace(marker);
             },

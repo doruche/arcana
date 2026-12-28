@@ -2,13 +2,13 @@
 //! All recursion goes through table indices, including during destruction.
 
 mod collect;
-mod scope;
+mod env;
 mod table;
 
 pub use collect::CollectionPolicy;
 pub(crate) use collect::{Marker, Trace};
-pub(crate) use scope::Env;
-use scope::Scopes;
+pub(crate) use env::Env;
+use env::Environments;
 use table::Table;
 
 use std::collections::HashMap;
@@ -27,14 +27,14 @@ use crate::{Arcanum, Error, Identity, List, Number, Record, Statistics};
 pub(crate) struct Owner(u64);
 
 /// Lexical bindings always point to cells. A generator index can be
-/// selected and demanded but cannot enter a scope directly.
+/// selected and demanded but cannot enter an environment directly.
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub(crate) struct CellId(usize);
 
 /// An opaque handle to a computation in one [`crate::Evaluation`].
 /// Copying it preserves sharing. Handles have no language equality.
 #[derive(Clone, Copy)]
-pub struct Value {
+pub struct Handle {
     owner: Owner,
     location: Location,
 }
@@ -54,17 +54,17 @@ pub(crate) struct GeneratorId {
 }
 
 impl GeneratorId {
-    pub fn element(self, index: usize) -> Value {
-        Value {
+    pub fn element(self, index: usize) -> Handle {
+        Handle {
             owner: self.owner,
             location: Location::Element(self.slot, index),
         }
     }
 }
 
-impl fmt::Debug for Value {
+impl fmt::Debug for Handle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Value").finish_non_exhaustive()
+        f.debug_struct("Handle").finish_non_exhaustive()
     }
 }
 
@@ -94,7 +94,7 @@ struct Cell {
 /// Enough information to produce a list element at any index. Inspecting
 /// a list shape alone never builds entry records or rational numbers.
 pub(crate) enum Generator {
-    Calls { len: usize, function: Value },
+    Calls { len: usize, function: Handle },
     Entries(Record),
     CodePoints(Box<[char]>),
 }
@@ -110,7 +110,7 @@ struct Generated {
 #[derive(Clone, Copy)]
 pub(crate) enum Task {
     Expression(CodeId, Env),
-    Generate(Value, usize),
+    Generate(Handle, usize),
 }
 
 enum State {
@@ -138,8 +138,8 @@ pub(crate) struct Heap {
     owner: Owner,
     cells: Table<Cell>,
     generators: Table<Generated>,
-    scopes: Scopes,
-    roots: HashMap<UnitId, Value>,
+    environments: Environments,
+    roots: HashMap<UnitId, Handle>,
     next_identity: u64,
     next_collection: u64,
 }
@@ -158,18 +158,18 @@ impl Heap {
             remaining: collect::Allowance::new(0, 0),
             cells: Table::new(),
             generators: Table::new(),
-            scopes: Scopes::new(),
+            environments: Environments::new(),
             roots: HashMap::new(),
             next_identity: 0,
             next_collection: 0,
         }
     }
 
-    pub fn owns(&self, value: Value) -> bool {
-        value.owner == self.owner
+    pub fn owns(&self, handle: Handle) -> bool {
+        handle.owner == self.owner
     }
 
-    pub fn arcanum(&mut self, payload: Value) -> Arcanum {
+    pub fn arcanum(&mut self, payload: Handle) -> Arcanum {
         let identity = Identity {
             owner: self.owner,
             serial: self.next_identity,
@@ -195,12 +195,12 @@ impl Heap {
 
     // Account for new backing stores where they enter the heap. Returning
     // a shared result or reading an IR string never pays for another copy.
-    pub fn record(&mut self, fields: Arc<[(Arc<str>, Value)]>) -> Record {
+    pub fn record(&mut self, fields: Arc<[(Arc<str>, Handle)]>) -> Record {
         self.remaining.buffer(size_of_val(fields.as_ref()));
         Record::new(self.collection_id(), fields)
     }
 
-    pub fn list(&mut self, items: Arc<[Value]>) -> List {
+    pub fn list(&mut self, items: Arc<[Handle]>) -> List {
         self.remaining.buffer(size_of_val(items.as_ref()));
         List::stored(self.collection_id(), items)
     }
@@ -223,8 +223,8 @@ impl Heap {
         CellId(self.cells.insert(Cell { site, state }))
     }
 
-    pub fn value(&self, cell: CellId) -> Value {
-        Value {
+    pub fn handle(&self, cell: CellId) -> Handle {
+        Handle {
             owner: self.owner,
             location: Location::Cell(cell),
         }
@@ -287,7 +287,7 @@ impl Heap {
             Generator::Entries(record) => {
                 let (key, value) = record.fields[index].clone();
                 let cell = self.ready(site, Data::String(key));
-                let name = self.value(cell);
+                let name = self.handle(cell);
                 let fields = Arc::from([("name".into(), name), ("value".into(), value)]);
                 State::Ready(Ok(Data::Record(self.record(fields))))
             },
@@ -299,19 +299,19 @@ impl Heap {
         position
     }
 
-    pub fn site(&self, value: Value) -> Site {
-        debug_assert!(self.owns(value));
-        match value.location {
+    pub fn site(&self, handle: Handle) -> Site {
+        debug_assert!(self.owns(handle));
+        match handle.location {
             Location::Cell(id) => self.cells[id.0].site,
             Location::Element(id, _) => self.generators[id.get() - 1].site,
         }
     }
 
-    pub fn demand(&mut self, value: Value) -> Demand {
-        debug_assert!(self.owns(value));
+    pub fn demand(&mut self, handle: Handle) -> Demand {
+        debug_assert!(self.owns(handle));
         // A generated handle reserves no cell until first demand. From
         // then on both kinds of computation share one update protocol.
-        let position = match value.location {
+        let position = match handle.location {
             Location::Cell(i) => i,
             Location::Element(id, index) => self.element(id, index),
         };
@@ -356,13 +356,13 @@ impl Heap {
 
     /// Register a unit's root before its first demand. A back edge can
     /// reach the same computation while its first demand is in progress.
-    pub fn root(&mut self, unit: UnitId, template: Template) -> Value {
+    pub fn root(&mut self, unit: UnitId, template: Template) -> Handle {
         if let Some(&root) = self.roots.get(&unit) {
             return root;
         }
         debug_assert!(template.captures.is_empty());
         let cell = self.suspend(unit, template, Env::Empty);
-        let root = self.value(cell);
+        let root = self.handle(cell);
         self.roots.insert(unit, root);
         root
     }

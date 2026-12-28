@@ -249,11 +249,11 @@ fn generated_cells_have_origins_independent_updates_and_stable_aliases() {
     for handle in xs.iter() {
         assert_eq!(
             other.origin(handle).unwrap_err().kind(),
-            ErrorKind::ForeignValue
+            ErrorKind::ForeignHandle
         );
         assert_eq!(
             other.observe(handle).unwrap_err().kind(),
-            ErrorKind::ForeignValue
+            ErrorKind::ForeignHandle
         );
     }
 }
