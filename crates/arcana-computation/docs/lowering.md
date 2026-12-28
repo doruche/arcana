@@ -110,9 +110,15 @@ Each projection covers a contiguous interval of this traversal.
 The analysis overwrites every plan before publishing a unit, including
 the empty plan at the root.
 It counts reads in every emitted definition, even one the body never uses.
-For instance, `|| (42 where { dead = xs })` captures `xs`, while
-`|| (if true then 42 else xs)` has no captures after branch selection.
-One such binding can keep an entire list reachable.
+
+```arcana
+|xs| [|| (42 where { dead = xs }), || (if true then 42 else xs)]
+```
+
+The first inner function captures `xs` for the definition of `dead`.
+That one binding can keep an entire list reachable.
+The second has no captures because branch selection removes its only
+read of `xs`.
 
 The analysis sums the plan lengths for each action and argument list.
 For `|f, x| f([x], [x])`, the `Eval` saves `x` once while waiting for `f`.

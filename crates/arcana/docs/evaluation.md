@@ -167,9 +167,10 @@ The frame then demands the selected element directly.
 
 [Lowering](../../arcana-computation/docs/lowering.md#demands-and-continuations)
 specifies how each operator uses its first input.
-The machine checks the value before saving it in a frame.
-An arithmetic frame can therefore hold a number directly, just as an
-index frame holds a list.
+For arithmetic and indexing, the machine checks the first value before
+saving it, so the frame holds a number or a list respectively.
+An equality comparison can save any outer value while waiting for the
+right operand.
 
 Each cell retains its original site throughout the following transitions.
 

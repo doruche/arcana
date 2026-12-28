@@ -2,7 +2,7 @@
 
 The [CLI](../crates/arcana-cli/README.md#checking-and-inspecting-a-source-unit)
 and [Rust library](../crates/arcana/README.md) share a frontend.
-Each run checks one complete source unit.
+The frontend processes one source unit at a time.
 The library keeps the compiled unit and returns an `Evaluation` with a
 handle to its deferred root.
 Only observation starts evaluation.
@@ -52,9 +52,9 @@ Following a binding back to its definition can form a cycle, as in
 
 [Lowering](../crates/arcana-computation/docs/lowering.md) decides when to
 demand a value, forward a handle or delay a computation.
-Recording these decisions in Computation IR lets the evaluator, the CLI
-and the [work budget](../crates/arcana/src/machine/budget.rs) agree on
-which operands need new cells.
+The evaluator and the CLI read the same operand decisions from Computation IR.
+The [work budget](../crates/arcana/src/machine/budget.rs) uses operand
+counts and capture totals derived from that code.
 Capture plans describe the free locals of the emitted code.
 The [heap](../crates/arcana/docs/collection.md#environments) maps these
 locals to cells for each execution and shares storage across environments.
