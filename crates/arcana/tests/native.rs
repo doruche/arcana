@@ -33,6 +33,37 @@ fn check(source: &str) {
 }
 
 #[test]
+fn views_agree_with_native_type_names_and_diagnostic_labels() {
+    for (expression, label) in [
+        ("null", "null"),
+        ("true", "Boolean"),
+        ("1", "number"),
+        (r#""x""#, "string"),
+        ("{ a: 1/0 }", "record"),
+        ("[1/0]", "list"),
+        ("|| 1/0", "function"),
+        ("<rt/type>", "function"),
+        ("arcanum (1/0)", "Arcanum"),
+    ] {
+        let invalid = if label == "number" { "not x" } else { "-x" };
+        let mut eval = entry(&format!(
+            "[x, <rt/type>(x), {invalid}] where {{ x = {expression} }}"
+        ));
+        let View::List(items) = eval.observe(eval.root()).unwrap() else {
+            panic!("{expression}")
+        };
+        let mut read = |i| eval.observe(items.get(i).unwrap());
+        let view = read(0).unwrap();
+        assert_eq!(view.kind(), label);
+        assert_eq!(view.type_name(), label.to_ascii_lowercase());
+        assert!(matches!(read(1), Ok(View::String(s)) if &*s == view.type_name()));
+        let error = read(2).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::TypeMismatch);
+        assert!(error.diagnostics()[0].message.ends_with(label), "{error}");
+    }
+}
+
+#[test]
 fn native_functions_have_the_same_public_kind_and_call_rules_as_closures() {
     let mut eval = entry(
         r#"[
@@ -290,6 +321,21 @@ fn huge_shapes_need_only_the_selected_elements_including_during_equality() {
     assert_eq!(
         eval.observe(root.get(2).unwrap()).unwrap_err().kind(),
         ErrorKind::InvalidArgument
+    );
+}
+
+#[test]
+fn comparing_a_generated_list_with_itself_still_reaches_the_last_failure() {
+    let mut eval = entry(
+        "xs == xs where {
+            xs = <rt/list/generate>(256, |i| if i == 255 then 1 / 0 else i),
+        }",
+    );
+    let error = eval.observe(eval.root()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::DivisionByZero);
+    assert_eq!(
+        error.context().next().unwrap().note().message,
+        "while comparing [255]"
     );
 }
 

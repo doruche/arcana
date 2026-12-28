@@ -261,7 +261,7 @@ impl Machine<'_> {
                 let Data::Record(fields) = data else {
                     return Err(self.mismatch(site, "record", &data));
                 };
-                self.select(site, fields, &name)?
+                self.select(site, fields.get_normalized(&name), &name)?
             },
             Continuation::Index(index) => {
                 let Data::List(list) = data else {
@@ -355,7 +355,7 @@ impl Machine<'_> {
         self.units.error(
             site,
             ErrorKind::TypeMismatch,
-            format!("expected {expected}, found {}", actual.kind()),
+            format!("expected {expected}, found {}", actual.kind().label()),
         )
     }
 
@@ -366,8 +366,8 @@ impl Machine<'_> {
         }
     }
 
-    fn select(&mut self, site: Site, fields: Record, name: &str) -> Result<Control, Error> {
-        let field = fields.get(name).ok_or_else(|| {
+    fn select(&mut self, site: Site, field: Option<Handle>, name: &str) -> Result<Control, Error> {
+        let field = field.ok_or_else(|| {
             self.units.error(
                 site,
                 ErrorKind::MissingField,

@@ -89,7 +89,7 @@ impl Machine<'_> {
 
     pub(super) fn native(&mut self, site: Site, step: Step, data: Data) -> Result<Control, Error> {
         let result = match step {
-            Step::Type => Data::String(data.view().type_name().into()),
+            Step::Type => Data::String(data.kind().type_name().into()),
             Step::Error => {
                 let Data::String(message) = data else {
                     return Err(self.mismatch(site, "error message string", &data));
@@ -152,10 +152,11 @@ impl Machine<'_> {
                 let Data::String(name) = data else {
                     return Err(self.mismatch(site, "field name string", &data));
                 };
+                let field = record.get(&name);
                 if has {
-                    return Ok(Return(Data::Boolean(record.get(&name).is_some())));
+                    return Ok(Return(Data::Boolean(field.is_some())));
                 }
-                return self.select(site, record, &name);
+                return self.select(site, field, &name);
             },
             Step::Member(scan) => return self.member(site, scan, data),
             Step::Name(scan, value) => return self.name(site, scan, value, data),
@@ -232,7 +233,7 @@ impl Machine<'_> {
             ErrorKind::TypeMismatch,
             format!(
                 "expected {expected} at index {index}, found {}",
-                actual.kind()
+                actual.kind().label()
             ),
         )
     }
@@ -256,7 +257,7 @@ impl Machine<'_> {
                     return Err(self.member_mismatch(site, scan.index, "record entry", &data));
                 };
                 let field = |name| {
-                    entry.get(name).ok_or_else(|| {
+                    entry.get_normalized(name).ok_or_else(|| {
                         self.units.error(
                             site,
                             ErrorKind::MissingField,

@@ -79,7 +79,27 @@ impl Comparison {
         units.context(error, self.site, note)
     }
 
+    // Even (x, x) must be expanded once, since a member can fail.
+    // Track the returned collections, including the initial pair.
+    // A different computation can return the very same collection.
+    fn lists(&mut self, left: List, right: List) -> bool {
+        if !self.expanded.insert((left.id(), right.id())) {
+            return true;
+        }
+        if left.len() != right.len() {
+            return false;
+        }
+        self.path.push(Cursor {
+            members: Members::Lists(left, right),
+            next: 0,
+        });
+        true
+    }
+
     fn records(&mut self, left: &Record, right: &Record) -> bool {
+        if !self.expanded.insert((left.id(), right.id())) {
+            return true;
+        }
         if left.len() != right.len() {
             return false;
         }
@@ -105,40 +125,31 @@ impl Machine<'_> {
         left: Data,
         right: Data,
     ) -> Result<Control, Error> {
-        let equal = match (&left, &right) {
-            (Data::Null, Data::Null) => true,
-            (Data::Boolean(a), Data::Boolean(b)) => a == b,
-            (Data::Number(a), Data::Number(b)) => a == b,
-            (Data::String(a), Data::String(b)) => a == b,
-            (Data::Arcanum(a), Data::Arcanum(b)) => a.identity() == b.identity(),
-            // Even (x, x) must be expanded once, since a member can fail.
-            // Track the returned collections, including the initial pair.
-            // A different computation can return the very same collection.
-            (Data::Record(a), Data::Record(b)) => {
-                !comparison.expanded.insert((a.id(), b.id())) || comparison.records(a, b)
+        let equal = match left {
+            Data::Null => matches!(right, Data::Null),
+            Data::Boolean(a) => matches!(right, Data::Boolean(b) if a == b),
+            Data::Number(a) => matches!(right, Data::Number(b) if a == b),
+            Data::String(a) => matches!(right, Data::String(b) if a == b),
+            Data::Arcanum(a) => matches!(right, Data::Arcanum(b) if a.identity() == b.identity()),
+            Data::Record(a) => match right {
+                Data::Record(b) => comparison.records(&a, &b),
+                _ => false,
             },
-            (Data::List(a), Data::List(b)) => {
-                if !comparison.expanded.insert((a.id(), b.id())) {
-                    true
-                } else if a.len() == b.len() {
-                    comparison.path.push(Cursor {
-                        members: Members::Lists(a.clone(), b.clone()),
-                        next: 0,
-                    });
-                    true
-                } else {
-                    false
+            Data::List(a) => match right {
+                Data::List(b) => comparison.lists(a, b),
+                _ => false,
+            },
+            Data::Function(_) => {
+                if matches!(right, Data::Function(_)) {
+                    let error = self.units.error(
+                        comparison.site,
+                        ErrorKind::FunctionComparison,
+                        "cannot compare functions",
+                    );
+                    return Err(comparison.context(self.units, error));
                 }
+                false
             },
-            (Data::Function(_), Data::Function(_)) => {
-                let error = self.units.error(
-                    comparison.site,
-                    ErrorKind::FunctionComparison,
-                    "cannot compare functions",
-                );
-                return Err(comparison.context(self.units, error));
-            },
-            _ => false,
         };
         if equal && let Some((a, b)) = comparison.next() {
             self.stack.push(Frame::CompareLeft(comparison, b));

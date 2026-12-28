@@ -55,8 +55,17 @@ impl Data {
         }
     }
 
-    pub fn kind(&self) -> &'static str {
-        self.clone().view().kind()
+    pub fn kind(&self) -> Kind {
+        match self {
+            Self::Null => Kind::Null,
+            Self::Boolean(_) => Kind::Boolean,
+            Self::Number(_) => Kind::Number,
+            Self::String(_) => Kind::String,
+            Self::Record(_) => Kind::Record,
+            Self::List(_) => Kind::List,
+            Self::Function(_) => Kind::Function,
+            Self::Arcanum(_) => Kind::Arcanum,
+        }
     }
 }
 
@@ -82,26 +91,61 @@ pub enum View {
 }
 
 impl View {
+    fn value_kind(&self) -> Kind {
+        match self {
+            Self::Null => Kind::Null,
+            Self::Boolean(_) => Kind::Boolean,
+            Self::Number(_) => Kind::Number,
+            Self::String(_) => Kind::String,
+            Self::Record(_) => Kind::Record,
+            Self::List(_) => Kind::List,
+            Self::Function => Kind::Function,
+            Self::Arcanum(_) => Kind::Arcanum,
+        }
+    }
+
     /// The name of this outer kind as used in runtime diagnostics.
     pub fn kind(&self) -> &'static str {
-        match self {
-            Self::Boolean(_) => "Boolean",
-            Self::Arcanum(_) => "Arcanum",
-            _ => self.type_name(),
-        }
+        self.value_kind().label()
     }
 
     /// The string returned by the Arcana function `core.type`.
     pub fn type_name(&self) -> &'static str {
+        self.value_kind().type_name()
+    }
+}
+
+// Both the interpreter and consumers use the same two spellings.
+pub(crate) enum Kind {
+    Null,
+    Boolean,
+    Number,
+    String,
+    Record,
+    List,
+    Function,
+    Arcanum,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Boolean => "Boolean",
+            Self::Arcanum => "Arcanum",
+            _ => self.type_name(),
+        }
+    }
+
+    pub fn type_name(self) -> &'static str {
         match self {
             Self::Null => "null",
-            Self::Boolean(_) => "boolean",
-            Self::Number(_) => "number",
-            Self::String(_) => "string",
-            Self::Record(..) => "record",
-            Self::List(..) => "list",
+            Self::Boolean => "boolean",
+            Self::Number => "number",
+            Self::String => "string",
+            Self::Record => "record",
+            Self::List => "list",
             Self::Function => "function",
-            Self::Arcanum(_) => "arcanum",
+            Self::Arcanum => "arcanum",
         }
     }
 }
@@ -159,8 +203,12 @@ impl Record {
     /// Looks up a field using the same NFC comparison as an Arcana selector.
     /// Repeated lookups in large records share an index across clones.
     pub fn get(&self, name: &str) -> Option<Handle> {
+        self.get_normalized(&identifier::normalize(name))
+    }
+
+    /// Compiled selectors and fixed native field names are already NFC.
+    pub(crate) fn get_normalized(&self, key: &str) -> Option<Handle> {
         const INITIAL_SCANS: usize = 8;
-        let key = identifier::normalize(name);
         if let Some(index) = &self.index
             && (index.positions.get().is_some()
                 || index.scans.fetch_add(1, Ordering::Relaxed) >= INITIAL_SCANS)
@@ -172,7 +220,7 @@ impl Record {
                     .map(|(i, (name, _))| (name.clone(), i))
                     .collect()
             });
-            return positions.get(key.as_ref()).map(|&i| self.fields[i].1);
+            return positions.get(key).map(|&i| self.fields[i].1);
         }
         self.iter()
             .find(|(name, _)| *name == key)
