@@ -1,9 +1,10 @@
 mod computation;
 mod emit;
 
+use std::error::Error;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use arcana_diagnostics::Diagnostic;
@@ -12,9 +13,50 @@ use arcana_semantics::analyze;
 use arcana_source::SourceText;
 
 use crate::ui::Diagnostics;
-pub(crate) use emit::Emit;
 
-pub(crate) fn run(input: &Path, emit: Option<Emit>) -> io::Result<ExitCode> {
+#[derive(clap::Args)]
+pub(crate) struct Input {
+    /// Source file, or - for standard input.
+    file: PathBuf,
+}
+
+impl Input {
+    pub(crate) fn check(&self) -> Result<ExitCode, Box<dyn Error>> {
+        run(&self.file, None)
+    }
+}
+
+#[derive(clap::Subcommand)]
+pub(crate) enum Inspect {
+    /// Show complete tokens in the order the parser reads them.
+    Tokens(Input),
+    /// Show the parsed expression tree and source ranges.
+    Ast(Input),
+    /// Show expressions and resolved bindings after static checks.
+    Bound(Input),
+    /// Show deferred work, demands and the locals each computation needs.
+    Computation {
+        #[command(flatten)]
+        input: Input,
+        /// Expand every capture plan, including large sets of locals.
+        #[arg(long)]
+        full: bool,
+    },
+}
+
+impl Inspect {
+    pub(crate) fn run(&self) -> Result<ExitCode, Box<dyn Error>> {
+        let input = match self {
+            Self::Tokens(input)
+            | Self::Ast(input)
+            | Self::Bound(input)
+            | Self::Computation { input, .. } => input,
+        };
+        run(&input.file, Some(self))
+    }
+}
+
+fn run(input: &Path, inspect: Option<&Inspect>) -> Result<ExitCode, Box<dyn Error>> {
     let (name, bytes) = if input.as_os_str() == "-" {
         let mut bytes = Vec::new();
         io::stdin().lock().read_to_end(&mut bytes)?;
@@ -41,7 +83,7 @@ pub(crate) fn run(input: &Path, emit: Option<Emit>) -> io::Result<ExitCode> {
     };
 
     let mut output = io::stdout().lock();
-    let errors = inspect(&source, emit, &mut output)?;
+    let errors = process(&source, inspect, &mut output)?;
     output.flush()?;
     if errors.is_empty() {
         return Ok(ExitCode::SUCCESS);
@@ -52,13 +94,13 @@ pub(crate) fn run(input: &Path, emit: Option<Emit>) -> io::Result<ExitCode> {
     Ok(ExitCode::FAILURE)
 }
 
-fn inspect(
+fn process(
     source: &SourceText,
-    emit: Option<Emit>,
+    inspect: Option<&Inspect>,
     output: &mut impl Write,
 ) -> io::Result<Vec<Diagnostic>> {
     let parser = Parser::new(source);
-    if let Some(Emit::Tokens) = emit {
+    if let Some(Inspect::Tokens(_)) = inspect {
         let mut written = Ok(());
         let result = parser
             .on_token(|token| {
@@ -74,19 +116,22 @@ fn inspect(
         Ok(ast) => ast,
         Err(error) => return Ok(vec![error]),
     };
-    if let Some(Emit::Ast) = emit {
+    if let Some(Inspect::Ast(_)) = inspect {
         writeln!(output, "{ast:#?}")?;
-    } else {
-        let unit = match analyze(&ast) {
-            Ok(unit) => unit,
-            Err(errors) => return Ok(errors),
-        };
-        drop(ast);
-        if let Some(Emit::Bound) = emit {
-            emit::bound(output, &unit)?;
-        } else if let Some(Emit::Computation) = emit {
-            computation::emit(output, &arcana_computation::lower(&unit))?;
-        }
+        return Ok(Vec::new());
+    }
+    let unit = match analyze(&ast) {
+        Ok(unit) => unit,
+        Err(errors) => return Ok(errors),
+    };
+    drop(ast);
+    match inspect {
+        None => {},
+        Some(Inspect::Bound(_)) => emit::bound(output, &unit)?,
+        Some(Inspect::Computation { full, .. }) => {
+            computation::emit(output, &arcana_computation::lower(&unit), *full)?;
+        },
+        Some(Inspect::Ast(_) | Inspect::Tokens(_)) => unreachable!("syntax inspection complete"),
     }
     Ok(Vec::new())
 }

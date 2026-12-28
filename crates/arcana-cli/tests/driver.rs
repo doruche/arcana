@@ -6,6 +6,7 @@ const CHECKED_STAGES: &[&[&str]] = &[
     &["check", "-"],
     &["inspect", "bound", "-"],
     &["inspect", "computation", "-"],
+    &["inspect", "computation", "--full", "-"],
 ];
 
 fn run(args: &[&str], bytes: &[u8]) -> Output {
@@ -17,11 +18,13 @@ fn usage_requires_a_subcommand_and_the_right_arguments() {
     for args in [
         &[][..],
         &["check"],
-        &["inspect", "ir"],
+        &["inspect", "bound"],
+        &["inspect", "ir", "-"],
+        &["inspect", "bound", "--full", "-"],
         &["inspect", "unknown", "-"],
         &["resolve"],
         &["--check", "-"],
-        &["--emit", "ir", "-"],
+        &["--emit", "bound", "-"],
     ] {
         let output = run(args, b"");
         assert_eq!(output.status.code(), Some(2), "{args:?}");
@@ -139,7 +142,7 @@ fn check_is_silent_and_does_not_load_targets_or_evaluate() {
 }
 
 #[test]
-fn syntax_inspection_skips_static_checks_and_ir_requires_them() {
+fn syntax_inspection_skips_the_static_checks_required_by_both_irs() {
     let input = "\u{feff}{\r\n  城市: bad,\n  城市: other\r\n}".as_bytes();
     for mode in ["tokens", "ast"] {
         let output = run(&["inspect", mode, "-"], input);
@@ -202,9 +205,6 @@ fn bound_output_connects_each_reference_with_its_binding() {
     let output = run(&["inspect", "bound", "-"], input);
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
-    let alias = run(&["inspect", "ir", "-"], input);
-    assert!(alias.status.success());
-    assert_eq!(alias.stdout, output.stdout);
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         "root e2\n\
@@ -270,4 +270,36 @@ fn nested_continuations_show_locals_for_each_pending_operation() {
     assert!(code.contains("save [l1, l2] then Branch"));
     assert!(code.contains("save [l3, l4] then Apply [reuse l3, reuse l4, delay c3 [l3, l4]]"));
     assert!(code.contains("save [l4] then Arithmetic"));
+}
+
+#[test]
+fn inspection_summarizes_wide_capture_plans_unless_explicitly_expanded() {
+    for width in [32, 33] {
+        let names = (0..width)
+            .map(|i| format!("x{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        // Three closures, a waiting call and its delayed argument all
+        // need the same set. The parameter list must stay visible.
+        let input = format!("|{names}| || || || x0([{names}])");
+        let inspect = |args: &[&str]| {
+            let output = run(args, input.as_bytes());
+            assert!(output.status.success(), "{output:?}");
+            assert!(output.stderr.is_empty());
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let compact = inspect(&["inspect", "computation", "-"]);
+        let full = inspect(&["inspect", "computation", "--full", "-"]);
+        if width == 32 {
+            assert_eq!(compact, full);
+        } else {
+            assert_eq!(compact.matches("[33 locals]").count(), 5);
+            assert!(compact.contains("save [33 locals]"));
+            assert!(!full.contains("[33 locals]"));
+            // The last local appears in the parameter and operand lists,
+            // plus all five capture plans in the expanded output.
+            assert_eq!(compact.matches("l32").count(), 2);
+            assert_eq!(full.matches("l32").count(), 7);
+        }
+    }
 }

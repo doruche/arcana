@@ -8,8 +8,6 @@ target/debug/arcana --help
 target/debug/arcana help resolve
 ```
 
-The `check` and `inspect` subcommands replace the former `--check` and
-`--emit` flags.
 For local file references, write `<./city.arc>` for a sibling and
 `<./geo/city.arc>` for a file in a subdirectory.
 The spelling `<geo/city.arc>` selects the dependency named `geo`.
@@ -171,7 +169,6 @@ and quoted spelling.
 ```
 
 `inspect bound` prints the root ID followed by bindings and expressions.
-`inspect ir` is an alias for this command.
 
 ```text
 root e2
@@ -210,6 +207,13 @@ The call in `c1` saves `l0` for its argument while `c4` demands `f`.
 The function body in `c5` reuses the argument handle for the first element
 and delays a fresh Arcanum construction for the second.
 Each ID is local to this unit.
+Bound IR numbers bindings independently of the locals used in code.
+
+Nested functions can capture the same large group of locals.
+For plans with more than 32 locals, the default output gives the count,
+for example `[128 locals]`.
+Use `arcana inspect computation --full FILE` to expand every capture plan.
+The parameter and operand lists are always shown in full.
 
 The range next to a code ID locates the operation.
 When an entry or delayed handle originates elsewhere, `origin` gives that

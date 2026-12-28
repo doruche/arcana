@@ -278,10 +278,10 @@ fn check_and_inspect_leave_resolution_to_an_explicit_request() {
     assert!(check.status.success(), "{check:?}");
     assert!(check.stdout.is_empty());
     assert!(check.stderr.is_empty());
-    let ir = run(root, &["inspect", "ir", "main.arc"]);
-    assert!(ir.status.success(), "{ir:?}");
+    let bound = run(root, &["inspect", "bound", "main.arc"]);
+    assert!(bound.status.success(), "{bound:?}");
     assert!(
-        String::from_utf8(ir.stdout)
+        String::from_utf8(bound.stdout)
             .unwrap()
             .contains("missing/target.arc")
     );

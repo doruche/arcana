@@ -269,7 +269,8 @@ fn data_streams_stay_plain_even_when_diagnostics_are_colored() {
         &["resolve", "<./main.arc>"],
         &["inspect", "tokens", "main.arc"],
         &["inspect", "ast", "main.arc"],
-        &["inspect", "ir", "main.arc"],
+        &["inspect", "bound", "main.arc"],
+        &["inspect", "computation", "main.arc"],
     ] {
         let (expected, _) = run(cli(args).current_dir(&project), b"", 0);
         let (out, err) = run(

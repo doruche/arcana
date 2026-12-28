@@ -44,17 +44,10 @@ enum Command {
     /// Run a test suite, or list its cases without opening their payloads.
     Test(test::Options),
     /// Check the syntax and static semantics of one source unit.
-    Check {
-        /// Source file, or - for standard input.
-        file: PathBuf,
-    },
+    Check(driver::Input),
     /// Print a representation of one source unit.
-    Inspect {
-        #[arg(value_enum)]
-        stage: driver::Emit,
-        /// Source file, or - for standard input.
-        file: PathBuf,
-    },
+    #[command(subcommand)]
+    Inspect(driver::Inspect),
     /// Print a source reference's canonical path or native name without evaluating it.
     Resolve {
         /// Resolve from this file instead of the current directory.
@@ -83,8 +76,8 @@ fn main() -> ExitCode {
 fn run(command: Command) -> Result<ExitCode, Box<dyn Error>> {
     match command {
         Command::Test(options) => return test::run(options),
-        Command::Check { file } => return Ok(driver::run(&file, None)?),
-        Command::Inspect { stage, file } => return Ok(driver::run(&file, Some(stage))?),
+        Command::Check(input) => return input.check(),
+        Command::Inspect(stage) => return stage.run(),
         Command::New { path } => created(scaffold::create(&path)?)?,
         Command::Init { path } => created(arcana_project::init(&path)?)?,
         Command::Resolve { from, reference } => resolve(from.as_deref(), &reference)?,

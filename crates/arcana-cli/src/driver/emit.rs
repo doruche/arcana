@@ -3,19 +3,6 @@ use std::io::{self, Write};
 use arcana_bound::{ExprKind, Unit};
 use arcana_syntax::Token;
 
-#[derive(Clone, Copy, clap::ValueEnum)]
-pub(crate) enum Emit {
-    /// Show complete tokens in the order the parser reads them.
-    Tokens,
-    /// Show the parsed expression tree and source ranges.
-    Ast,
-    /// Show expressions and resolved bindings after static checks.
-    #[value(alias = "ir")]
-    Bound,
-    /// Show deferred work, demands and the locals each computation needs.
-    Computation,
-}
-
 pub(super) fn bound(output: &mut impl Write, unit: &Unit) -> io::Result<()> {
     writeln!(output, "root {:?}", unit.root())?;
     for (id, binding) in unit.bindings() {
