@@ -1,5 +1,4 @@
-//! Edit a valid tree, then use the same finalization path as a producer
-//! rewriting code before publication.
+//! Edit a valid tree and check its structure independently of name resolution.
 
 use std::sync::Arc;
 

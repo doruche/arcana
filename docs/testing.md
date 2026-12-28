@@ -168,10 +168,16 @@ target/release/examples/runtime join 160000
 target/release/examples/runtime buffers 300
 ```
 
-The sizes count recursive calls, list elements, Unicode scalars, fields per
-record and graph nodes for the first seven workloads.
-The last three exercise pending additions, repeated list joins and
-conversions of a 65,536-character string.
+| Workload | Size | What to compare |
+| --- | --- | --- |
+| `tail`, `stack` | Recursive calls | A tail call and an addition pending at each return |
+| `fold`, `any` | List elements | A sum and a search with no matching element |
+| `string` | Unicode scalars | Search for an absent substring |
+| `merge` | Fields per record | Merge two records without reading field values |
+| `ring`, `clique` | Graph nodes | Identity lookups in sparse and dense graphs |
+| `join` | Appends | Repeatedly append a singleton list |
+| `buffers` | Conversions | Count the scalars in a 65,536-character string |
+
 An optional third argument selects the collection policy.
 Use `auto` (the default) or `disabled` for comparisons.
 Use `stress` only with small inputs since it collects before every step.
@@ -179,6 +185,8 @@ Observation time includes loading demanded libraries and excludes checking
 the entry.
 Use an OS profiler for peak resident memory.
 The interpreter counts allocations of logical objects, not their byte sizes.
-Compare medians across repeated runs with the same profile and platform.
-See [measurements across runtime revisions](open-questions.md#measurements)
-for an example with automatic collection enabled and disabled.
+To compare changes, alternate runs on the same platform with the same
+build profile, inputs and collection policy.
+Report medians and the revisions tested in the issue or pull request.
+Distinguish peak process memory from [live heap slots](../crates/arcana/docs/collection.md#scheduling-and-measurement)
+after an explicit collection.

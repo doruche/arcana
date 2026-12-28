@@ -166,10 +166,10 @@ An index operation checks that it has a list and holds that list in an
 The frame then demands the selected element directly.
 
 [Lowering](../../arcana-computation/docs/lowering.md#demands-and-continuations)
-classifies operators by how they use that first value.
-For example, `false and (1 / 0)` returns immediately and `false + (1 / 0)`
-fails the numeric check before scheduling the division.
-Only the five arithmetic operations can enter an arithmetic frame.
+specifies how each operator uses its first input.
+The machine checks the value before saving it in a frame.
+An arithmetic frame can therefore hold a number directly, just as an
+index frame holds a list.
 
 Each cell retains its original site throughout the following transitions.
 
@@ -283,7 +283,8 @@ One [comparison](../src/machine/equality.rs) has a stack of cursors and a
 set of expanded collection pairs.
 It checks the whole shape before adding a cursor.
 Each cursor emits one pair of members at a time in depth-first order.
-It keeps both lists or both records' fields sorted by name.
+List cursors keep both lists and advance by index.
+Record cursors hold both sets of fields sorted by name.
 This lets a first difference end a comparison even when the remaining
 list elements would be too numerous to store.
 A member can demand another equality expression with its own independent

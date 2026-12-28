@@ -223,8 +223,8 @@ pub struct Unit {
 }
 
 impl Unit {
-    // The only way to publish code. Both freshly emitted and rewritten
-    // entries need new plans and counts, even in unchanged ancestors.
+    // Derive plans and counts from the complete code tree. A nested
+    // operand can affect the inputs of every enclosing operation.
     fn from_code(
         source: SourceText,
         mut root: Template,

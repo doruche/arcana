@@ -15,13 +15,12 @@ Arcanum references and graphs in models such as
 [Two paths to Earth](../examples/dependencies/README.md) exercises sharing
 across four projects.
 
-[Architecture](architecture.md) traces the data shared between crates.
-[Evaluation boundaries](evaluation-boundaries.md) examines the roles of
-the two IRs and the runtime using alternative implementations.
-[Testing](testing.md) lists the workspace checks and where to add tests.
-[Runtime and library questions](open-questions.md) connects measurements
-to open design choices in the evaluator, core and std.
 The [language reference](../reference/README.md) defines program behavior.
+[Architecture](architecture.md) follows an expression from source text
+through both IRs to the values a consumer can observe.
+See [Contributing](../CONTRIBUTING.md) for the pull request workflow and
+[Testing](testing.md) for workspace checks, test selection and
+[runtime measurements](testing.md#runtime-measurements).
 
 ## Workspace
 

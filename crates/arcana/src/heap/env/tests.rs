@@ -295,7 +295,7 @@ fn each_unary_call_extends_only_the_rightmost_path() {
         .iter()
         .map(|&name| (name, heap.ready(site, Data::Null)))
         .collect();
-    // Groups of size 128, 64, ..., 1 used to merge on every call.
+    // Build the same outer map in successively smaller groups.
     let mut parent = Env::default();
     let mut rest = bindings.as_slice();
     while !rest.is_empty() {

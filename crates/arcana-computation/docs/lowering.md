@@ -49,6 +49,10 @@ A template retains its own origin as well as a code ID.
 Each action has a site for reporting errors in that operation.
 An integer stores its digit range separately, just as a source reference
 stores the range of its contents.
+For example, in `[if true then <./item.arc> else null]`, the member's
+origin covers the whole conditional.
+The `Load` site covers `<./item.arc>` and the resolver receives only
+`./item.arc`.
 
 ## Demands and continuations
 
@@ -69,7 +73,7 @@ field by field, belongs to the machine.
 
 ## Checking assembled code
 
-`Unit::from_code` accepts both freshly emitted and rewritten code.
+The compiler assembles the emitted entries in `Unit::from_code`.
 Before input analysis, debug builds and this crate's unit tests run an
 independent [structural check](../src/check.rs).
 It visits structural children with an explicit stack, rejecting missing,
@@ -83,13 +87,13 @@ In `[|x| x, || null]`, the traversal visits the declaration of `x` before
 the second function.
 That function still cannot read `x`.
 The [negative tests](../src/check/tests.rs) introduce this error after
-lowering, when the original name resolution no longer protects a rewrite.
+lowering to exercise the check independently of name resolution.
 
 The check also validates site IDs, UTF-8 ranges, decimal digits and
 source reference delimiters.
 Origins, operation sites and spellings can have distinct ranges.
-A rewrite still needs to preserve the correspondence with the original
-source, including the call markings, as well as demand order and sharing.
+The compiler remains responsible for matching sites to the original
+expressions, marking calls and preserving demand order and sharing.
 
 ## Computing free locals
 
@@ -105,7 +109,12 @@ Each projection covers a contiguous interval of this traversal.
 
 The analysis overwrites every plan before publishing a unit, including
 the empty plan at the root.
-It then sums the plan lengths for each action and argument list.
+It counts reads in every emitted definition, even one the body never uses.
+For instance, `|| (42 where { dead = xs })` captures `xs`, while
+`|| (if true then 42 else xs)` has no captures after branch selection.
+One such binding can keep an entire list reachable.
+
+The analysis sums the plan lengths for each action and argument list.
 For `|f, x| f([x], [x])`, the `Eval` saves `x` once while waiting for `f`.
 Preparing the arguments captures it twice, once per delayed list.
 Precomputing these totals lets the [machine](../../arcana/src/machine/budget.rs)
