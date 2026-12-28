@@ -114,7 +114,7 @@ A reachable generator keeps its materialized elements, including failures.
 A live graph or a large pending computation can still exhaust memory.
 Errors retain their causes and source locations independently.
 An invalid reference or unavailable name points to the reference itself.
-A manifest error identifies its own file and declaration.
+A manifest diagnostic identifies the manifest path and byte range.
 `Error::kind` identifies the failure and `Error::context` lists selected
 locations that led to it, from the outermost demand inward.
 An observation starts a fresh demand path.

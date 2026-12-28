@@ -87,40 +87,22 @@ target/debug/arcana resolve --from library/core/main.arc '<native/type>'
 
 ## Testing a project
 
-With `arcana` on your path, try a new project in a fresh directory.
-
-```sh
-arcana new demo
-cd demo
-arcana test
-arcana test --list
-arcana test --filter answer
-arcana test tests/main.arc -q
-```
-
 `arcana test` finds the nearest project from the current directory,
 checks its manifest and runs `tests/main.arc` at that root.
 The suite itself selects any other files to load.
 Pass a file explicitly to run a different suite, including a standalone
 file without a manifest.
 
-The [runner](../arcana-test/README.md) reads records as groups and
-Arcanums as cases.
-For example, a suite can group several checks under `arithmetic`.
+From the workspace root, list the cases in a group, run one case and
+run the [route suite](../../examples/route/tests/main.arc) on its own.
 
-```arcana
-{
-    arithmetic: {
-        sum: test.equal(1 + 2, 3),
-        exact: test.assert(1 / 3 * 3 == 1),
-    },
-} where {
-    test = <test/main.arc>,
-}
+```sh
+target/debug/arcana test --list --filter route.harbor -q
+target/debug/arcana test --filter route.harbor.round_trip
+target/debug/arcana test examples/route/tests/main.arc
 ```
 
-`--filter arithmetic` selects the group and `--filter arithmetic.sum` selects
-just the first case.
+`--filter PATH` selects a group or case by its exact dot-separated path.
 `--list` prints paths without inspecting case payloads.
 `-q` or `--quiet` hides passed cases when running or omits the count when
 listing.
@@ -129,7 +111,8 @@ Passed cases, listed names and summaries go to stdout.
 Diagnostics go to stderr.
 A false check (`FAIL`), an evaluation error (`ERROR`), an invalid suite
 or case (`INVALID`), a missing path or an empty selection returns status 1.
-The runner also stops excessively deep or large traversals.
+The [runner](../arcana-test/README.md#observation-rules) also stops
+excessively deep or large traversals.
 The CLI reports that limit with status 1 and omits the partial results.
 Only after the runner finishes judging the selection does the CLI preview
 optional messages and details for failed cases.

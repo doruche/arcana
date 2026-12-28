@@ -43,8 +43,8 @@ An empty selection is unsuccessful.
 
 Fresh groups can grow without bound and even a finite graph can produce
 exponentially many paths.
-The runner stops the entire traversal at 1,024 nested groups, 100,000 node
-visits or 8 MiB of cumulative UTF-8 path lengths, whichever runs out first.
+The runner stops the entire traversal if it would exceed 1,024 nested
+groups, 100,000 node visits or 8 MiB of cumulative UTF-8 path lengths.
 This sets `Report::limit` and makes `is_success()` false, even if all
 previously visited cases passed.
 The limits apply to the selected traversal.

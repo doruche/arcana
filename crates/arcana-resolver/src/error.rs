@@ -11,7 +11,7 @@ pub enum Error {
     InvalidReference(String),
     /// The requested dependency is unavailable from this origin.
     Dependency(String),
-    /// A dependency declaration is invalid at a particular input location.
+    /// A manifest diagnostic with its file path and available source text.
     Manifest {
         path: PathBuf,
         text: Option<SourceText>,

@@ -24,7 +24,8 @@ where { core = <core/main.arc> }
 ```
 
 This expression yields `["null", "arcanum", "record"]`.
-Reading the outer kinds leaves the Arcanum's payload deferred.
+`core.type` recognizes the [Arcanum](reference/dynamic-semantics.md#arcanums)
+without evaluating its payload, `1 / 0`.
 
 The [standard library](library/std/README.md) finds references in an
 Arcanum's payload and searches graphs by identity.
