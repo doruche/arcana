@@ -58,9 +58,10 @@ A bare `cities.arc` is invalid.
 The first slash in a named reference separates an Arcana identifier from
 a nonempty relative path.
 Only the identifier is normalized to NFC.
-A dependency path cannot ascend above its root or resolve outside it
-through a symbolic link.
-File references can reach any regular file the process can access.
+The written path cannot ascend above the dependency root.
+The final canonical file must stay within that root, though intermediate
+symbolic links can lead outside it.
+Explicit file references can reach any regular file the process can access.
 
 The resolver remembers the first lookup of each requested path spelling,
 including failures.

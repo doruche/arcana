@@ -6,7 +6,7 @@ pub mod token;
 
 pub use token::{Token, TokenKind};
 
-/// A prefix operation shared by the AST and IR.
+/// A prefix operation shared by the AST and Bound IR.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnaryOp {
     Negate,

@@ -193,7 +193,7 @@ mod tests {
             (list.code, inner.clone(), args.clone())
         };
 
-        // A rewrite may still be holding the old shared descriptors.
+        // Keep the shared descriptors alive while rebuilding the unit.
         let (list, old_closure, old_args) = check(&unit, &[x]);
         // Change one use without changing any source ranges or plans.
         let Action::Return(Form::List(items)) = &mut unit.code[list.0].action else {

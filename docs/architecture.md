@@ -1,8 +1,11 @@
 # Toolchain architecture
 
-The [CLI](../crates/arcana-cli/README.md) and
-[Rust library](../crates/arcana/README.md) share a frontend.
-Each run of the frontend handles one complete source unit.
+The [CLI](../crates/arcana-cli/README.md#checking-and-inspecting-a-source-unit)
+and [Rust library](../crates/arcana/README.md) share a frontend.
+The frontend processes one source unit at a time.
+The library keeps the compiled unit and returns an `Evaluation` with a
+handle to its deferred root.
+Only observation starts evaluation.
 
 ```text
 SourceText → Parser → Ast → analyze → Bound IR → lower → Computation IR
@@ -16,248 +19,147 @@ SourceText → Parser → Ast → analyze → Bound IR → lower → Computation
 ```
 
 The CLI's `inspect` command can show tokens, the AST or either IR.
-Token inspection observes the parser as it runs, so even token output
-depends on the syntactic context.
-`check` and `inspect bound` stop after successful static analysis.
+Token inspection observes the parser as it runs, so tokenization can depend
+on the syntactic context.
+`check` and `inspect bound` stop after static analysis.
 `inspect computation` also lowers the checked unit.
-The library retains the compiled entry and creates a handle to its deferred
-root computation.
-Only observation starts evaluation.
-[What the evaluator needs from compiled code](evaluation-boundaries.md)
-compares this pipeline with two alternatives that each omit one of the IRs
-from the execution path.
 
 ## Representations and passes
 
-Representations shared by several consumers have their own crates.
-Each defines its read interface, construction API and structural invariants.
-A pass keeps its temporary tables private and must preserve any guarantees
-that the construction API cannot check.
+Consider a list that uses the same definition twice and calls a function
+directly for its last member.
 
-The [syntax tree](../crates/arcana-syntax/README.md) preserves grouping,
-source order and original spellings, including names that may later fail
-static checks.
-The [parser](../crates/arcana-parser/docs/parsing.md) builds that tree.
-Syntax inspection and static analysis can both read it without depending
-on the parser's internal state.
+```arcana
+[a, a, make()] where { a = make(), make = || arcanum 0 }
+```
 
-### Bound IR
+| Representation | What it tells us |
+| --- | --- |
+| [Syntax tree](../crates/arcana-syntax/README.md) | The two occurrences of `a` in the list have distinct positions and the same spelling. |
+| [Bound IR](../crates/arcana-bound/README.md) | Both occurrences refer to one declaration of `a`, and both calls refer to one declaration of `make`. |
+| [Computation IR](../crates/arcana-computation/README.md) | Building the list forwards the handle for `a` twice and delays the last call without demanding any member. |
+| [Evaluation](../crates/arcana/docs/evaluation.md) | The first two members share an Arcanum and the last gets a distinct identity, even if observed first. |
 
-[Static analysis](../crates/arcana-semantics/docs/analysis.md) resolves names
-and checks the entire tree before producing a
-[Bound IR unit](../crates/arcana-bound/README.md).
-This representation preserves expression structure and replaces lexical
-name lookups with binding IDs.
+The [parser](../crates/arcana-parser/docs/parsing.md) preserves grouping
+and source spelling.
+[Static analysis](../crates/arcana-semantics/docs/analysis.md) checks the
+whole tree and selects the nearest declaration of each normalized name.
+Bound IR gives static consumers a checked tree with a source range for each
+use, including expressions that will never run.
+Its structural children form a finite tree.
+Following a binding back to its definition can form a cycle, as in
+`x where { x = x }`.
 
-In `x where { x = x }` the two uses of `x` occupy distinct positions in
-a finite tree.
-Both identify the same binding.
-Following that binding to its definition value can lead back to the same
-use indefinitely.
+[Lowering](../crates/arcana-computation/docs/lowering.md) decides when to
+demand a value, forward a handle or delay a computation.
+The evaluator and the CLI read the same operand decisions from Computation IR.
+The [work budget](../crates/arcana/src/machine/budget.rs) uses operand
+counts and capture totals derived from that code.
+Capture plans describe the free locals of the emitted code.
+The [heap](../crates/arcana/docs/collection.md#environments) maps these
+locals to cells for each execution and shares storage across environments.
+All three representations share the source buffer.
+The runtime can drop the syntax tree and Bound IR after lowering.
 
-The builder checks structural ownership and that references stay within
-the scope of their declarations.
-The name resolver must select the nearest declaration with the same
-normalized name.
-A traversal of structural children always terminates.
-A consumer that follows lexical links also needs to account for recursion.
-
-### Computation IR
-
-[Lowering](../crates/arcana-computation/docs/lowering.md) turns a bound unit
-into [code for one unit](../crates/arcana-computation/README.md).
-The compiler emits the decisions to demand a value, forward a handle or
-delay a computation.
-Before computing inputs, debug builds and crate unit tests
-[check](../crates/arcana-computation/src/check.rs) the code tree,
-lexical scope, declaration order and source ranges.
-An [analysis of the emitted code](../crates/arcana-computation/src/inputs.rs)
-derives which lexical bindings to save.
-The AST and both IRs share the original source buffer.
-After lowering, the evaluator can drop the AST and the bound tables.
-
-One static `CodeEntry` can run in many environments.
-Each `CapturePlan` describes which locals to keep at one boundary.
-A template tells the evaluator which code to run when a cell is demanded.
-Its origin identifies the source expression that produced the handle.
-The operation it runs has its own source site for diagnostics.
-An integer or source reference carries the exact range of text to read.
-These distinctions let an operation change without moving the origin of
-a deferred result or changing the spelling of a literal.
-
-Consider `f(x) where { f = |v| [v, arcanum v], x = 1 / 0 }`.
-
-1. `LetRec` introduces the two shared computations for `f` and `x`.
-2. `Eval` requests the value of `f`, saving the handle for `x` until the
-   call can proceed.
-3. `Apply` passes that handle to the parameter `v`.
-4. The list reuses the handle for the first element and delays a fresh
-   Arcanum construction for the second.
-
-The code specifies a local order wherever execution depends on an earlier
-result.
-The positions of code entries in the table impose no order on independent
-demands.
-A consumer can observe the second element as an Arcanum without triggering
-the division.
-Demanding its payload and demanding the first element both reach the same
-failure.
-
-The runtime decides the outcome of a demand and owns sharing, cancellation,
-failure paths and garbage collection.
-A [static continuation](../crates/arcana-computation/src/lib.rs) describes
-how to use the first result of an operation.
-A [machine frame](../crates/arcana/src/machine.rs) carries any values or
-handles that must stay alive while waiting.
-Each frame represents work to finish once a result arrives.
-Calling a closure in a different unit changes where its body runs and
-can add a diagnostic location to the waiting frame.
-It requires no additional return step.
-This boundary leaves the physical encoding of code open.
-[Inputs to a computation](computation-inputs.md) examines how a call
-transfers handles and which choices the interpreter can make about storage.
-
-## Source units
-
-The AST and Bound IR preserve the range and exact contents of every
-source reference.
-Use Bound IR to enumerate all references in a checked unit.
-Computation IR retains those ranges for the `Load` operations it emits.
-For example, `if true then 42 else <./missing.arc>` contains a reference
-in Bound IR.
+For example, `if true then 42 else <./missing.arc>` contains a file
+reference in Bound IR.
 After [branch selection](../crates/arcana-computation/docs/lowering.md#traversal),
 only the integer operation remains in Computation IR.
-The frontend can check the referring unit without opening the target.
-An unused reference can name a missing or invalid file.
-
-When a reference is demanded, the
-[loader](../crates/arcana/docs/source-units.md) asks the
-[resolver](../crates/arcana-resolver/README.md) for a target unit.
-The resolver handles file paths directly.
-It consults a `Dependencies` provider for references like
-`<world/earth.arc>`.
-The provider receives the referring unit's canonical base directory and
-the normalized dependency name.
-
-The [project library](../crates/arcana-project/README.md) implements this
-interface using [local manifests](projects.md) and toolchain directories.
-The CLI combines this provider with the resolver for `arcana resolve`.
-Embedders can use this provider or supply their own.
-Use `arcana::load_with` for a file entry or `arcana::evaluate_with` to pair
-in-memory text with an explicit base directory.
-The runtime has no production dependency on the manifest reader.
-
-The provider binds a name to a directory or to the runtime's fixed set
-of [native units](projects.md#native-units-in-core).
-For a native target the interpreter returns a function directly.
-Both IRs use ordinary references and applications for native calls.
-The interpreter checks arity and shares arguments for both kinds of
-function.
-
-For a file the canonical path determines both the unit's identity and where
-it resolves its own references.
-The first request runs the shared frontend on the target.
-Other routes to that file reuse its compiled unit and the same root
-computation, including a failure.
-The [example application](../examples/dependencies/app/main.arc) compares
-two references that reach one Arcanum through different projects.
-
-Expression, binding, code, site and local IDs all belong to one unit.
-An evaluation can span several units, each with its own source and origin.
-A closure retains its definition environment while a deferred argument
-retains the caller's environment and unit.
-[Source unit rules](../reference/source-units.md)
+Use Bound IR to enumerate all references in a checked unit.
+Neither static analysis nor lowering opens the target.
 
 ## Execution and observation
 
-Arcana source composes computations and invokes functions.
-The consumer chooses which existing handles to observe.
-An `arcana::Handle` identifies one computation in one evaluation.
+Each `Handle` identifies a computation in one evaluation.
 Observing it returns a `View` of the outer value or reports a failure.
-Each observation runs an [interpreter](../crates/arcana/docs/evaluation.md)
-over Computation IR with an empty control stack.
-The evaluation shares a heap across observations.
-Its [collector](../crates/arcana/docs/collection.md) preserves completed
-values and failures for reachable computations, including every handle
-obtained by a consumer.
+The consumer chooses which member handles to observe and in what order.
+For `{ answer: 42, other: x } where { x = x }`, observing `other` fails.
+The retained handle for `answer` still yields `42`.
 
-Consider a consumer reading `{ answer: 42, other: x } where { x = x }`.
-Observing the root yields a record with both field handles.
-Demanding `other` fails, and the retained handle for `answer` still yields
-`42`.
+Within a demand, compiled code specifies which input to request first and
+how to continue on success.
+For `xs[i]`, the continuation identifies the code for `i`.
+The [machine](../crates/arcana/docs/evaluation.md#control-and-updates)
+checks the actual value of `xs` and holds that list in a frame while
+evaluating the index.
+A call in tail position returns to the frame already waiting for its
+result, even across source units.
 
-Transformations of either IR must preserve this
-[sharing behavior](../reference/dynamic-semantics.md#demand-and-sharing).
-For example, two calls to `|| arcanum 1` can share the function but must
-produce distinct identities.
-Reusing the call result would merge those identities.
-Duplicating a shared record can also change the identity of an Arcanum
-constructed in one of its deferred fields.
+The control stack empties after each observation.
+The heap preserves [shared results and failures](../reference/dynamic-semantics.md#demand-and-sharing)
+across observations.
+The machine caches results in the cells of individual computations.
+Caching a call by its function's code and environment would merge the
+two Arcanum constructions in the list example.
+[Garbage collection](../crates/arcana/docs/collection.md) must keep every
+handle exposed to the consumer valid, including after an interruption.
 
-## Toolchain libraries
+## Source units
 
-The [core library](../library/core/README.md) exports functions in a record.
-Its native units supply outer kind inspection, explicit errors, list shapes,
-record access and construction, and string operations on Unicode scalars.
-The rest of the library uses Arcana, including exact fraction decomposition,
-list folds and substring search.
-Only the public modules are needed to implement
-[the standard library](../library/std/README.md).
+When evaluation demands a source reference, the
+[loader](../crates/arcana/docs/source-units.md) asks the
+[resolver](../crates/arcana-resolver/README.md) for its target.
+The resolver handles explicit file paths directly.
+For `<world/earth.arc>` it asks a `Dependencies` provider for the normalized
+name `world` in the referring unit's canonical base directory.
 
-Consider the two ways of traversing a model in
-[Grey Sound Rescue](../examples/world/README.md).
-`std.references.collect` preserves each occurrence of a link in its payload.
-`std.graph.reachable` follows a caller-supplied relation and visits each
-Arcanum identity once.
-Both policies are expressible in Arcana, as are a depth bound for recursive
-collections and a fold that can skip unread fields.
-The runtime provides no graph traversal policy or Arcana operation for
-observing collection identity.
+The [project library](../crates/arcana-project/README.md) implements this
+interface using [local manifests](projects.md) and toolchain directories.
+The CLI uses this provider for `arcana resolve` and `arcana test`.
+Embedders can supply their own to `load_with` or `evaluate_with`.
+The runtime has no production dependency on the manifest reader.
 
-## Test consumer
+For a file, the canonical path determines both its identity and where
+it resolves its own references.
+The first demand loads and checks the target.
+[Different routes to the same file](../examples/dependencies/README.md)
+share a compiled unit and its root computation, including any failure.
+For a [native unit](projects.md#native-units-in-core), the interpreter
+returns a function directly.
+Both kinds of function use the same argument sharing and arity checks.
 
-The [test library](../library/test/main.arc) uses ordinary Arcana functions
-to construct cases with deferred Boolean checks.
-The [suite protocol](test-suites.md#case-protocol) assigns meaning to
-records, Arcanums and fields in this particular consumer.
-The language and runtime have no test-specific operations.
+## Toolchain libraries and consumers
 
-The CLI selects one file and supplies a project environment to
-`arcana::load_with`.
-The [runner](../crates/arcana-test/README.md) accepts an existing
-`Evaluation` and a selection.
-It visits fields in declaration order and uses collection keys to detect
-back edges along the current path.
-It returns a report with the source origin of each visited case or problem.
-The origin identifies the deferred computation, which can be a shared
-binding or a call site in a suite.
-The cause of a runtime error can belong to a different file.
+The [core library](../library/core/README.md) supplies value inspection,
+explicit errors and operations on functions, collections, numbers and text.
+It combines native functions with Arcana definitions.
+The [standard library](../library/std/README.md) uses only public core
+operations to express traversal policies in Arcana.
+In [Grey Sound Rescue](../examples/world/README.md), `std.references.collect`
+reports both paths to Mei in the station's payload.
+A graph search with `std.graph.reachable` visits her identity once.
 
-Only after the runner returns does the CLI request optional information
+The [test library](../library/test/main.arc) constructs ordinary Arcanums
+with deferred Boolean checks.
+The [runner](../crates/arcana-test/README.md) interprets these values
+according to the [suite protocol](test-suites.md#case-protocol).
+It walks the selected groups in field order and detects back edges using
+collection keys on the current path.
+Only after the runner returns does the CLI request optional details
 about failed checks.
-These extra observations share a work budget per failure.
-[Interrupted demands](../crates/arcana/docs/evaluation.md#control-and-updates)
-leave pending cells retryable, preserving other observations.
+These observations share a work budget per failure.
+An interruption leaves unfinished computations retryable.
 
 ## Source locations and failures
 
-Every source range refers to the original bytes of one input.
-The [source library](../crates/arcana-source/README.md) maps those ranges
-to line and column positions.
-A [diagnostic](../crates/arcana-diagnostics/README.md) and its attached
-notes use that same input.
-The CLI pairs these diagnostics with the input name and available text.
-Its [terminal renderer](../crates/arcana-cli/README.md#terminal-output)
-uses the source line index to select a bounded excerpt around the error.
-Color, display widths and source highlighting stay in the CLI.
-Library callers can use the structured locations or the compact text display.
+Each source range refers to the original bytes of one input.
+A delayed handle retains its expression's origin even when lowering selects
+a different operation to execute.
+A closure runs in its defining unit, while a deferred argument keeps the
+caller's unit and environment.
+A test case can therefore originate in one file and fail in another.
 
-Library errors retain the original cause and any available source text.
-A `FileError` keeps the path spelling and the original I/O error together
-across project creation, lookup and loading.
+A [diagnostic](../crates/arcana-diagnostics/README.md) and its attached
+notes use the same input.
+A runtime error retains its cause and a
+[demand path](../crates/arcana/docs/evaluation.md#failure-context) that
+can cross inputs and omit intermediate tail calls.
+Two references to a missing file can share an I/O failure while reporting
+their own reference locations.
+
+The [source library](../crates/arcana-source/README.md) maps byte ranges
+to line and column positions.
+The [CLI renderer](../crates/arcana-cli/README.md#terminal-output) selects
+a bounded excerpt and handles color, display widths and highlighting.
 Diagnostic labels escape control characters in paths.
 File lookup and successful `arcana resolve` output preserve line breaks.
-A [demand path](../crates/arcana/docs/evaluation.md#failure-context)
-can span multiple inputs and omit intermediate tail calls.
-Two references to a missing file can share the I/O failure while reporting
-their own reference locations.

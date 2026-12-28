@@ -50,6 +50,13 @@ Rust owns buffers and code, but containers of handles still need tracing.
 | Generator | Function or source record and all materialized cells |
 | Control and frames | Environments, values, partial native results and comparison cursors |
 
+A reachable cell being evaluated needs its original task even after a
+continuation has finished using some of its inputs.
+In `(|flag| [if flag then 42 else 0, [false]])(true)`, the selected branch
+needs no bindings.
+If the first element is interrupted, a [retry](../tests/gc_semantics.rs)
+must still read `flag`, even after the sibling has allocated new cells.
+
 A pending update is a weak reference.
 Its only use is to write back a result or cancel the computation.
 Any possible reader, including a recursive demand or a retry through a
@@ -108,8 +115,11 @@ Only one child at a split can need both old and new bindings on extension.
 If the left child is complete, keep it without an index lookup and extend
 the right child.
 Otherwise fill the left child and build the right one from new bindings.
-Appending one argument can rebuild at most one partial leaf and a path
-of branches, even across [many calls to one closure](../../../docs/computation-inputs.md#when-can-one-argument-copy-every-outer-binding).
+Appending one argument rebuilds at most one partial leaf and a path
+of branches.
+In `|i| arcanum [i, a, b, c]`, each call adds a fresh binding for `i`.
+With [many outer bindings](../tests/collection.rs), the suspended payloads
+can share all the full leaves of the closure's map.
 
 Two independent projections can also produce identical subtrees.
 To share them, the heap indexes leaves by their ordered bindings and
@@ -118,6 +128,9 @@ The split depends only on the number of bindings, so equal live maps
 have the same root however they were built.
 Across maps these shared nodes form a directed acyclic graph.
 Following cells back to environments can still close a cycle.
+Sharing saves space, but projecting a proper subset still requires looking
+up the selected bindings and ordering them on each call.
+Passing a changing argument in many positions can also change every leaf.
 
 The marker visits each reachable node once, including its leaf buffer
 or both children.

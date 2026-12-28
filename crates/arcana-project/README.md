@@ -17,7 +17,8 @@ Dependency names are local to the declaring project.
 Each name must be an Arcana identifier, unique after NFC normalization.
 The toolchain supplies `core`, `std` and `test` even outside a project and
 reserves these names.
-The only supported declaration is a table with a nonempty string `path`.
+Each declaration is a table containing only a nonempty `path` string
+without NUL.
 An absolute path identifies its own location.
 Relative paths start at the declaring manifest's directory.
 The target directory must have its own `arcana.toml`.
