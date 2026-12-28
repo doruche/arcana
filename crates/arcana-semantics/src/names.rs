@@ -1,7 +1,7 @@
+use arcana_bound::Name;
 use arcana_diagnostics::Diagnostic;
-use arcana_ir::Name;
 use arcana_syntax::ast::Identifier;
-pub use arcana_syntax::identifier::normalize;
+use arcana_syntax::identifier::normalize;
 
 pub(super) fn name(identifier: Identifier<'_>) -> Name {
     Name {

@@ -4,7 +4,7 @@
 [syntax tree](../../arcana-syntax/README.md) twice.
 The first walk resolves every lexical use and checks uniqueness.
 Only a successful check starts the second walk, which emits expressions
-for the [Bound IR unit](../../arcana-ir/README.md).
+for the [Bound IR unit](../../arcana-bound/README.md).
 
 ## Resolving names
 

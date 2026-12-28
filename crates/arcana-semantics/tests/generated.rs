@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use arcana_ir::ExprKind;
+use arcana_bound::ExprKind;
 use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::{SourceText, TextRange};

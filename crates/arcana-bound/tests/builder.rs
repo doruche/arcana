@@ -1,5 +1,5 @@
-use arcana_ir::builder::Builder;
-use arcana_ir::{BindingKind, ExprKind, Name};
+use arcana_bound::builder::Builder;
+use arcana_bound::{BindingKind, ExprKind, Name};
 use arcana_source::SourceText;
 
 #[test]

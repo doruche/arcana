@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use arcana_ir::{ExprKind, Unit};
+use arcana_bound::{ExprKind, Unit};
 use arcana_syntax::Token;
 
 #[derive(Clone, Copy, clap::ValueEnum)]

@@ -65,12 +65,12 @@ Six invalid inputs also gave the same diagnostics.
 The emitter had to handle grouping and name normalization and to agree
 with the resolver on declaration order.
 
-An owned [Bound IR](../crates/arcana-ir/README.md) gives static consumers
+An owned [Bound IR](../crates/arcana-bound/README.md) gives static consumers
 a checked tree independent of parser storage.
 For example, `|x| [ x,x ]` and `|x| [x , x]` give identical computation
 instructions, including the range of the list.
 Bound IR still distinguishes the positions of the two references.
-The [builder](../crates/arcana-ir/src/builder.rs) also accepts producers
+The [builder](../crates/arcana-bound/src/builder.rs) also accepts producers
 whose allocation order differs from the lexical order.
 These are reasons to keep the lexical interface.
 Whether an execution-only path should materialize the tree is a separate

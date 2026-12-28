@@ -79,7 +79,7 @@ Cargo runs the Rust tests and documentation examples.
 | --- | --- |
 | Byte offsets and positions | [Source locations](../crates/arcana-source/tests/locations.rs) |
 | Token boundaries and grouping | [Tokens](../crates/arcana-parser/tests/tokens.rs) · [Grammar](../crates/arcana-parser/tests/grammar.rs) · [Operator pairs](../crates/arcana-parser/tests/operators.rs) |
-| Tree and binding invariants | [Syntax storage](../crates/arcana-syntax/tests/storage.rs) · [Bound IR builder](../crates/arcana-ir/tests/builder.rs) |
+| Tree and binding invariants | [Syntax storage](../crates/arcana-syntax/tests/storage.rs) · [Bound IR builder](../crates/arcana-bound/tests/builder.rs) |
 | Name resolution and Bound IR | [Static semantics](../crates/arcana-semantics/tests/conformance.rs) · [Expression roles and ranges](../crates/arcana-semantics/tests/expressions.rs) |
 | Computation IR | [Demands and suspension boundaries](../crates/arcana-computation/tests/lowering.rs) · [Capture plans](../crates/arcana-computation/tests/captures.rs) |
 | Observable results and failures | [Demand order](../crates/arcana/tests/conformance.rs) · [Numbers](../crates/arcana/tests/numbers.rs) · [Equality](../crates/arcana/tests/equality.rs) |

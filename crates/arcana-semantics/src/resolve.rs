@@ -2,13 +2,14 @@
 
 use std::collections::HashMap;
 
+use arcana_bound::BindingId;
+use arcana_bound::builder::Builder;
 use arcana_diagnostics::Diagnostic;
-use arcana_ir::BindingId;
-use arcana_ir::builder::Builder;
 use arcana_source::TextRange;
 use arcana_syntax::ast::{Ast, Event, ExprKind, Fields, Identifier};
+use arcana_syntax::identifier::normalize;
 
-use crate::names::{duplicate, name, normalize};
+use crate::names::{duplicate, name};
 use crate::scopes::Scopes;
 
 /// Each lexical identifier in a single tree occupies a distinct source range.
@@ -28,16 +29,16 @@ impl Bindings {
     }
 }
 
-pub(super) fn check(ast: &Ast, ir: &mut Builder) -> Result<Bindings, Vec<Diagnostic>> {
+pub(super) fn check(ast: &Ast, builder: &mut Builder) -> Result<Bindings, Vec<Diagnostic>> {
     let mut resolver = Resolver::default();
     for event in ast.walk() {
         match event {
             Event::Enter(expr) => match expr.kind() {
                 ExprKind::Lambda { parameters, .. } => {
-                    resolver.declare(parameters, "parameter", ir);
+                    resolver.declare(parameters, "parameter", builder);
                 },
                 ExprKind::Where { definitions, .. } => {
-                    resolver.declare(definitions.map(|d| d.name()), "definition", ir);
+                    resolver.declare(definitions.map(|d| d.name()), "definition", builder);
                 },
                 ExprKind::Identifier(identifier) => resolver.reference(identifier),
                 ExprKind::Record(fields) => resolver.fields(fields),
@@ -74,13 +75,13 @@ impl<'ast> Resolver<'ast> {
         &mut self,
         declarations: impl ExactSizeIterator<Item = Identifier<'ast>>,
         role: &str,
-        ir: &mut Builder,
+        builder: &mut Builder,
     ) {
         self.scopes.enter(declarations.len());
         for identifier in declarations {
             let key = name(identifier);
             let normalized = key.normalized.clone();
-            let id = ir.declare(key);
+            let id = builder.declare(key);
             self.bindings.record(identifier, id);
             if let Err(first) = self.scopes.insert(normalized, identifier, id) {
                 self.errors.push(duplicate(role, identifier, first));

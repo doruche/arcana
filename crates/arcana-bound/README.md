@@ -1,4 +1,4 @@
-# arcana-ir
+# arcana-bound
 
 Bound IR represents the lexical structure of one statically valid source unit.
 A `Unit` preserves the source ranges of expressions and declarations.
@@ -20,7 +20,7 @@ Their iteration order has no evaluation semantics.
 the declaration's position in its parameter or definition list.
 
 ```rust
-use arcana_ir::{BindingKind, ExprId, ExprKind, Unit};
+use arcana_bound::{BindingKind, ExprId, ExprKind, Unit};
 
 fn definition_value(unit: &Unit, occurrence: ExprId) -> Option<ExprId> {
     let ExprKind::Reference(binding) = unit[occurrence].kind else {

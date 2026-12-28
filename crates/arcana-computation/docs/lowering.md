@@ -1,7 +1,7 @@
 # Lowering to Computation IR
 
 The [lowering pass](../src/lower.rs) takes the structural tree from
-[Bound IR](../../arcana-ir/README.md).
+[Bound IR](../../arcana-bound/README.md).
 It decides which expressions need handles and which results to request
 first.
 The [input analysis](../src/inputs.rs) then derives the locals to save

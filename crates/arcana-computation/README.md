@@ -1,8 +1,8 @@
 # arcana-computation
 
 Computation IR describes how to establish one outer value in Arcana.
-[`lower`] takes a checked `arcana_ir::Unit` (Bound IR) and returns a [`Unit`]
-that can outlive its input.
+[`lower`] takes a checked [`arcana_bound::Unit`] (Bound IR) and returns a
+[`Unit`] that can outlive its input.
 It performs no evaluation or file lookup.
 
 A source reference in an unused branch stays unresolved.

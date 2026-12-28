@@ -240,8 +240,8 @@ fn deep_closures_share_a_large_static_set_of_free_locals() {
 
 #[test]
 fn declaration_and_capture_order_follow_the_tree_even_if_tables_do_not() {
-    use arcana_ir::builder::Builder;
-    use arcana_ir::{BindingKind, ExprKind, Name};
+    use arcana_bound::builder::Builder;
+    use arcana_bound::{BindingKind, ExprKind, Name};
 
     let mut builder = Builder::new(&SourceText::new("|x, y| (|z| x)(y)"));
     // Both bindings and sibling expressions are emitted out of order.

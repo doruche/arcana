@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use arcana_ir::BindingId;
+use arcana_bound::BindingId;
 use arcana_syntax::ast::Identifier;
 
 /// Each reference needs one lookup regardless of the nesting depth.

@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-arcana-ir.workspace = true
+arcana-bound.workspace = true
 arcana-source.workspace = true
 
 [dev-dependencies]

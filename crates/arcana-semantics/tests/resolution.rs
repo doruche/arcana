@@ -1,5 +1,5 @@
+use arcana_bound::{BindingId, BindingKind, ExprId, ExprKind, Unit};
 use arcana_diagnostics::Diagnostic;
-use arcana_ir::{BindingId, BindingKind, ExprId, ExprKind, Unit};
 use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::SourceText;

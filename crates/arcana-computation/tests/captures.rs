@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
+use arcana_bound::ExprKind;
 use arcana_computation::{Action, Capture, Continuation, Form, Operand, lower};
-use arcana_ir::ExprKind;
 use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::{SourceText, TextRange};

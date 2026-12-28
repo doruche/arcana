@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use arcana_computation::Lambda;
 use arcana_resolver::Native;
-use arcana_semantics::normalize_name;
+use arcana_syntax::identifier;
 
 use crate::heap::{CollectionId, Env, Marker, Owner, Trace};
 use crate::units::UnitId;
@@ -160,7 +160,7 @@ impl Record {
     /// Repeated lookups in large records share an index across clones.
     pub fn get(&self, name: &str) -> Option<Value> {
         const INITIAL_SCANS: usize = 8;
-        let key = normalize_name(name);
+        let key = identifier::normalize(name);
         if let Some(index) = &self.index
             && (index.positions.get().is_some()
                 || index.scans.fetch_add(1, Ordering::Relaxed) >= INITIAL_SCANS)

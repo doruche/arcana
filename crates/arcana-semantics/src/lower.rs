@@ -1,11 +1,11 @@
-use arcana_ir::builder::Builder;
-use arcana_ir::{BindingKind, ExprId, ExprKind, Field};
+use arcana_bound::builder::Builder;
+use arcana_bound::{BindingKind, ExprId, ExprKind, Field};
 use arcana_syntax::ast::{Ast, Event, ExprKind as Syntax};
 
 use crate::names::name;
 use crate::resolve::Bindings;
 
-pub(super) fn lower(ast: &Ast, bindings: &Bindings, ir: &mut Builder) -> ExprId {
+pub(super) fn lower(ast: &Ast, bindings: &Bindings, builder: &mut Builder) -> ExprId {
     let mut results = ast.expr_map(None);
     for event in ast.walk() {
         let Event::Exit(expr) = event else { continue };
@@ -69,7 +69,7 @@ pub(super) fn lower(ast: &Ast, bindings: &Bindings, ir: &mut Builder) -> ExprId 
                 parameters: parameters
                     .map(|parameter| {
                         let id = bindings.get(parameter);
-                        ir.bind(id, BindingKind::Parameter);
+                        builder.bind(id, BindingKind::Parameter);
                         id
                     })
                     .collect(),
@@ -81,13 +81,13 @@ pub(super) fn lower(ast: &Ast, bindings: &Bindings, ir: &mut Builder) -> ExprId 
                     .map(|definition| {
                         let id = bindings.get(definition.name());
                         let value = result(definition.value());
-                        ir.bind(id, BindingKind::Definition { value });
+                        builder.bind(id, BindingKind::Definition { value });
                         id
                     })
                     .collect(),
             },
         };
-        results[expr] = Some(ir.expression(expr.range(), kind));
+        results[expr] = Some(builder.expression(expr.range(), kind));
     }
     results[ast.root()].expect("lowered root")
 }

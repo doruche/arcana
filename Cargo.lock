@@ -82,15 +82,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcana-bound"
+version = "0.0.1"
+dependencies = [
+ "arcana-source",
+ "arcana-syntax",
+]
+
+[[package]]
 name = "arcana-cli"
 version = "0.0.1"
 dependencies = [
  "annotate-snippets",
  "anstream",
  "arcana",
+ "arcana-bound",
  "arcana-computation",
  "arcana-diagnostics",
- "arcana-ir",
  "arcana-parser",
  "arcana-project",
  "arcana-resolver",
@@ -108,7 +116,7 @@ dependencies = [
 name = "arcana-computation"
 version = "0.0.1"
 dependencies = [
- "arcana-ir",
+ "arcana-bound",
  "arcana-parser",
  "arcana-semantics",
  "arcana-source",
@@ -119,14 +127,6 @@ name = "arcana-diagnostics"
 version = "0.0.1"
 dependencies = [
  "arcana-source",
-]
-
-[[package]]
-name = "arcana-ir"
-version = "0.0.1"
-dependencies = [
- "arcana-source",
- "arcana-syntax",
 ]
 
 [[package]]
@@ -163,8 +163,8 @@ dependencies = [
 name = "arcana-semantics"
 version = "0.0.1"
 dependencies = [
+ "arcana-bound",
  "arcana-diagnostics",
- "arcana-ir",
  "arcana-parser",
  "arcana-source",
  "arcana-syntax",

@@ -45,7 +45,7 @@ on the parser's internal state.
 
 [Static analysis](../crates/arcana-semantics/docs/analysis.md) resolves names
 and checks the entire tree before producing a
-[Bound IR unit](../crates/arcana-ir/README.md).
+[Bound IR unit](../crates/arcana-bound/README.md).
 This representation preserves expression structure and replaces lexical
 name lookups with binding IDs.
 

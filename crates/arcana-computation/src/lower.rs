@@ -4,7 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-use arcana_ir::{self as bound, BinaryOp, BindingId, BindingKind, ExprId, ExprKind, UnaryOp};
+use arcana_bound::{self as bound, BinaryOp, BindingId, BindingKind, ExprId, ExprKind, UnaryOp};
 
 use super::{
     Action, Arguments, Arithmetic, Capture, CodeId, Computation, Continuation, Form, Local,

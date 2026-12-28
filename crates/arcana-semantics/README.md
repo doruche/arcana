@@ -1,13 +1,13 @@
 # arcana-semantics
 
 `analyze(&ast)` checks one complete syntax tree and returns a Bound IR
-unit (`arcana_ir::Unit`).
+unit (`arcana_bound::Unit`).
 It resolves lexical names and checks all bindings and record fields, even in
 unselected branches and unused definitions.
 The returned unit keeps the original source alive independently of the AST.
 
 ```rust
-use arcana_ir::{ExprKind, Unit};
+use arcana_bound::{ExprKind, Unit};
 use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::SourceText;
@@ -27,8 +27,8 @@ assert_eq!(binding, definitions[0]);
 assert_eq!(unit[binding].name.range, 10..11);
 ```
 
-Use `normalize_name` to compare an external spelling with a binding, field
-or selector in Bound IR.
+Use `arcana_syntax::identifier::normalize` to compare an external spelling
+with a binding, field or selector in Bound IR.
 The original spelling remains available through the source range.
 Source references retain their contents without opening the target.
 

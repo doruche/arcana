@@ -1,5 +1,5 @@
 [package]
-name = "arcana-ir"
+name = "arcana-bound"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

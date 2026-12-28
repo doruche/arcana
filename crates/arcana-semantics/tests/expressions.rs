@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use arcana_ir::{BinaryOp, BindingKind, ExprId, ExprKind, UnaryOp, Unit};
+use arcana_bound::{BinaryOp, BindingKind, ExprId, ExprKind, UnaryOp, Unit};
 use arcana_parser::Parser;
 use arcana_semantics::analyze;
 use arcana_source::SourceText;

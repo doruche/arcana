@@ -31,7 +31,7 @@ The [language reference](../reference/README.md) defines program behavior.
 | [`arcana-diagnostics`](../crates/arcana-diagnostics/README.md) | Diagnostics, notes and display |
 | [`arcana-syntax`](../crates/arcana-syntax/README.md) | Tokens, operators and syntax trees |
 | [`arcana-parser`](../crates/arcana-parser/README.md) | [Scanning and grouping expressions](../crates/arcana-parser/docs/parsing.md) |
-| [`arcana-ir`](../crates/arcana-ir/README.md) | Bound IR with checked expressions and lexical bindings |
+| [`arcana-bound`](../crates/arcana-bound/README.md) | Bound IR with checked expressions and lexical bindings |
 | [`arcana-semantics`](../crates/arcana-semantics/README.md) | [Static checks and lowering to Bound IR](../crates/arcana-semantics/docs/analysis.md) |
 | [`arcana-computation`](../crates/arcana-computation/README.md) | [Lowering to Computation IR](../crates/arcana-computation/docs/lowering.md) with explicit demands and capture plans |
 | [`arcana-resolver`](../crates/arcana-resolver/README.md) | File and native targets, named dependency lookup and canonical paths |
