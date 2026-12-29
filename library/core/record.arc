@@ -16,13 +16,17 @@
     omit: |r, names| select(r, names, false),
 
     // Keep the left field positions, then append new fields in right order.
-    merge: |left, right| from_entries(list.concat([
-        list.map(entries(left), |e| {
-            name: e.name,
-            value: get_or(right, e.name, e.value),
-        }),
-        list.filter(entries(right), |e| not has(left, e.name)),
-    ])),
+    merge: |left, right|
+        from_entries(list.concat([
+            list.map(
+                entries(left),
+                |e| {
+                    name: e.name,
+                    value: get_or(right, e.name, e.value),
+                },
+            ),
+            list.filter(entries(right), |e| not has(left, e.name)),
+        ])),
 } where {
     list = <./list.arc>,
     entries = <native/record/entries>,

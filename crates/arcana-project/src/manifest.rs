@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::num::{NonZeroU8, NonZeroU16, NonZeroU64};
 use std::path::{Path, PathBuf};
 
 use arcana_diagnostics::{Diagnostic, FileError};
@@ -22,30 +23,96 @@ pub struct Project {
 
 impl Project {
     pub(super) fn read(root: &Path) -> Result<Self, Error> {
-        let path = root.join(MANIFEST);
-        let bytes = fs::read(&path).map_err(|error| FileError::new(&path, error))?;
-        let text = SourceText::from_bytes(bytes).map_err(|error| Error::Manifest {
-            path: path.clone(),
-            text: None,
-            diagnostic: Diagnostic::invalid_utf8(&error),
-        })?;
-        let dependencies = parse(text.as_str()).map_err(|diagnostic| Error::Manifest {
-            path,
-            text: Some(text),
-            diagnostic,
-        })?;
         Ok(Self {
             root: root.to_owned(),
-            dependencies,
+            dependencies: read(root, dependencies)?,
         })
     }
 }
 
-fn only_key(table: &DeTable<'_>, expected: &str) -> Result<(), Diagnostic> {
+/// Explicit overrides in one manifest's optional `[fmt]` table.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FormatSettings {
+    pub line_width: Option<NonZeroU16>,
+    pub indent_width: Option<NonZeroU8>,
+}
+
+impl FormatSettings {
+    /// Read only the formatting settings at this project root.
+    /// Dependency declarations are not validated.
+    pub fn read(root: &Path) -> Result<Self, Error> {
+        read(root, |document| {
+            let Some(value) = document.get("fmt") else {
+                return Ok(Self::default());
+            };
+            let table = value
+                .get_ref()
+                .as_table()
+                .ok_or_else(|| Diagnostic::error("expected a fmt table", value.span()))?;
+            only_keys(table, &["line_width", "indent_width"])?;
+            Ok(Self {
+                line_width: width(table, "line_width", u16::MAX)?,
+                indent_width: width(table, "indent_width", u8::MAX)?,
+            })
+        })
+    }
+}
+
+fn width<T: TryFrom<NonZeroU64>>(
+    table: &DeTable<'_>,
+    key: &str,
+    maximum: impl std::fmt::Display,
+) -> Result<Option<T>, Diagnostic> {
+    let Some(value) = table.get(key) else {
+        return Ok(None);
+    };
+    value
+        .get_ref()
+        .as_integer()
+        .and_then(|number| u64::from_str_radix(number.as_str(), number.radix()).ok())
+        .and_then(NonZeroU64::new)
+        .and_then(|number| T::try_from(number).ok())
+        .map(Some)
+        .ok_or_else(|| {
+            Diagnostic::error(
+                format!("expected '{key}' to be an integer from 1 to {maximum}"),
+                value.span(),
+            )
+        })
+}
+
+fn read<T>(
+    root: &Path,
+    decode: impl FnOnce(&DeTable<'_>) -> Result<T, Diagnostic>,
+) -> Result<T, Error> {
+    let path = root.join(MANIFEST);
+    let bytes = fs::read(&path).map_err(|error| FileError::new(&path, error))?;
+    let text = SourceText::from_bytes(bytes).map_err(|error| Error::Manifest {
+        path: path.clone(),
+        text: None,
+        diagnostic: Diagnostic::invalid_utf8(&error),
+    })?;
+    DeTable::parse(text.as_str())
+        .map_err(|error| Diagnostic::error(error.message(), error.span().unwrap_or_default()))
+        .and_then(|document| {
+            only_keys(document.get_ref(), &["dependencies", "fmt"])?;
+            decode(document.get_ref())
+        })
+        .map_err(|diagnostic| Error::Manifest {
+            path,
+            text: Some(text),
+            diagnostic,
+        })
+}
+
+fn only_keys(table: &DeTable<'_>, expected: &[&str]) -> Result<(), Diagnostic> {
     for key in table.keys() {
-        if key.get_ref() != expected {
+        if !expected.iter().any(|&name| key.get_ref() == name) {
             return Err(Diagnostic::error(
-                format!("unknown key '{key}', expected '{expected}'"),
+                format!(
+                    "unknown key '{key}', expected '{}'",
+                    expected.join("' or '")
+                ),
                 key.span(),
             ));
         }
@@ -60,7 +127,7 @@ fn dependency_path(name: &str, declaration: &Spanned<DeValue<'_>>) -> Result<Pat
             declaration.span(),
         )
     })?;
-    only_key(fields, "path")?;
+    only_keys(fields, &["path"])?;
     let value = fields.get("path").ok_or_else(|| {
         Diagnostic::error(
             format!("missing path for dependency '{name}'"),
@@ -77,11 +144,8 @@ fn dependency_path(name: &str, declaration: &Spanned<DeValue<'_>>) -> Result<Pat
         })
 }
 
-fn parse(input: &str) -> Result<BTreeMap<String, PathBuf>, Diagnostic> {
-    let document = DeTable::parse(input)
-        .map_err(|error| Diagnostic::error(error.message(), error.span().unwrap_or_default()))?;
-    only_key(document.get_ref(), "dependencies")?;
-    let Some(table) = document.get_ref().get("dependencies") else {
+fn dependencies(document: &DeTable<'_>) -> Result<BTreeMap<String, PathBuf>, Diagnostic> {
+    let Some(table) = document.get("dependencies") else {
         return Ok(BTreeMap::new());
     };
     let declarations = table

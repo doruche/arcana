@@ -23,6 +23,19 @@ An absolute path identifies its own location.
 Relative paths start at the declaring manifest's directory.
 The target directory must have its own `arcana.toml`.
 
+## Formatting settings
+
+`Projects::nearest_root` locates a project without parsing its manifest.
+`FormatSettings::read` reads the optional `[fmt]` table at that root.
+It returns only the specified overrides for `line_width` and `indent_width`.
+An omitted field stays unset even if an enclosing project supplies it.
+
+Formatting and dependency lookup both require valid TOML and reject unknown
+top-level keys.
+Each checks only the contents of its own table, so a wrong indentation
+setting cannot block dependency lookup and a malformed dependency declaration
+cannot block formatting.
+
 ## Finding a project
 
 `Projects` supplies local dependencies to `arcana_resolver::Resolver`.

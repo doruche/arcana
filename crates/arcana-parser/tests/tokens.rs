@@ -133,3 +133,52 @@ fn conformance_literal_positions_are_original_byte_offsets() {
         assert_eq!(actual, expected);
     }
 }
+
+#[test]
+fn lexemes_cover_the_source_after_the_signature_in_order() {
+    use arcana_syntax::Lexeme::*;
+
+    let source = SourceText::new("\u{feff} // 猫\r\na\t<= <//\n>\r// end\n ");
+    let mut events = Vec::new();
+    Parser::new(&source)
+        .on_lexeme(|event| events.push(event))
+        .parse()
+        .unwrap();
+    assert!(matches!(events[..], [
+        Whitespace { text: " ", .. }, LineComment { text: "// 猫", .. },
+        Whitespace { text: "\r\n", .. }, Token(a),
+        Whitespace { text: "\t", .. }, Token(op),
+        Whitespace { text: " ", .. }, Token(reference),
+        Whitespace { text: "\r", .. }, LineComment { text: "// end", .. },
+        Whitespace { text: "\n ", .. },
+    ] if a.kind() == Identifier && op.kind() == LtEq && reference.kind() == SourceRef));
+    let mut offset = source.content_start();
+    for event in events {
+        assert_eq!(event.range().start, offset);
+        assert!(std::ptr::eq(
+            event.text(),
+            source.slice(event.range()).unwrap()
+        ));
+        offset = event.range().end;
+    }
+    assert_eq!(offset, source.as_str().len());
+}
+
+#[test]
+fn lexemes_stop_at_incomplete_tokens_but_include_scanned_trivia() {
+    for (text, prefix) in [
+        ("r. // why\n<foo>", "r. // why\n"),
+        ("[ // end", "[ // end"),
+        ("a // b\n + \"unfinished", "a // b\n + "),
+        ("[1 2, 3]", "[1 2"),
+    ] {
+        let source = SourceText::new(text);
+        let mut seen = String::new();
+        let error = Parser::new(&source)
+            .on_lexeme(|event| seen.push_str(event.text()))
+            .parse()
+            .unwrap_err();
+        assert_eq!(seen, prefix);
+        assert_eq!(error, Parser::new(&source).parse().unwrap_err());
+    }
+}

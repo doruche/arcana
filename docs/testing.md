@@ -8,11 +8,16 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo run --quiet --locked --bin arcana -- test
+git ls-files -z -- '*.arc' | xargs -0 cargo run --quiet --locked --bin arcana -- fmt --check --
 cargo test --workspace --locked --release
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --locked --no-deps
 python3 scripts/check-rustdoc.py target/doc
 cargo run --quiet --locked -p arcana --example route
 ```
+
+The [formatting check](../crates/arcana-cli/README.md#formatting-source)
+selects tracked files across all projects, including the CLI templates.
+A plain `arcana fmt` stops at nested project boundaries.
 
 The [route example](../crates/arcana/examples/route.rs) prints `Meadow`
 and `Harbor` once each, on separate lines.
@@ -81,6 +86,7 @@ Cargo runs the Rust tests and documentation examples.
 | --- | --- |
 | Byte offsets and positions | [Source locations](../crates/arcana-source/tests/locations.rs) |
 | Token boundaries and grouping | [Tokens](../crates/arcana-parser/tests/tokens.rs) · [Grammar](../crates/arcana-parser/tests/grammar.rs) · [Operator pairs](../crates/arcana-parser/tests/operators.rs) |
+| Layout, source preservation and file updates | [Formatting](../crates/arcana-fmt/tests/format.rs) · [Format command](../crates/arcana-cli/tests/fmt.rs) |
 | Tree and binding invariants | [Syntax storage](../crates/arcana-syntax/tests/storage.rs) · [Bound IR builder](../crates/arcana-bound/tests/builder.rs) |
 | Name resolution and Bound IR | [Static semantics](../crates/arcana-semantics/tests/conformance.rs) · [Expression roles and ranges](../crates/arcana-semantics/tests/expressions.rs) |
 | Computation IR | [Structural checks](../crates/arcana-computation/src/check/tests.rs) · [Demands and suspension boundaries](../crates/arcana-computation/tests/lowering.rs) · [Capture plans](../crates/arcana-computation/tests/captures.rs) |

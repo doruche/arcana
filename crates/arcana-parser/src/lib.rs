@@ -2,6 +2,7 @@
 
 mod error;
 mod lexer;
+mod observer;
 mod parser;
 
 pub use parser::Parser;

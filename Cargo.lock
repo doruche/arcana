@@ -99,6 +99,7 @@ dependencies = [
  "arcana-bound",
  "arcana-computation",
  "arcana-diagnostics",
+ "arcana-fmt",
  "arcana-parser",
  "arcana-project",
  "arcana-resolver",
@@ -127,6 +128,17 @@ name = "arcana-diagnostics"
 version = "0.0.1"
 dependencies = [
  "arcana-source",
+]
+
+[[package]]
+name = "arcana-fmt"
+version = "0.0.1"
+dependencies = [
+ "arcana-diagnostics",
+ "arcana-parser",
+ "arcana-source",
+ "arcana-syntax",
+ "unicode-width",
 ]
 
 [[package]]

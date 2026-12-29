@@ -21,10 +21,16 @@
     transformation: {
         scale: test.equal(r.map_values({ x: 3 }, |v| v * 2), { x: 6 }),
         deferred: test.equal(r.keys(r.map_values(sample, unused)), r.keys(sample)),
-        rename: test.equal(r.map_entries({ x: 3 }, |e| {
-            name: "y",
-            value: [e.name, e.value],
-        }), { y: ["x", 3] }),
+        rename: test.equal(
+            r.map_entries(
+                { x: 3 },
+                |e| {
+                    name: "y",
+                    value: [e.name, e.value],
+                },
+            ),
+            { y: ["x", 3] },
+        ),
         filter: test.equal(r.filter(sample, |e| e.name == "é"), { é: 42 }),
         pick: test.equal(r.keys(r.pick(sample, ["a", decomposed])), ["é", "a"]),
         omit: test.equal(r.keys(r.omit(sample, [decomposed, "absent"])), ["z", "a"]),

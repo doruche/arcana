@@ -4,8 +4,11 @@ The [parser](../README.md) requests tokens from the
 [lexer](../src/lexer.rs) as it builds a
 [syntax tree](../../arcana-syntax/README.md).
 It keeps one lookahead slot.
-Caching a complete token also sends its source view to the observer.
+The parser selects its [observer](../src/observer.rs) once before scanning.
+With `on_lexeme`, the lexer reports whitespace and comments as it skips them.
+Caching a complete token sends its source view to the observer.
 A second look at that slot produces no further event.
+An ordinary parse skips construction of both token views and trivia slices.
 
 ## Resolving `<`
 

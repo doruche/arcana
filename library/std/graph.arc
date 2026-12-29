@@ -1,16 +1,17 @@
 {
     reachable: |root, neighbors| search(root, neighbors, |node| false).nodes,
-    find_path: |root, neighbors, predicate|
-        search(root, neighbors, predicate).path,
+    find_path: |root, neighbors, predicate| search(root, neighbors, predicate).path,
     has_path: |root, neighbors, target| (
-        search(root, neighbors, |node| node == end).found
-        where { end = with_node(target, target) }
+        search(root, neighbors, |node| node == end).found where { end = with_node(target, target) }
     ),
     incoming: |nodes, neighbors, target| (
-        list.filter(nodes, |source| with_node(
-            source,
-            list.any(neighbors(source), |node| with_node(node, node == end)),
-        ))
+        list.filter(
+            nodes,
+            |source| with_node(
+                source,
+                list.any(neighbors(source), |node| with_node(node, node == end)),
+            ),
+        )
         where { end = with_node(target, target) }
     ),
 } where {
@@ -39,7 +40,8 @@
             ),
             scan = |queue, seen, next, candidates, i, prefix| (
                 if i == list.length(candidates) then expand(queue, seen, next)
-                else with_node(node,
+                else with_node(
+                    node,
                     if seen(node) then advance(queue, seen)
                     else if matches(node) then { found: true, path: path }
                     else advance(

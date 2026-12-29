@@ -8,15 +8,12 @@
 
     starts_with: |s, prefix| matches_at(points(s), points(prefix), 0),
     ends_with: |s, suffix| (
-        matches_at(xs, ys, length(xs) - length(ys))
-        where { xs = points(s), ys = points(suffix) }
+        matches_at(xs, ys, length(xs) - length(ys)) where { xs = points(s), ys = points(suffix) }
     ),
     contains: |s, part| search(points(s), points(part))(0) != null,
     join: |strings, separator| (
         if n == 0 then ""
-        else concat(list.generate(2 * n - 1, |i|
-            if i % 2 == 0 then strings[i / 2] else separator
-        ))
+        else concat(list.generate(2 * n - 1, |i| if i % 2 == 0 then strings[i / 2] else separator))
         where { n = length(strings) }
     ),
     split: split,
@@ -43,13 +40,9 @@
         where {
             n = length(xs),
             width = length(ys),
-            prefix = list.generate(width, |i|
-                if i == 0 then 0 else advance(prefix[i - 1], ys[i])
-            ),
+            prefix = list.generate(width, |i| if i == 0 then 0 else advance(prefix[i - 1], ys[i])),
             advance = |j, x|
-                if ys[j] == x then j + 1
-                else if j == 0 then 0
-                else advance(prefix[j - 1], x),
+                if ys[j] == x then j + 1 else if j == 0 then 0 else advance(prefix[j - 1], x),
             go = |i, matched|
                 if matched == width then i - width
                 else if i == n then null
@@ -70,10 +63,13 @@
             // At most n + 1 parts. Each search resumes after the previous
             // separator. Only demand endpoints through the first missing match.
             start = |i| if i == 0 then 0 else ends[i - 1] + width,
-            ends = list.generate(n + 1, |i| (
-                if pos == null then n else pos
-                where { pos = seek(start(i)) }
-            )),
+            ends = list.generate(
+                n + 1,
+                |i| (
+                    if pos == null then n else pos
+                    where { pos = seek(start(i)) }
+                ),
+            ),
             last = list.find_index(ends, |end| end == n),
         }
     ),
