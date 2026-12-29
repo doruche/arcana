@@ -1,10 +1,10 @@
 use arcana_source::TextRange;
 use arcana_syntax::ast::storage::{Definition, ExprKind, Field, Id};
-use arcana_syntax::{Token, TokenKind};
+use arcana_syntax::{Lexeme, TokenKind};
 
 use super::{Frame, ParseResult, Parser, Step};
 
-impl<'src, F: FnMut(Token<'src>)> Parser<'src, F> {
+impl<'src, F: FnMut(Lexeme<'src>)> Parser<'src, F> {
     /// Consume a closing delimiter (possibly after a trailing comma), or
     /// position the parser at the start of the next member.
     fn end_of_members(

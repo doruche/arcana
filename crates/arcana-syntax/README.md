@@ -59,6 +59,9 @@ An `Identifier` preserves each occurrence of a name before normalization.
 A `SourceRef` exposes both the full spelling and the exact interior through
 `content()` and `content_range()`.
 A `Token` borrows its spelling directly and can outlive the observer call.
+A `Lexeme` is a token, a run of whitespace or a line comment.
+It exposes the same `text()` and `range()` views.
+The tree retains the source without storing a list of lexemes.
 
 ## Constructing syntax
 

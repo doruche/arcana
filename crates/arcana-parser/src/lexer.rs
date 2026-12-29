@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use arcana_source::SourceText;
 use arcana_syntax::token::storage::Token;
-use arcana_syntax::{TokenKind, identifier};
+use arcana_syntax::{Lexeme, TokenKind, identifier};
 
 use crate::error::LexError;
 
@@ -53,14 +53,30 @@ impl<'src> Lexer<'src> {
         TokenKind::NumberLiteral
     }
 
-    fn skip_trivia(&mut self) {
+    fn skip_trivia(&mut self, mut observer: Option<&mut impl FnMut(Lexeme<'src>)>) {
         loop {
-            let rest = self.text[self.offset..].trim_start_matches([' ', '\t', '\r', '\n']);
+            let start = self.offset;
+            let rest = self.text[start..].trim_start_matches([' ', '\t', '\r', '\n']);
             self.offset = self.text.len() - rest.len();
+            if start != self.offset
+                && let Some(report) = &mut observer
+            {
+                report(Lexeme::Whitespace {
+                    start,
+                    text: &self.text[start..self.offset],
+                });
+            }
             if !rest.starts_with("//") {
                 return;
             }
+            let start = self.offset;
             self.offset += rest.find(['\r', '\n']).unwrap_or(rest.len());
+            if let Some(report) = &mut observer {
+                report(Lexeme::LineComment {
+                    start,
+                    text: &self.text[start..self.offset],
+                });
+            }
         }
     }
 
@@ -97,8 +113,16 @@ impl<'src> Lexer<'src> {
         })
     }
 
-    pub(crate) fn scan(&mut self) -> Result<Scan, LexError> {
-        self.skip_trivia();
+    #[cfg(test)]
+    fn scan(&mut self) -> Result<Scan, LexError> {
+        self.scan_observing(None::<&mut fn(Lexeme<'src>)>)
+    }
+
+    pub(crate) fn scan_observing(
+        &mut self,
+        observer: Option<&mut impl FnMut(Lexeme<'src>)>,
+    ) -> Result<Scan, LexError> {
+        self.skip_trivia(observer);
         let start = self.offset;
         let Some(ch) = self.text[start..].chars().next() else {
             return Ok(Scan::Eof(start));

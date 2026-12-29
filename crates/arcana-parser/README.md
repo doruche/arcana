@@ -31,3 +31,29 @@ Observed tokens borrow the caller's `SourceText` and can outlive the parser.
 An unresolved `<` and the end of input produce no events.
 For example, in `r.<foo>` the parser expects a field name at `<`.
 Only `r` and `.` reach the observer.
+
+## Observing trivia
+
+Use `on_lexeme` for a single stream of tokens, whitespace and line comments.
+A successful parse covers the whole source after the optional UTF-8 signature,
+including trivia before the expression and after it.
+On failure the stream ends after the last complete piece scanned, which can
+include lookahead or a comment before a malformed token.
+
+```rust
+use arcana_parser::Parser;
+use arcana_source::SourceText;
+use arcana_syntax::Lexeme;
+
+let source = SourceText::new("x // a name\n");
+let mut comments = Vec::new();
+Parser::new(&source)
+    .on_lexeme(|event| {
+        if let Lexeme::LineComment { text, .. } = event {
+            comments.push(text);
+        }
+    })
+    .parse()
+    .unwrap();
+assert_eq!(comments, ["// a name"]);
+```

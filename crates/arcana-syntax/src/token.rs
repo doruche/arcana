@@ -66,6 +66,40 @@ impl<'src> Token<'src> {
     }
 }
 
+/// One complete piece of source, including trivia between tokens.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Lexeme<'src> {
+    Token(Token<'src>),
+    /// A nonempty run of spaces, tabs and line breaks.
+    Whitespace {
+        start: usize,
+        text: &'src str,
+    },
+    /// Includes the opening `//`, excludes the line break.
+    LineComment {
+        start: usize,
+        text: &'src str,
+    },
+}
+
+impl<'src> Lexeme<'src> {
+    pub fn range(self) -> TextRange {
+        match self {
+            Self::Token(token) => token.range(),
+            Self::Whitespace { start, text } | Self::LineComment { start, text } => {
+                start..start + text.len()
+            },
+        }
+    }
+
+    pub fn text(self) -> &'src str {
+        match self {
+            Self::Token(token) => token.text(),
+            Self::Whitespace { text, .. } | Self::LineComment { text, .. } => text,
+        }
+    }
+}
+
 /// Low-level tokens for scanning and parser lookahead.
 pub mod storage {
     use arcana_source::{SourceText, TextRange};
