@@ -16,6 +16,7 @@ arcana.workspace = true
 arcana-bound.workspace = true
 arcana-computation.workspace = true
 arcana-diagnostics.workspace = true
+arcana-fmt.workspace = true
 arcana-parser.workspace = true
 arcana-project.workspace = true
 arcana-resolver.workspace = true
@@ -26,8 +27,6 @@ arcana-test.workspace = true
 annotate-snippets = "0.12.18"
 anstream = "1"
 clap = { version = "4", features = ["derive", "wrap_help"] }
+tempfile.workspace = true
 terminal_size = "0.4"
 unicode-width = "0.2"
-
-[dev-dependencies]
-tempfile.workspace = true

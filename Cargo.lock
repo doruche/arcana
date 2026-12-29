@@ -99,6 +99,7 @@ dependencies = [
  "arcana-bound",
  "arcana-computation",
  "arcana-diagnostics",
+ "arcana-fmt",
  "arcana-parser",
  "arcana-project",
  "arcana-resolver",

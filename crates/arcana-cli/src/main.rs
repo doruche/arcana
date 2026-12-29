@@ -1,4 +1,5 @@
 mod driver;
+mod fmt;
 mod inspect;
 mod scaffold;
 mod test;
@@ -45,6 +46,12 @@ enum Command {
     },
     /// Run a test suite, or list its cases without opening their payloads.
     Test(test::Options),
+    /// Format files in place, or read stdin and write stdout with -.
+    ///
+    /// Without files, format the nearest project, excluding nested projects.
+    /// Explicit files use their own projects' settings. Stdin uses the current
+    /// directory. Command-line settings override [fmt] in arcana.toml.
+    Fmt(fmt::Options),
     /// Check the syntax and static semantics of one source unit.
     Check(driver::Input),
     /// Show one source unit without loading references or evaluating it.
@@ -81,6 +88,7 @@ fn main() -> ExitCode {
 fn run(command: Command) -> Result<ExitCode, Box<dyn Error>> {
     match command {
         Command::Test(options) => return test::run(options),
+        Command::Fmt(options) => return fmt::run(options),
         Command::Check(input) => return input.check(),
         Command::Inspect(stage) => return stage.run(),
         Command::New { path } => created(scaffold::create(&path)?)?,

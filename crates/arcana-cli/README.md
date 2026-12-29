@@ -27,8 +27,8 @@ Pass `--color` before or after the subcommand to override automatic detection.
 
 Plain redirected diagnostics use a compact location-first format.
 They escape control characters in file names, including line breaks.
-The data on stdout from `resolve`, `inspect` and `test --list -q` stays plain
-in all modes.
+Output from `fmt`, `resolve`, `inspect` and `test --list -q` stays plain on
+stdout in all modes.
 
 ## Projects and references
 
@@ -84,6 +84,44 @@ referring file belongs to the toolchain's core project.
 ```sh
 target/debug/arcana resolve --from library/core/main.arc '<native/type>'
 ```
+
+## Formatting source
+
+```sh
+target/debug/arcana fmt --check
+target/debug/arcana fmt examples/route/main.arc examples/route/tests/main.arc
+printf 'f(x,y)where{x=1}' | target/debug/arcana fmt -
+```
+
+`arcana fmt` updates `.arc` files in the nearest project, starting at its root.
+It skips nested projects, symbolic links, names beginning with a dot and
+directories named `target`.
+It includes unreferenced sources and never follows dependency declarations.
+Outside a project, supply explicit files or standard input.
+
+Explicit files can belong to different projects or stand alone.
+An explicit symbolic link selects its target and the target's settings.
+The same canonical file is processed once.
+Pass `-` alone to read stdin and write the formatted source to stdout.
+Stdin uses the project containing the current directory, if any.
+
+`--check` leaves files untouched and prints one name per input that would
+change, using `<stdin>` for standard input.
+It returns status 1 for differences or errors.
+The command stages changes in temporary files alongside the originals.
+An input, configuration or staging error prevents all replacements.
+It then checks each original for changed content before replacing it.
+Replacement is atomic per file and retains permission bits.
+Extended attributes and access control lists may change.
+A failure at this stage can leave earlier replacements in place.
+On Unix the command refuses to replace a file with multiple hard links.
+Unchanged files keep their modification times.
+
+`--line-width` and `--indent-width` override the nearest project's
+[formatting settings](../../docs/projects.md#formatting-settings).
+The [formatter](../arcana-fmt/README.md#layout) requires valid syntax.
+Unresolved names and missing dependencies are fine.
+Use a trailing comma to keep a short list of members on separate lines.
 
 ## Testing a project
 
