@@ -22,6 +22,8 @@ jobs:
       - run: cargo test --workspace --locked
       - name: Run Arcana suites
         run: cargo run --quiet --locked --bin arcana -- test
+      - name: Check tracked Arcana sources across projects
+        run: git ls-files -z -- '*.arc' | xargs -0 cargo run --quiet --locked --bin arcana -- fmt --check --
       - run: cargo test --workspace --locked --release
       - run: cargo doc --workspace --no-deps --locked
         env:
