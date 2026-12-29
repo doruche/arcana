@@ -130,6 +130,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcana-fmt"
+version = "0.0.1"
+dependencies = [
+ "arcana-diagnostics",
+ "arcana-parser",
+ "arcana-source",
+ "arcana-syntax",
+ "unicode-width",
+]
+
+[[package]]
 name = "arcana-parser"
 version = "0.0.1"
 dependencies = [
