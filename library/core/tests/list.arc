@@ -28,9 +28,13 @@
         drop: test.equal(list.drop([unused, 2, 3], 1), [2, 3]),
         zip: test.equal(list.zip([1, 2, unused], ["a", "b"]), [[1, "a"], [2, "b"]]),
         zip_with: test.equal(list.zip_with([2], [3, unused], |x, y| x - y), [-1]),
-        enumerate: test.equal(list.enumerate([9, 8]), [
-            { index: 0, value: 9 }, { index: 1, value: 8 },
-        ]),
+        enumerate: test.equal(
+            list.enumerate([9, 8]),
+            [
+                { index: 0, value: 9 },
+                { index: 1, value: 8 },
+            ],
+        ),
     },
 
     folds: {

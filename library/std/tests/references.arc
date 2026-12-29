@@ -15,10 +15,8 @@
             refs.fold(root, [], |link, rest| list.prepend(rest, link)),
             expected,
         ),
-        predicate: test.assert(refs.any(root, |link|
-            link.path == ["a", 1, "next"])),
-        all: test.assert(refs.all(root, |link|
-            link.target == bob or link.target == sol)),
+        predicate: test.assert(refs.any(root, |link| link.path == ["a", 1, "next"])),
+        all: test.assert(refs.all(root, |link| link.target == bob or link.target == sol)),
     },
     demand: {
         first: test.equal(refs.fold(lazy, broken, first_target), bob),
@@ -28,16 +26,18 @@
         depth_zero: test.equal(refs.collect_to_depth(arcanum bob, 0), direct),
     },
     recursion: {
-        record: test.equal(refs.collect_to_depth(arcanum nested, 2), [
-            { path: ["self", "next"], target: bob },
-            { path: ["next"], target: bob },
-        ]),
+        record: test.equal(
+            refs.collect_to_depth(arcanum nested, 2),
+            [
+                { path: ["self", "next"], target: bob },
+                { path: ["next"], target: bob },
+            ],
+        ),
         list: test.equal(
             refs.fold_to_depth(arcanum chain, 3, 0, |link, n| 1 + n),
             3,
         ),
-        short_circuit: test.assert(refs.any(arcanum chain, |link|
-            link.path == [1, 1, 0])),
+        short_circuit: test.assert(refs.any(arcanum chain, |link| link.path == [1, 1, 0])),
     },
 } where {
     test = <test/main.arc>,

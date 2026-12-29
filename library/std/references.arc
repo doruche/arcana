@@ -30,23 +30,26 @@
         |children| |rest| list.foldr(children, rest, |child, tail| child(tail)),
     )(initial),
 
-    walk = |root, depth, leaf, group| (visit(decipher root, [], depth) where {
-        visit = |value, path, remaining| (
-            if kind == "arcanum" then leaf({ path: path, target: value })
-            else if remaining == 0 then group([])
-            else if kind == "record" then group(list.map(
-                core.record.entries(value),
-                |field| visit(field.value, list.append(path, field.name), next),
-            ))
-            else if kind == "list" then group(list.map_indexed(
-                value,
-                |i, child| visit(child, list.append(path, i), next),
-            ))
-            else group([])
-            where {
-                kind = core.type(value),
-                next = if remaining == null then null else remaining - 1,
-            }
-        ),
-    }),
+    walk = |root, depth, leaf, group| (
+        visit(decipher root, [], depth)
+        where {
+            visit = |value, path, remaining| (
+                if kind == "arcanum" then leaf({ path: path, target: value })
+                else if remaining == 0 then group([])
+                else if kind == "record" then group(list.map(
+                    core.record.entries(value),
+                    |field| visit(field.value, list.append(path, field.name), next),
+                ))
+                else if kind == "list" then group(list.map_indexed(
+                    value,
+                    |i, child| visit(child, list.append(path, i), next),
+                ))
+                else group([])
+                where {
+                    kind = core.type(value),
+                    next = if remaining == null then null else remaining - 1,
+                }
+            ),
+        }
+    ),
 }
