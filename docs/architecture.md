@@ -27,6 +27,12 @@ The [CLI printers](../crates/arcana-cli/src/inspect.rs) assign labels within
 each listing using the read-only syntax and IR interfaces.
 The runtime keeps no display tables.
 
+The [formatter](../crates/arcana-fmt/README.md) uses the same parser.
+It observes tokens and trivia in source order and uses the AST to choose
+break points and indentation.
+The CLI selects files, reads project settings and writes changes.
+Neither name resolution nor evaluation participates in formatting.
+
 ## Representations and passes
 
 Consider a list that uses the same definition twice and calls a function

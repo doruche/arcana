@@ -62,10 +62,32 @@ Any source file can serve as an entry.
 A library can group values into a record or expose individual files.
 File references always include the desired file name.
 
-## How names are resolved
+## Formatting settings
 
 The manifest is a UTF-8 TOML document.
-Its only supported top-level key is the optional `dependencies` table.
+Its optional top-level tables are `dependencies` and `fmt`.
+A project can override either of the following defaults.
+
+```toml
+[fmt]
+line_width = 100
+indent_width = 4
+```
+
+`line_width` sets the target in display columns (1 to 65535).
+`indent_width` sets the number of spaces per level (1 to 255).
+[Formatting](../crates/arcana-cli/README.md#formatting-source) uses only the
+nearest manifest for each file.
+Nested projects start with the toolchain defaults.
+Command-line options override the corresponding settings.
+
+All manifest readers require valid TOML and known top-level keys.
+Only formatting checks the contents of `fmt`.
+Formatting skips validation of `dependencies`.
+
+## How names are resolved
+
+In the `dependencies` table each key declares one local name.
 Each declaration has one field, a nonempty string `path` without NUL.
 An absolute path is used directly.
 Resolve a relative path from the directory containing the declaring
