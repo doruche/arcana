@@ -3,9 +3,9 @@ mod members;
 use arcana_diagnostics::Diagnostic;
 use arcana_source::TextRange;
 use arcana_syntax::ast::storage::{Definition, Expr, ExprKind, Field, Id};
-use arcana_syntax::{BinaryOp, Lexeme, TokenKind, UnaryOp};
+use arcana_syntax::{BinaryOp, TokenKind, UnaryOp};
 
-use super::{ParseResult, Parser, operator};
+use super::{Observer, ParseResult, State, operator};
 use crate::lexer::Scan;
 
 /// A suspended expression waiting for exactly one child.
@@ -81,7 +81,7 @@ enum Step {
     HaveLeft { id: Id, last_binary: Option<u8> },
 }
 
-impl<'src, F: FnMut(Lexeme<'src>)> Parser<'src, F> {
+impl<'src, O: Observer<'src>> State<'src, O> {
     /// Pratt parsing with an explicit stack. A delimiter or a weaker operator
     /// finishes the current child and returns it to its enclosing frame.
     pub(super) fn expression(&mut self) -> ParseResult<Id> {

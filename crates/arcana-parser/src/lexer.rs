@@ -7,6 +7,7 @@ use arcana_syntax::token::storage::Token;
 use arcana_syntax::{Lexeme, TokenKind, identifier};
 
 use crate::error::LexError;
+use crate::observer::Observer;
 
 #[cfg(test)]
 mod tests;
@@ -53,15 +54,13 @@ impl<'src> Lexer<'src> {
         TokenKind::NumberLiteral
     }
 
-    fn skip_trivia(&mut self, mut observer: Option<&mut impl FnMut(Lexeme<'src>)>) {
+    fn skip_trivia(&mut self, observer: &mut impl Observer<'src>) {
         loop {
             let start = self.offset;
             let rest = self.text[start..].trim_start_matches([' ', '\t', '\r', '\n']);
             self.offset = self.text.len() - rest.len();
-            if start != self.offset
-                && let Some(report) = &mut observer
-            {
-                report(Lexeme::Whitespace {
+            if start != self.offset {
+                observer.report(|| Lexeme::Whitespace {
                     start,
                     text: &self.text[start..self.offset],
                 });
@@ -71,12 +70,10 @@ impl<'src> Lexer<'src> {
             }
             let start = self.offset;
             self.offset += rest.find(['\r', '\n']).unwrap_or(rest.len());
-            if let Some(report) = &mut observer {
-                report(Lexeme::LineComment {
-                    start,
-                    text: &self.text[start..self.offset],
-                });
-            }
+            observer.report(|| Lexeme::LineComment {
+                start,
+                text: &self.text[start..self.offset],
+            });
         }
     }
 
@@ -115,12 +112,12 @@ impl<'src> Lexer<'src> {
 
     #[cfg(test)]
     fn scan(&mut self) -> Result<Scan, LexError> {
-        self.scan_observing(None::<&mut fn(Lexeme<'src>)>)
+        self.scan_observing(&mut crate::observer::Ignore)
     }
 
     pub(crate) fn scan_observing(
         &mut self,
-        observer: Option<&mut impl FnMut(Lexeme<'src>)>,
+        observer: &mut impl Observer<'src>,
     ) -> Result<Scan, LexError> {
         self.skip_trivia(observer);
         let start = self.offset;

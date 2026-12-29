@@ -11,15 +11,13 @@ use arcana_syntax::token::storage;
 use arcana_syntax::{Lexeme, Token, TokenKind};
 
 use crate::lexer::{Lexer, Scan};
+use crate::observer::{Ignore, Observer};
 
 type ParseResult<T> = Result<T, Diagnostic>;
 
 /// Parses one complete expression from a source unit.
 pub struct Parser<'src, F = fn(Lexeme<'src>)> {
     source: &'src SourceText,
-    lexer: Lexer<'src>,
-    tree: Tree,
-    lookahead: Option<Scan>,
     observer: Option<F>,
 }
 
@@ -27,18 +25,15 @@ impl<'src> Parser<'src> {
     pub fn new(source: &'src SourceText) -> Self {
         Self {
             source,
-            lexer: Lexer::new(source),
-            tree: Tree::default(),
-            lookahead: None,
             observer: None,
         }
     }
 
     /// Observes each complete token once, including lookahead that causes an
     /// error. An unresolved '<' and EOF produce no events.
-    pub fn on_token(
+    pub fn on_token<F: FnMut(Token<'src>)>(
         self,
-        mut observer: impl FnMut(Token<'src>),
+        mut observer: F,
     ) -> Parser<'src, impl FnMut(Lexeme<'src>)> {
         self.on_lexeme(move |event| {
             if let Lexeme::Token(token) = event {
@@ -53,9 +48,6 @@ impl<'src> Parser<'src> {
     pub fn on_lexeme<F: FnMut(Lexeme<'src>)>(self, observer: F) -> Parser<'src, F> {
         Parser {
             source: self.source,
-            lexer: self.lexer,
-            tree: self.tree,
-            lookahead: self.lookahead,
             observer: Some(observer),
         }
     }
@@ -63,7 +55,34 @@ impl<'src> Parser<'src> {
 
 impl<'src, F: FnMut(Lexeme<'src>)> Parser<'src, F> {
     /// Returns the syntax tree or the first lexical or syntax diagnostic.
-    pub fn parse(mut self) -> Result<Ast, Diagnostic> {
+    pub fn parse(self) -> Result<Ast, Diagnostic> {
+        match self.observer {
+            Some(observer) => State::new(self.source, observer).parse(),
+            None => State::new(self.source, Ignore).parse(),
+        }
+    }
+}
+
+struct State<'src, O> {
+    source: &'src SourceText,
+    lexer: Lexer<'src>,
+    tree: Tree,
+    lookahead: Option<Scan>,
+    observer: O,
+}
+
+impl<'src, O: Observer<'src>> State<'src, O> {
+    fn new(source: &'src SourceText, observer: O) -> Self {
+        Self {
+            source,
+            lexer: Lexer::new(source),
+            tree: Tree::default(),
+            lookahead: None,
+            observer,
+        }
+    }
+
+    fn parse(mut self) -> Result<Ast, Diagnostic> {
         let expr = self.expression()?;
         if !matches!(self.peek()?, Scan::Eof(_)) {
             return Err(self.error("expected end of input"));
@@ -72,17 +91,16 @@ impl<'src, F: FnMut(Lexeme<'src>)> Parser<'src, F> {
     }
 
     fn cache(&mut self, scan: Scan) {
-        if let Some(observer) = &mut self.observer
-            && let Scan::Token(token, _) = &scan
-        {
-            observer(Lexeme::Token(token.view(self.source)));
+        if let Scan::Token(token, _) = &scan {
+            self.observer
+                .report(|| Lexeme::Token(token.view(self.source)));
         }
         self.lookahead = Some(scan);
     }
 
     fn peek(&mut self) -> ParseResult<&Scan> {
         if self.lookahead.is_none() {
-            let scan = self.lexer.scan_observing(self.observer.as_mut())?;
+            let scan = self.lexer.scan_observing(&mut self.observer)?;
             self.cache(scan);
         }
         Ok(self.lookahead.as_ref().unwrap())
