@@ -361,3 +361,52 @@ dependencies.file.path = 'world/a'",
         assert_eq!(err.path().as_os_str(), app.join(spelling).as_os_str());
     }
 }
+
+#[test]
+fn formatting_and_dependency_settings_are_checked_independently() {
+    use arcana_project::FormatSettings;
+
+    let temp = tempdir().unwrap();
+    let outer = project(temp.path().join("outer"), "fmt.line_width = 50");
+    let nested = project(
+        outer.join("nested"),
+        "dependencies = false\n[fmt]\nindent_width = 0x02",
+    );
+    let mut projects = Projects::default();
+    let root = projects.nearest_root(&nested).unwrap().unwrap();
+    assert_eq!(root, nested);
+    let settings = FormatSettings::read(root).unwrap();
+    assert_eq!(settings.line_width, None);
+    assert_eq!(settings.indent_width.unwrap().get(), 2);
+    assert!(projects.discover(root).is_err());
+
+    for (input, token) in [
+        ("fmt = 42", "42"),
+        ("[fmt]\nwidth = 80", "width"),
+        ("[fmt]\nindent_width = -1", "-1"),
+        ("fmt.indent_width = 256", "256"),
+        ("fmt.line_width = 0", "0"),
+        ("fmt.line_width = 65_536", "65_536"),
+        ("fmt.line_width = '80'", "'80'"),
+        ("fmt.line_width = 80.0", "80.0"),
+    ] {
+        project(
+            nested.clone(),
+            format!("dependencies.app.path = '.'\n{input}"),
+        );
+        let mut projects = Projects::default();
+        assert_eq!(
+            projects.dependency(&nested, "app").unwrap(),
+            Dependency::Directory(nested.clone())
+        );
+        let Error::Manifest {
+            diagnostic,
+            text: Some(text),
+            ..
+        } = FormatSettings::read(&nested).unwrap_err()
+        else {
+            panic!("{input}")
+        };
+        assert_eq!(text.slice(diagnostic.range), Some(token), "{input}");
+    }
+}

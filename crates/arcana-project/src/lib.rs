@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use arcana_diagnostics::FileError;
 use arcana_resolver::{Dependencies, Dependency, Error};
 
-pub use manifest::Project;
+pub use manifest::{FormatSettings, Project};
 pub use toolchain::library_root;
 
 const MANIFEST: &str = "arcana.toml";
@@ -73,16 +73,19 @@ impl Projects {
         }
     }
 
-    fn boundary(&mut self, directory: &Path) -> Result<bool, FileError> {
+    /// Check for a regular manifest at a canonical directory without reading it.
+    pub fn is_root(&mut self, directory: &Path) -> Result<bool, FileError> {
         self.boundaries
             .entry(directory.to_owned())
             .or_insert_with(|| has_manifest(directory))
             .clone()
     }
 
-    fn nearest_root<'a>(&mut self, directory: &'a Path) -> Result<Option<&'a Path>, FileError> {
+    /// Find the nearest project at or above a canonical directory.
+    /// This checks project boundaries without parsing any manifest.
+    pub fn nearest_root<'a>(&mut self, directory: &'a Path) -> Result<Option<&'a Path>, FileError> {
         for root in directory.ancestors() {
-            if self.boundary(root)? {
+            if self.is_root(root)? {
                 return Ok(Some(root));
             }
         }
@@ -127,7 +130,7 @@ impl Projects {
             .entry(path.as_os_str().to_owned())
             .or_insert_with(|| canonical_directory(&path))
             .clone()?;
-        if !self.boundary(&root)? {
+        if !self.is_root(&root)? {
             return Err(Error::Dependency(format!(
                 "expected dependency '{name}' to contain '{}'",
                 root.join(MANIFEST).display()
